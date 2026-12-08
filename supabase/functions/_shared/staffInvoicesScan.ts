@@ -3,15 +3,16 @@
 //   1. "שולם" marks on the work → transfers (one staff member, one day = one transfer); an invoice asked for before
 //      paying (0108) whose works are now all marked paid → paid.
 //   2. The staff chats from TRACK_SINCE: the owner's bank screenshots → transfers (AI reads amount, payer, date);
-//      the staff members' invoice links → the PDF downloaded and kept (Paperless's through its page's API; an
-//      Invoice4U page is kept as PDF by the gallery Worker, hourly; any other page is saved by hand);
+//      the staff members' invoice links (or a reply quoting one that never reached the system) → the PDF downloaded
+//      and kept (Paperless's through its page's API; an Invoice4U page is kept as PDF by the gallery Worker, hourly;
+//      any other page is saved by hand);
 //      their PDFs / photos → read by AI, kept when they are invoices. A message is looked at once (staff_doc_scans).
 //   3. Documents uploaded on the screen → read.
 //   4. Every unmatched document → its transfer(s); the checks; a transfer is "received" once its documents cover it.
 //   5. Reminders to the staff member after 3 and 7 days (working hours, quiet hours, opt-out).
 // Pure decisions live in staffInvoices.ts.
 import {
-  confirmedTwin, groupMarks, invoiceLink, invoiceTextFacts, invoiceWarnings, last9, matchTransfers, paidMarks, paidRequests, paperlessInfoUrl, paperlessPdfUrl,
+  confirmedTwin, groupMarks, invoiceLink, invoiceLinkText, invoiceTextFacts, invoiceWarnings, last9, matchTransfers, paidMarks, paidRequests, paperlessInfoUrl, paperlessPdfUrl,
   payerOf, reminderDue, reminderHours, reminderText, round2, screenshotOf, STAFF_PAYERS_KEY, TRACK_SINCE, israelDay,
   type Entity, type OpenTransfer, type Payers,
 } from './staffInvoices.ts';
@@ -21,6 +22,8 @@ import { isInQuietHoursNow, loadQuietHoursSettings } from './automationGuards.ts
 import { isOptedOut, loadOptOutList } from './whatsappOptOut.ts';
 
 const BUCKET = 'staff-invoices';
+/** Staff chat messages read per request (Supabase answers at most 1,000 rows at a time). */
+const MESSAGES_PAGE = 1000;
 const REMINDERS_FROM_KEY = 'staff_invoices_reminders_from';
 export const REMINDER_TEMPLATE_KEY = 'template_staff_invoice_reminder';
 /** A transfer's note that starts so was closed by the owner (src/lib/staffInvoices.js MANUAL_CLOSE): the scan leaves its status. */
@@ -159,19 +162,40 @@ export async function runStaffInvoices(supabase: any, tenantId: string, opts: { 
   if (convIds.length) {
     const [{ data: scanned }, { data: invMsgs }] = await Promise.all([
       supabase.from('staff_doc_scans').select('message_id').eq('tenant_id', tenantId),
-      supabase.from('staff_invoices').select('message_id').eq('tenant_id', tenantId).not('message_id', 'is', null),
+      supabase.from('staff_invoices').select('message_id, link_url').eq('tenant_id', tenantId),
     ]);
     const seen = new Set<string>([...(scanned || []), ...(invMsgs || []), ...(transfers0 || [])].map((r: any) => r.message_id).filter(Boolean));
-    const { data: msgs } = await supabase
-      .from('whatsapp_messages')
-      .select('id, conversation_id, direction, type_message, body_text, media_path, media_mime, created_at, id_message')
-      .eq('tenant_id', tenantId)
-      .in('conversation_id', convIds)
-      .gte('created_at', `${TRACK_SINCE}T00:00:00+03:00`)
-      .or('type_message.in.(imageMessage,documentMessage),and(direction.eq.inbound,body_text.ilike.*http*)')
-      .order('created_at', { ascending: true })
-      .limit(400);
-    const todo = (msgs || []).filter((m: any) => !seen.has(m.id));
+    // A link already kept (sent again, or quoted again) is the same document — never a second one.
+    const keptLinks = new Set<string>((invMsgs || []).map((r: any) => r.link_url).filter(Boolean));
+    // Page by page (2026-12-08): one fixed batch of the oldest messages would stop seeing new ones once the chats pass it.
+    // A reply quoting a message with a link comes too: the quoted one may never have reached the system (invoiceLinkText).
+    const msgs: any[] = [];
+    for (let from = 0; ; from += MESSAGES_PAGE) {
+      const { data, error } = await supabase
+        .from('whatsapp_messages')
+        .select('id, conversation_id, direction, type_message, body_text, media_path, media_mime, created_at, id_message, quoted_id_message, quoted_text:raw->messageData->quotedMessage->>textMessage, quoted_from:raw->messageData->quotedMessage->>participant')
+        .eq('tenant_id', tenantId)
+        .in('conversation_id', convIds)
+        .gte('created_at', `${TRACK_SINCE}T00:00:00+03:00`)
+        .or('type_message.in.(imageMessage,documentMessage),and(direction.eq.inbound,body_text.ilike.*http*),and(direction.eq.inbound,type_message.eq.quotedMessage,raw->messageData->quotedMessage->>textMessage.ilike.*http*)')
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, from + MESSAGES_PAGE - 1);
+      if (error) {
+        result.errors.push(`הודעות הצוות: ${error.message}`.slice(0, 300));
+        break;
+      }
+      msgs.push(...(data || []));
+      if ((data || []).length < MESSAGES_PAGE) break;
+    }
+    const todo = msgs.filter((m: any) => !seen.has(m.id));
+    // The quoted messages that are in the system (looked at on their own).
+    const quotedIds = [...new Set(todo.map((m: any) => m.quoted_text && m.quoted_id_message).filter(Boolean))] as string[];
+    const knownQuoted = new Set<string>();
+    for (let i = 0; i < quotedIds.length; i += 100) {
+      const { data } = await supabase.from('whatsapp_messages').select('id_message').eq('tenant_id', tenantId).in('id_message', quotedIds.slice(i, i + 100));
+      for (const r of data || []) knownQuoted.add(r.id_message);
+    }
     const mark = (m: any, kind: string) => supabase.from('staff_doc_scans').upsert({ message_id: m.id, tenant_id: tenantId, kind }, { onConflict: 'message_id' });
     // The screenshots the payments page sent ("שילמתי", 0108): already a transfer — joined to it, never read again.
     const sentHere = new Map<string, any>((transfers0 || []).filter((t: any) => t.wa_id_message).map((t: any) => [t.wa_id_message, t]));
@@ -190,9 +214,13 @@ export async function runStaffInvoices(supabase: any, tenantId: string, opts: { 
           continue;
         }
         if (m.type_message !== 'imageMessage' && m.type_message !== 'documentMessage') {
-          // A text: an invoice link from the staff member?
-          const link = m.direction === 'inbound' ? invoiceLink(m.body_text) : null;
-          if (!link) {
+          // A text: an invoice link from the staff member (in it, or in his own message it quotes)?
+          const text = invoiceLinkText(m, {
+            isSender: (chatId) => staffByPhone.get(last9(chatId))?.name === who,
+            known: (idMessage) => knownQuoted.has(idMessage),
+          });
+          const link = text ? invoiceLink(text) : null;
+          if (!link || keptLinks.has(link.url.slice(0, 2000))) {
             await mark(m, 'other');
             continue;
           }
@@ -200,13 +228,14 @@ export async function runStaffInvoices(supabase: any, tenantId: string, opts: { 
             later++;
             continue;
           }
-          const facts = invoiceTextFacts(m.body_text);
+          const facts = invoiceTextFacts(text);
           const { data: inv, error } = await supabase.from('staff_invoices').insert({
             tenant_id: tenantId, staff_member_name: who, source: 'whatsapp_link', message_id: m.id, link_url: link.url.slice(0, 2000), provider: link.provider,
             read_status: link.direct ? 'pending' : 'manual', doc_type: facts.docType ?? null, doc_number: facts.docNumber ?? null,
             amount: facts.amount ?? null, allocation_number: facts.allocation ?? null, issued_on: israelDay(m.created_at),
           }).select('id').single();
           if (error) throw error;
+          keptLinks.add(link.url.slice(0, 2000));
           result.invoices++;
           if (link.direct) {
             const pdf = await linkPdf(link);

@@ -3718,6 +3718,25 @@ console.log('\n— PART 75: album group messages + list order —');
   check('the Morning link without the line break after it', si.invoiceLink('קבלה https://mrng.to/8eHCIMZa3t\nחשוב לדעת').url, 'https://mrng.to/8eHCIMZa3t');
   check('photo deliveries and plain links are not invoices', [si.invoiceLink('מצלמה 1 https://mab.to/t/65QPz65Ccsm/eu2'), si.invoiceLink('https://example.com/x'), si.invoiceLink('הנה הקבלה https://drive.google.com/x')], [null, null, null]);
   check('an unknown provider next to "קבלה": kept as a page to save by hand', si.invoiceLink('הנה הקבלה שלך https://docs.example-invoices.co.il/d/42'), { url: 'https://docs.example-invoices.co.il/d/42', provider: 'other', direct: false });
+  {
+    // 2026-12-08, the owner's screenshot: the link sent while WhatsApp brought nothing in, then a reply "זה" quoting it.
+    const link = "קישור ל חשבונית מס קבלה  מס'  500301  על סך  ₪4,248.00  https://smartbee.co.il/public/files/abc/1.def/500301_Original.pdf";
+    const o = { isSender: (c) => c === '972542458050@c.us', known: (id) => id === 'IN-DB' };
+    const reply = (extra) => ({ direction: 'inbound', body_text: 'זה', quoted_text: link, quoted_from: '972542458050@c.us', quoted_id_message: 'LOST', ...extra });
+    check('a reply quoting his own invoice link that never came in: the quoted text is read', [si.invoiceLinkText(reply({}), o), si.invoiceTextFacts(si.invoiceLinkText(reply({}), o))], [link, { docType: 'חשבונית מס קבלה', docNumber: '500301', amount: 4248 }]);
+    check('a quote is not read when: the quoted message is in the system, it is someone else\'s, it has no invoice link, the reply is ours', [
+      si.invoiceLinkText(reply({ quoted_id_message: 'IN-DB' }), o),
+      si.invoiceLinkText(reply({ quoted_from: '972547070233@c.us' }), o),
+      si.invoiceLinkText(reply({ quoted_text: 'https://mab.to/t/OqVc84und2L/eu2' }), o),
+      si.invoiceLinkText(reply({ direction: 'outbound_human' }), o),
+      si.invoiceLinkText(reply({ quoted_id_message: null }), o),
+    ], [null, null, null, null, null]);
+    check('the message\'s own link first; a plain message as before', [
+      si.invoiceLinkText(reply({ body_text: 'קבלה https://mrng.to/8eHCIMZa3t' }), o),
+      si.invoiceLinkText({ direction: 'inbound', body_text: link }, o),
+      si.invoiceLinkText({ direction: 'inbound', body_text: 'https://mab.to/t/x' }, o),
+    ], ['קבלה https://mrng.to/8eHCIMZa3t', link, null]);
+  }
   check('what the message itself says', [
     si.invoiceTextFacts("קישור ל חשבונית מס קבלה מס' 500284 על סך 2,124.00₪ https://x"),
     si.invoiceTextFacts('קיבלת חשבונית מס / קבלה 60145 מדודו פרץ https://mrng.to/a מספר הקצאה 202611011200588 3330508875 1'),

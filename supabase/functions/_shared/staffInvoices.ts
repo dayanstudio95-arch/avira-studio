@@ -74,6 +74,30 @@ export function invoiceLink(text: unknown): InvoiceLink | null {
   return { url: any.replace(/[).,]+$/, ''), provider: 'other', direct: false };
 }
 
+export interface ChatText {
+  direction: string;
+  body_text?: string | null;
+  /** A reply's quoted message (whatsapp_messages.raw → messageData.quotedMessage): its text, its sender, its id. */
+  quoted_text?: string | null;
+  quoted_from?: string | null;
+  quoted_id_message?: string | null;
+}
+
+/**
+ * The text of a staff member's message to look for an invoice link in: the message's own, or the one it quotes — his
+ * own earlier message that never reached the system (WhatsApp brought nothing in from 19:05 on 29.11.2026 to the next
+ * morning; the owner's screenshot, 2026-12-08: a SmartBee link sent then, and after the reminder a reply "זה" quoting
+ * it). A quoted message that is in the system was looked at on its own; one the staff member quotes from someone else
+ * is not his invoice. null = no invoice link.
+ */
+export function invoiceLinkText(m: ChatText, o: { isSender: (chatId: string) => boolean; known: (idMessage: string) => boolean }): string | null {
+  if (m.direction !== 'inbound') return null;
+  if (invoiceLink(m.body_text)) return String(m.body_text);
+  const q = m.quoted_text;
+  if (!q || !m.quoted_id_message || !m.quoted_from || o.known(m.quoted_id_message) || !o.isSender(m.quoted_from)) return null;
+  return invoiceLink(q) ? String(q) : null;
+}
+
 /**
  * Paperless's document page is an app that asks its API for the document (checked on a real one, 2026-11-02: the page's
  * own code, GET api.paperless.tax/invoices/getinfo/<sID>) — the answer names the signed PDF (paperlessPdfUrl).
