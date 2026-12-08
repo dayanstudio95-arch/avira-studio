@@ -22,6 +22,10 @@ import {
   ALBUM_GROUP_CHAT_KEY, ALBUM_GROUP_ENABLED_KEYS, ALBUM_GROUP_TEMPLATE_KEYS, renderAlbumGroupMessage,
   spreadNumbersText, formatShekels, addonsText, type AlbumGroupKind,
 } from '../_shared/albumGroupNotify.ts';
+import {
+  PURCHASE_STATUSES, CHOICE_LOCKED, canCoupleChangeChoice, engravingProblem, shippingPhoneProblem,
+} from '../_shared/albumChoice.ts';
+import { normalizeIsraeliPhone } from '../_shared/phone.ts';
 
 const BUCKET = 'album-files';
 const SIGNED_URL_TTL_SECONDS = 60 * 30; // 30 min — long enough to browse a full gallery
@@ -70,6 +74,49 @@ async function resolveOrderByToken(supabase: any, token: string) {
   if (!order) return { error: 'קישור לא תקין', status: 404 };
   if (order.portal_token_revoked_at) return { error: 'הקישור בוטל', status: 403 };
   return { order };
+}
+
+// The couple's current choice, for "שינוי בחירה" to open the wizard with it pre-selected (2026-12-08,
+// _shared/albumChoice.ts). null = nothing chosen yet. Uploaded add-on images come back with a short-lived link
+// so the wizard can show them again; the paths themselves are this order's own (checked again on submit).
+async function currentChoice(supabase: any, order: any) {
+  const { data: sel } = await supabase
+    .from('album_order_selections')
+    .select('*')
+    .eq('tenant_id', order.tenant_id)
+    .eq('album_order_id', order.id)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const { data: addonRows } = await supabase
+    .from('album_order_addons')
+    .select('addon_id, quantity, uploaded_file_keys')
+    .eq('tenant_id', order.tenant_id)
+    .eq('album_order_id', order.id);
+  if (!sel && !(addonRows ?? []).length) return null;
+  const keysOf = (a: any) => (Array.isArray(a.uploaded_file_keys) ? a.uploaded_file_keys.filter((k: any) => typeof k === 'string') : []);
+  const keys = (addonRows ?? []).flatMap(keysOf);
+  const urls = new Map<string, string>();
+  if (keys.length) {
+    const { data: signed, error } = await supabase.storage.from(BUCKET).createSignedUrls(keys, SIGNED_URL_TTL_SECONDS);
+    if (error) console.error('[album-portal] add-on image links failed:', error.message);
+    for (const s of signed ?? []) if (s?.path && s?.signedUrl) urls.set(s.path, s.signedUrl);
+  }
+  return {
+    productId: sel?.product_id ?? null,
+    coverId: sel?.cover_id ?? null,
+    engravingType: sel?.engraving_type ?? null,
+    engravingScope: sel?.engraving_scope ?? null,
+    engravingText: sel?.engraving_text ?? '',
+    engravingTextLine2: sel?.engraving_text_line2 ?? '',
+    engravingColorId: sel?.engraving_color_id ?? null,
+    engravingFontId: sel?.engraving_font_id ?? null,
+    addons: (addonRows ?? []).map((a: any) => ({
+      addonId: a.addon_id,
+      quantity: Number(a.quantity) || 1,
+      images: keysOf(a).map((path: string) => ({ path, url: urls.get(path) ?? null })),
+    })),
+  };
 }
 
 async function signSpreads(supabase: any, spreads: any[]) {
@@ -291,6 +338,9 @@ Deno.serve(async (req) => {
         shippingCity: order.shipping_city ?? null,
         shippingStreet: order.shipping_street ?? null,
         shippingNotes: order.shipping_notes,
+        // "שינוי בחירה" (2026-12-08): may the couple choose again, and what they chose so far (pre-selected).
+        canChangeChoice: canCoupleChangeChoice(order),
+        currentChoice: PURCHASE_STATUSES.includes(order.workflow_status) ? await currentChoice(supabase, order) : null,
         currentVersion,
         latestRound: openRound,
         bankDetails,
@@ -424,10 +474,12 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'submitPurchase') {
-      const allowedStatuses = ['approved', 'product_selected', 'awaiting_payment'];
-      if (!allowedStatuses.includes(order.workflow_status)) {
+      if (!PURCHASE_STATUSES.includes(order.workflow_status)) {
         return jsonResponse({ error: 'לא ניתן לבצע רכישה במצב הנוכחי של ההזמנה' }, { status: 400 });
       }
+      // A choice already made can be changed only until the money side starts (proof / invoice / paid) —
+      // after that the studio reopens it ("פתח לזוג בחירה מחדש" → 'approved'). _shared/albumChoice.ts
+      if (!canCoupleChangeChoice(order)) return jsonResponse({ error: CHOICE_LOCKED }, { status: 400 });
 
       const {
         productId,
@@ -445,6 +497,9 @@ Deno.serve(async (req) => {
 
       const validEngravingType = engravingType === 'colored' || engravingType === 'blind' ? engravingType : null;
       const validEngravingScope = engravingScope === 'main_only' || engravingScope === 'full_set' ? engravingScope : null;
+      // Engraving on with no text went through and was paid for (2026-12-08); so did "טובול" as the phone.
+      const choiceError = engravingProblem(!!validEngravingType, engravingText) || shippingPhoneProblem(shipping?.phone);
+      if (choiceError) return jsonResponse({ error: choiceError }, { status: 400 });
 
       const { data: product } = await supabase
         .from('album_products')
@@ -586,6 +641,14 @@ Deno.serve(async (req) => {
       }
       const insertableAddonRows = orderAddonRows.map(({ _requiresUpload, _addonName, ...rest }: any) => rest);
 
+      // A new choice replaces the one before it (2026-12-08 — before, a second submit added a second selection and the
+      // add-ons twice). The old rows are removed only after the new ones are saved: a failure halfway leaves both, and
+      // the next submit clears them all.
+      const [{ data: oldSelections }, { data: oldAddons }] = await Promise.all([
+        supabase.from('album_order_selections').select('id').eq('tenant_id', order.tenant_id).eq('album_order_id', order.id),
+        supabase.from('album_order_addons').select('id').eq('tenant_id', order.tenant_id).eq('album_order_id', order.id),
+      ]);
+
       const { error: selectionError } = await supabase.from('album_order_selections').insert({
         tenant_id: order.tenant_id,
         album_order_id: order.id,
@@ -621,7 +684,7 @@ Deno.serve(async (req) => {
         workflow_status: 'awaiting_payment',
         total_amount: total,
         shipping_name: shipping?.name || null,
-        shipping_phone: shipping?.phone || null,
+        shipping_phone: normalizeIsraeliPhone(shipping?.phone), // checked above: a real number, kept as 0501234567
         shipping_address: joined,
         shipping_notes: shipping?.notes || null,
         shipping_city: city,
@@ -636,8 +699,31 @@ Deno.serve(async (req) => {
       }
       if (updateError) return jsonResponse({ error: updateError.message }, { status: 500 });
 
+      const oldSelectionIds = (oldSelections ?? []).map((r: any) => r.id);
+      const oldAddonIds = (oldAddons ?? []).map((r: any) => r.id);
+      if (oldSelectionIds.length) {
+        const { error } = await supabase.from('album_order_selections').delete().eq('tenant_id', order.tenant_id).in('id', oldSelectionIds);
+        if (error) console.error('[album-portal] old selection not removed:', error.message);
+      }
+      if (oldAddonIds.length) {
+        const { error } = await supabase.from('album_order_addons').delete().eq('tenant_id', order.tenant_id).in('id', oldAddonIds);
+        if (error) console.error('[album-portal] old add-ons not removed:', error.message);
+      }
+
       // Once, when the order first reaches "ממתין לתשלום" — not again if the couple changes
-      // their choice before paying.
+      // their choice before paying. A change while waiting for payment rings the studio's bell instead (2026-12-08),
+      // with the new total next to the old one.
+      if (order.workflow_status === 'awaiting_payment') {
+        const was = order.total_amount == null ? NaN : Number(order.total_amount);
+        const totalText = `₪${formatShekels(total)}` + (Number.isFinite(was) && was !== total ? ` (במקום ₪${formatShekels(was)})` : '');
+        await insertNotification(
+          supabase,
+          order,
+          'album_choice_changed',
+          `הזוג שינה את בחירת האלבום: ${order.couple_names_manual || 'הזמנת אלבום'}`,
+          `${product.name} · כריכה ${cover.name} · סה"כ ${totalText}. ההזמנה עדיין ממתינה לתשלום.`,
+        );
+      }
       if (order.workflow_status !== 'awaiting_payment') {
         notifyAlbumGroup(supabase, order, 'payment', {
           product: String(product.name || ''),
@@ -647,7 +733,18 @@ Deno.serve(async (req) => {
         });
       }
 
-      return jsonResponse({ workflowStatus: 'awaiting_payment', totalAmount: total });
+      return jsonResponse({
+        workflowStatus: 'awaiting_payment',
+        totalAmount: total,
+        canChangeChoice: canCoupleChangeChoice({ ...order, workflow_status: 'awaiting_payment' }),
+        currentChoice: await currentChoice(supabase, order),
+        shippingName: orderUpdate.shipping_name,
+        shippingPhone: orderUpdate.shipping_phone,
+        shippingAddress: orderUpdate.shipping_address,
+        shippingCity: city,
+        shippingStreet: street,
+        shippingNotes: orderUpdate.shipping_notes,
+      });
     }
 
     if (action === 'createAddonUploadUrl') {

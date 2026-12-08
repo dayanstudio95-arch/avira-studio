@@ -30,7 +30,9 @@ import {
   ZoomIn,
   ChevronRight,
   ChevronLeft,
+  Pencil,
 } from "lucide-react";
+import { engravingLinesProblem, shippingPhoneProblem, shippingFromOrder } from "@/lib/albumChoice";
 
 // Public, no-login couple-facing wedding album portal -- /album/:token.
 // Mirrors EventQuestionnaire.jsx's public-page structural pattern exactly
@@ -647,29 +649,76 @@ function PurchaseWizard({ token, order, onReloaded }) {
   const [addonUploadError, setAddonUploadError] = useState({}); // addonId -> message
   // City and street separately (2026-10-29) — the print shop's order form wants them apart.
   const [shipping, setShipping] = useState({ name: "", phone: "", city: "", street: "", notes: "" });
+  const [phoneTouched, setPhoneTouched] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
+  // "שינוי בחירה" (2026-12-08): from the payment screen back into the wizard, the choice so far pre-selected.
+  const [changing, setChanging] = useState(false);
   const isAwaitingPayment = order.workflowStatus === "awaiting_payment";
+  const showPayment = isAwaitingPayment && !changing;
+
+  // What the couple chose before (order.currentChoice, from album-portal) and the shipping details on the order,
+  // put back into the wizard — only what the catalog still offers; anything gone is simply not selected.
+  const applyChoice = (cat) => {
+    const c = order.currentChoice;
+    setShipping(shippingFromOrder(order));
+    setPhoneTouched(false);
+    setStepIndex(0);
+    if (!c) return;
+    const has = (list, id) => !!id && (list || []).some((x) => x.id === id);
+    setSelectedProductId(has(cat.products, c.productId) ? c.productId : null);
+    setSelectedCoverId(has(cat.covers, c.coverId) ? c.coverId : null);
+    const engraved = c.engravingType === "colored" || c.engravingType === "blind";
+    setEngravingEnabled(engraved);
+    if (engraved) {
+      setEngravingType(c.engravingType);
+      setEngravingScope(c.engravingScope === "full_set" ? "full_set" : "main_only");
+    }
+    setEngravingText(c.engravingText || "");
+    setEngravingTextLine2(c.engravingTextLine2 || "");
+    setEngravingLines(c.engravingTextLine2 ? 2 : 1);
+    setSelectedEngravingColorId(has(cat.engravingColors, c.engravingColorId) ? c.engravingColorId : null);
+    setSelectedEngravingFontId(has(cat.engravingFonts, c.engravingFontId) ? c.engravingFontId : null);
+    const pickable = (cat.addons || []).filter((a) => a.category !== "extra_pages");
+    const addons = {};
+    const images = {};
+    for (const a of c.addons || []) {
+      if (!has(pickable, a.addonId)) continue;
+      addons[a.addonId] = Math.max(1, Number(a.quantity) || 1);
+      if (a.images?.length) {
+        images[a.addonId] = a.images.map((img) => ({ localId: img.path, previewUrl: img.url, path: img.path, uploading: false }));
+      }
+    }
+    setSelectedAddons(addons);
+    setAddonImages(images);
+  };
 
   useEffect(() => {
-    if (isAwaitingPayment) {
+    if (showPayment) {
       setLoading(false);
       return;
     }
+    let cancelled = false;
+    setLoading(true);
     (async () => {
       try {
         const res = await base44.functions.invoke("albumPortal", { token, action: "getCatalog" });
+        if (cancelled) return;
         setCatalog(res.data);
+        applyChoice(res.data);
       } catch (e) {
-        setError(e?.message || "שגיאה בטעינת הקטלוג");
+        if (!cancelled) setError(e?.message || "שגיאה בטעינת הקטלוג");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     })();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [showPayment]);
 
   const selectedProduct = catalog.products.find((p) => p.id === selectedProductId);
   const selectedCover = catalog.covers.find((c) => c.id === selectedCoverId);
@@ -735,6 +784,16 @@ function PurchaseWizard({ token, order, onReloaded }) {
     const images = (addonImages[addonId] || []).filter((img) => img.path && !img.uploading);
     return images.length === 0;
   });
+
+  // Engraving switched on needs its text, and the shipping phone must be a real number (2026-12-08 — a couple
+  // got through with neither). The server checks the same (album-portal submitPurchase).
+  const engravingError = engravingLinesProblem({
+    enabled: engravingEnabled,
+    lines: engravingLines,
+    text: engravingText,
+    textLine2: engravingTextLine2,
+  });
+  const phoneError = shippingPhoneProblem(shipping.phone);
 
   const handleAddonFileSelected = async (addon, fileList) => {
     const files = Array.from(fileList || []);
@@ -829,11 +888,8 @@ function PurchaseWizard({ token, order, onReloaded }) {
         addons: addonsPayload,
         shipping,
       });
-      onReloaded((prev) => ({
-        ...prev,
-        workflowStatus: res.data?.workflowStatus,
-        totalAmount: res.data?.totalAmount,
-      }));
+      onReloaded((prev) => ({ ...prev, ...res.data }));
+      setChanging(false);
     } catch (e) {
       setSubmitError(e?.message || "שגיאה בשליחת ההזמנה");
     } finally {
@@ -841,8 +897,18 @@ function PurchaseWizard({ token, order, onReloaded }) {
     }
   };
 
-  if (isAwaitingPayment) {
-    return <PaymentStep token={token} order={order} onReloaded={onReloaded} />;
+  if (showPayment) {
+    return (
+      <PaymentStep
+        token={token}
+        order={order}
+        onReloaded={onReloaded}
+        onChangeChoice={() => {
+          setSubmitError("");
+          setChanging(true);
+        }}
+      />
+    );
   }
 
   if (loading) {
@@ -863,6 +929,20 @@ function PurchaseWizard({ token, order, onReloaded }) {
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-5">
+      {changing && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-yellow-400/30 bg-yellow-400/5 px-4 py-2.5" data-testid="album-change-banner">
+          <span className="text-gray-300 text-sm">משנים את הבחירה — הבחירה הקודמת מסומנת. הבחירה החדשה תחליף אותה.</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setChanging(false)}
+            className="text-gray-400 hover:text-white hover:bg-gray-800 shrink-0"
+          >
+            ביטול
+          </Button>
+        </div>
+      )}
       <WizardHeader stepIndex={stepIndex} />
 
       {step === "product" && (
@@ -1070,6 +1150,12 @@ function PurchaseWizard({ token, order, onReloaded }) {
                       className="bg-gray-800 border-gray-700 text-white"
                     />
                   </div>
+                )}
+                {engravingError && (
+                  <p className="text-orange-400 text-xs flex items-start gap-1.5" data-testid="album-engraving-error">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    {engravingError}
+                  </p>
                 )}
               </div>
 
@@ -1301,12 +1387,25 @@ function PurchaseWizard({ token, order, onReloaded }) {
             onChange={(e) => setShipping((s) => ({ ...s, name: e.target.value }))}
             className="bg-gray-800 border-gray-700 text-white"
           />
-          <Input
-            placeholder="טלפון"
-            value={shipping.phone}
-            onChange={(e) => setShipping((s) => ({ ...s, phone: e.target.value }))}
-            className="bg-gray-800 border-gray-700 text-white"
-          />
+          <div className="space-y-1.5">
+            <Input
+              placeholder="טלפון"
+              type="tel"
+              inputMode="tel"
+              value={shipping.phone}
+              onChange={(e) => setShipping((s) => ({ ...s, phone: e.target.value }))}
+              onBlur={() => setPhoneTouched(true)}
+              className={`bg-gray-800 text-white ${phoneError && (phoneTouched || shipping.phone) ? "border-orange-400/70" : "border-gray-700"}`}
+            />
+            {phoneError && (phoneTouched || shipping.phone.trim()) ? (
+              <p className="text-orange-400 text-xs flex items-start gap-1.5" data-testid="album-phone-error">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                {phoneError}
+              </p>
+            ) : (
+              <p className="text-gray-500 text-xs">שדה חובה — לתיאום המשלוח</p>
+            )}
+          </div>
           <Input
             placeholder="עיר"
             value={shipping.city}
@@ -1385,7 +1484,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
           {submitError && <p className="text-red-400 text-sm text-center">{submitError}</p>}
           <Button
             type="button"
-            disabled={submitting || !selectedProductId}
+            disabled={submitting || !selectedProductId || !!engravingError || !!phoneError}
             onClick={handleSubmitPurchase}
             className="w-full bg-yellow-400 text-gray-900 hover:bg-yellow-500 h-12 text-base font-bold"
           >
@@ -1410,7 +1509,9 @@ function PurchaseWizard({ token, order, onReloaded }) {
             disabled={
               (step === "product" && !selectedProductId) ||
               (step === "cover" && !selectedCoverId) ||
-              (step === "addons" && addonUploadsMissing)
+              (step === "engraving" && !!engravingError) ||
+              (step === "addons" && addonUploadsMissing) ||
+              (step === "shipping" && !!phoneError)
             }
             onClick={goNext}
             className="bg-yellow-400 text-gray-900 hover:bg-yellow-500"
@@ -1459,7 +1560,7 @@ function WizardHeader({ stepIndex }) {
 
 // -------------------- Payment (bank transfer) step --------------------
 
-function PaymentStep({ token, order, onReloaded }) {
+function PaymentStep({ token, order, onReloaded, onChangeChoice }) {
   const [file, setFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
@@ -1554,6 +1655,24 @@ function PaymentStep({ token, order, onReloaded }) {
             className="w-full bg-yellow-400 text-gray-900 hover:bg-yellow-500"
           >
             {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : "שליחת אסמכתא"}
+          </Button>
+        </div>
+      )}
+
+      {/* "שינוי בחירה" (2026-12-08): back to the wizard until the transfer proof is sent; the new choice replaces this one. */}
+      {!done && order.canChangeChoice && onChangeChoice && (
+        <div className="pt-3 border-t border-gray-800 flex items-center justify-between gap-3">
+          <p className="text-gray-500 text-xs">רוצים לשנות מוצר, כריכה, חריטה, תוספות או פרטי משלוח? אפשר עד ששולחים אסמכתא.</p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onChangeChoice}
+            className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700 shrink-0"
+            data-testid="album-change-choice"
+          >
+            <Pencil className="w-4 h-4 ml-1.5" />
+            שינוי בחירה
           </Button>
         </div>
       )}

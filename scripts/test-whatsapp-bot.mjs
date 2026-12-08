@@ -4903,5 +4903,57 @@ console.log('\n— PART 75: album group messages + list order —');
   check('bell icons: ⚠️ down, ✅ back', [nc.notificationEmoji('ai_failed'), nc.notificationEmoji('ai_recovered')], ['⚠️', '✅']);
 }
 
+{
+  section('album "שינוי בחירה" (2026-12-08)');
+  const sv = await loadModule('supabase/functions/_shared/albumChoice.ts', 'albumchoice_srv');
+  const cl = await loadModule('src/lib/albumChoice.js', 'albumchoice_cli');
+  const nc = await loadModule('src/lib/notificationCategories.js', 'notifcats_choice');
+  const orders = {
+    'never chosen (approved)': { workflow_status: 'approved', payment_status: 'unpaid' },
+    'studio reopened, proof already sent': { workflow_status: 'approved', payment_status: 'transfer_pending_review', transfer_proof_file_key: 'x' },
+    'chosen, waiting for payment': { workflow_status: 'awaiting_payment', payment_status: 'unpaid', transfer_proof_file_key: null, invoices_list: [] },
+    'chosen, payment_status still empty': { workflow_status: 'awaiting_payment', payment_status: null },
+    'transfer proof uploaded': { workflow_status: 'awaiting_payment', payment_status: 'transfer_pending_review', transfer_proof_file_key: 't/o/transfer-proof/1.jpg' },
+    'invoice already issued': { workflow_status: 'awaiting_payment', payment_status: 'unpaid', invoices_list: [{ number: 1, amount: 1540 }] },
+    'paid': { workflow_status: 'paid', payment_status: 'paid' },
+    'in print': { workflow_status: 'in_print', payment_status: 'paid' },
+    'still in review': { workflow_status: 'in_review', payment_status: 'unpaid' },
+  };
+  const want = [true, true, true, true, false, false, false, false, false];
+  check('who may (re)choose — server', Object.values(orders).map(sv.canCoupleChangeChoice), want);
+  check('who may (re)choose — couple page agrees', Object.values(orders).map(cl.canCoupleChangeChoice), want);
+  check('the couple page reads camelCase too', [
+    cl.canCoupleChangeChoice({ workflowStatus: 'awaiting_payment', paymentStatus: 'unpaid' }),
+    cl.canCoupleChangeChoice({ workflowStatus: 'awaiting_payment', paymentStatus: 'unpaid', transferProofFileKey: 'x' }),
+    cl.canCoupleChangeChoice({ workflowStatus: 'awaiting_payment', paymentStatus: 'unpaid', invoicesList: [{}] }),
+  ], [true, false, false]);
+  const phones = ['טובול', '', '   ', '050-1234567', '0501234567', '+972 50 123 4567', '972501234567', '501234567', '02-6234567', '12345', '050123456789'];
+  const phoneWant = [sv.PHONE_INVALID, sv.PHONE_MISSING, sv.PHONE_MISSING, null, null, null, null, null, null, sv.PHONE_INVALID, sv.PHONE_INVALID];
+  check('shipping phone — server ("טובול" no longer goes through)', phones.map(sv.shippingPhoneProblem), phoneWant);
+  check('shipping phone — couple page agrees', phones.map(cl.shippingPhoneProblem), phoneWant);
+  const engr = [[true, ''], [true, '   '], [true, 'זיו וטוהר'], [false, ''], [false, null]];
+  const engrWant = [sv.ENGRAVING_TEXT_MISSING, sv.ENGRAVING_TEXT_MISSING, null, null, null];
+  check('engraving on with no text — server', engr.map(([on, t]) => sv.engravingProblem(on, t)), engrWant);
+  check('engraving on with no text — couple page agrees', engr.map(([on, t]) => cl.engravingProblem(on, t)), engrWant);
+  check('same texts on both sides', [cl.PHONE_INVALID, cl.PHONE_MISSING, cl.ENGRAVING_TEXT_MISSING, cl.CHOICE_LOCKED], [sv.PHONE_INVALID, sv.PHONE_MISSING, sv.ENGRAVING_TEXT_MISSING, sv.CHOICE_LOCKED]);
+  check('two lines picked → the second is needed too (page only)', [
+    cl.engravingLinesProblem({ enabled: true, lines: 2, text: 'זיו וטוהר', textLine2: '' }),
+    cl.engravingLinesProblem({ enabled: true, lines: 2, text: 'זיו וטוהר', textLine2: '12.06.2026' }),
+    cl.engravingLinesProblem({ enabled: true, lines: 1, text: 'זיו וטוהר', textLine2: '' }),
+    cl.engravingLinesProblem({ enabled: true, lines: 2, text: '', textLine2: 'x' }),
+    cl.engravingLinesProblem({ enabled: false, lines: 2, text: '', textLine2: '' }),
+  ], [cl.ENGRAVING_LINE2_MISSING, null, null, cl.ENGRAVING_TEXT_MISSING, null]);
+  check('shipping back into the wizard from the order', [
+    cl.shippingFromOrder({ shippingName: 'זיו', shippingPhone: '0501234567', shippingCity: 'חיפה', shippingStreet: 'הרצל 5', shippingNotes: 'קומה 2', shippingAddress: 'הרצל 5, חיפה' }),
+    cl.shippingFromOrder({ shippingAddress: 'הרצל 5, חיפה' }),
+    cl.shippingFromOrder(null),
+  ], [
+    { name: 'זיו', phone: '0501234567', city: 'חיפה', street: 'הרצל 5', notes: 'קומה 2' },
+    { name: '', phone: '', city: '', street: 'הרצל 5, חיפה', notes: '' },
+    { name: '', phone: '', city: '', street: '', notes: '' },
+  ]);
+  check('a change while waiting for payment lands under הזמנות אלבומים', [nc.navRouteForNotification('album_choice_changed'), nc.notificationTab('album_choice_changed')], ['/AlbumOrders', 'albums']);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

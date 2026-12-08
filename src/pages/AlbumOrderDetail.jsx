@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import {
   ArrowRight, Upload, Copy, Link2, Ban, RefreshCw, ImageIcon, CheckCircle2,
   CreditCard, Printer, Loader2, ChevronDown, ChevronUp, AlertTriangle, ExternalLink,
-  Package, Gift, Download, Eye, Trash2, Truck, PackageCheck, MapPin, FileText,
+  Package, Gift, Download, Eye, Trash2, Truck, PackageCheck, MapPin, FileText, RotateCcw,
 } from "lucide-react";
 import AlbumInvoiceDialog from "@/components/albums/AlbumInvoiceDialog";
 import { albumInvoices, albumInvoiceState, leftToInvoice, invoiceDateText } from "@/lib/albumInvoice";
@@ -720,6 +720,30 @@ export default function AlbumOrderDetail() {
     toast.success("קישור לבית הדפוס הועתק ללוח");
   };
 
+  // "פתח לזוג בחירה מחדש" (2026-12-08, the owner asked): the order goes back to "מאושר", so the couple's link opens
+  // the purchase wizard again with their choice pre-selected; their new choice replaces this one (album-portal
+  // submitPurchase, _shared/albumChoice.ts). Nothing is sent to the couple — the studio tells them.
+  const reopenChoiceMutation = useMutation({
+    mutationFn: () => base44.entities.AlbumOrder.update(orderId, { workflowStatus: "approved" }),
+    onSuccess: () => {
+      invalidateOrder();
+      queryClient.invalidateQueries({ queryKey: ["albumOrders"] });
+      toast.success("נפתח לזוג — כשייכנסו לקישור יוכלו לבחור מחדש");
+    },
+    onError: (err) => toast.error(err.message || "שגיאה"),
+  });
+
+  const handleReopenChoice = async () => {
+    const notes = [
+      "הזוג יוכל להיכנס לאותו קישור ולבחור מחדש מוצר, כריכה, חריטה, תוספות ופרטי משלוח. הבחירה הנוכחית תופיע אצלם מסומנת, והחדשה תחליף אותה.",
+      "לזוג לא נשלחת הודעה — כדאי לכתוב להם. כשיאשרו, קבוצת האלבומים תקבל שוב את הודעת \"ממתין לתשלום\".",
+    ];
+    if (order.transferProofFileKey) notes.push("⚠️ הזוג כבר העלה אסמכתת העברה — אם הסכום ישתנה, צריך לסגור איתם את ההפרש.");
+    if (albumInvoices(order).length) notes.push("⚠️ כבר הוצאה חשבונית על ההזמנה — אם הסכום ישתנה, צריך לטפל בהפרש.");
+    const ok = await confirmDialog({ title: "לפתוח לזוג בחירה מחדש?", message: notes.join("\n\n"), confirmText: "פתח לבחירה מחדש" });
+    if (ok) reopenChoiceMutation.mutate();
+  };
+
   const markPaidMutation = useMutation({
     mutationFn: () =>
       base44.entities.AlbumOrder.update(orderId, {
@@ -1296,10 +1320,30 @@ export default function AlbumOrderDetail() {
         {(selection || orderAddons.length > 0) && (
           <Card className="bg-gray-900/50 border-gray-800">
             <CardHeader>
-              <CardTitle className="text-white text-lg flex items-center gap-2">
-                <Package className="w-5 h-5 text-yellow-400" />
-                פרטי ההזמנה שנבחרו
-              </CardTitle>
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <CardTitle className="text-white text-lg flex items-center gap-2">
+                  <Package className="w-5 h-5 text-yellow-400" />
+                  פרטי ההזמנה שנבחרו
+                </CardTitle>
+                {["product_selected", "awaiting_payment"].includes(order.workflowStatus) && order.paymentStatus !== "paid" && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={reopenChoiceMutation.isPending}
+                    onClick={handleReopenChoice}
+                    className="border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700"
+                    data-testid="album-reopen-choice"
+                  >
+                    <RotateCcw className="w-4 h-4 ml-1.5" />
+                    פתח לזוג בחירה מחדש
+                  </Button>
+                )}
+              </div>
+              {order.workflowStatus === "approved" && (
+                <p className="text-amber-300 text-xs mt-1" data-testid="album-choice-reopened">
+                  פתוח לזוג לבחירה מחדש — כשיאשרו, הבחירה החדשה תופיע כאן במקום זו.
+                </p>
+              )}
             </CardHeader>
             <CardContent className="space-y-4">
               {selection ? (
