@@ -4955,5 +4955,46 @@ console.log('\n— PART 75: album group messages + list order —');
   check('a change while waiting for payment lands under הזמנות אלבומים', [nc.navRouteForNotification('album_choice_changed'), nc.notificationTab('album_choice_changed')], ['/AlbumOrders', 'albums']);
 }
 
+{
+  section('bot: guest count read right (2026-12-08, Liraz)');
+  const lx = await loadModule('supabase/functions/_shared/whatsappLeadExtract.ts', 'leadextract_guests');
+  const answers = ['680', '600 מוזמנים', 'כ-300', 'בערך 250 איש', '350מוזמנים', '1,200', '‏680‏', '400 אורחים.', ' 300 '];
+  check('a plain guest-count answer is read without the AI', answers.map(lx.readGuestCountAnswer), [680, 600, 300, 250, 350, 1200, 680, 400, 300]);
+  const notAnswers = ['680 מוזמנים מעריכים 450-500 אורחים', '18.11.27', '2', 'מה?', '', null, 'אני אבדוק ואחזור', '300-400', 'עדן על המים 300'];
+  check('anything else goes to the AI (null here)', notAnswers.map(lx.readGuestCountAnswer), notAnswers.map(() => null));
+  check('the AI is told what the bot asked — names only, then the answer', [
+    lx.withQuestion('680', ['guestCount']),
+    lx.withQuestion('680', []),
+    lx.withQuestion('680', undefined),
+    lx.withQuestion('לירז ואלמוג\n680', ['coupleNames', 'guestCount']),
+  ], [
+    'הסטודיו שאל את הלקוח: כמה מוזמנים?\nתשובת הלקוח:\n680',
+    '680',
+    '680',
+    'הסטודיו שאל את הלקוח: השמות שלכם, כמה מוזמנים?\nתשובת הלקוח:\nלירז ואלמוג\n680',
+  ]);
+  const liraz = { coupleNames: 'לירז ואלמוג', eventDate: '2027-11-18', venue: 'עדן על המים', guestCount: null };
+  check('what is missing, by key (Liraz after her first answer: only the guests)', [
+    lx.missingFieldKeys(liraz),
+    lx.missingFieldKeys({ ...liraz, guestCount: 680 }),
+    lx.missingFieldKeys({}, ['coupleNames', 'eventDate']),
+    lx.missingFields(liraz),
+  ], [['guestCount'], [], ['coupleNames', 'eventDate'], ['כמה מוזמנים']]);
+  // The request the extractor sends: the question line goes in, and the reply is read as before.
+  const realFetch = globalThis.fetch;
+  let sent = null;
+  globalThis.fetch = async (_url, opts = {}) => {
+    sent = JSON.parse(opts.body);
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"couple_names":null,"event_date_raw":null,"venue":null,"guest_count":680}' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const r = await lx.extractLeadDetails('680', 'test-key', new Date('2026-12-08T12:00:00Z'), { askedFor: ['guestCount'] });
+    check('the extractor sends the question with the answer, and reads 680', [sent.messages[0].content, r.details.guestCount, r.failed], ['הסטודיו שאל את הלקוח: כמה מוזמנים?\nתשובת הלקוח:\n680', 680, false]);
+    check('the prompt now says: invited over expected attendance', sent.system.includes('680 מוזמנים מעריכים 450-500 אורחים" -> 680'), true);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

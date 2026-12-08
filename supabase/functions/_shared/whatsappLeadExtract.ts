@@ -154,6 +154,9 @@ const SYSTEM_PROMPT = `אתה מחלץ פרטי אירוע מהודעות ווא
 - event_date_raw — העתק מדויק של הטקסט שבו הלקוח כתב את התאריך, כפי שהוא. אל תמיר לפורמט אחר ואל תשלים שנה. "מתחתנים ב-12.7.27" -> "12.7.27". "ב16 ליוני" -> "16 ליוני".
 - venue — שם האולם או המקום בלבד. "באולם הגן בראשון" -> "אולם הגן בראשון".
 - guest_count — מספר שלם. "בערך 300 אורחים" -> 300. "כ100" -> 100.
+  כשנכתבו גם מספר מוזמנים וגם מספר מגיעים משוער, החזר את מספר המוזמנים: "680 מוזמנים מעריכים 450-500 אורחים" -> 680.
+- אם לפני ההודעה כתוב על מה הסטודיו שאל, והלקוח ענה רק במספר או במילים בודדות — זו התשובה לשאלה הזו.
+  שאלו "כמה מוזמנים" והלקוח ענה "680" -> guest_count 680.
 - שדה שלא נאמר במפורש -> null. אל תנחש, אל תשלים ואל תמציא.
 - אם ההודעה אינה קשורה לאירוע כלל, החזר את כל השדות כ-null.`;
 
@@ -197,10 +200,14 @@ export interface ExtractResult {
 // `conversationText` is the customer's own inbound messages, newest last. Never include
 // the bot's own greeting: it lists the four questions verbatim, and a model reading it
 // back would happily extract them as if the customer had answered.
+// `askedFor` (2026-12-08): the details the bot's last question asked about — only their names, never the bot's
+// text. Without it, a customer answering "כמה מוזמנים?" with a bare "680" read as "not stated" (the current model
+// is literal about "אל תנחש"), and Liraz was asked the same question twice and got no price list.
 export async function extractLeadDetails(
   conversationText: string,
   apiKey: string | null,
-  today: Date = new Date()
+  today: Date = new Date(),
+  opts: { askedFor?: readonly LeadFieldKey[] } = {}
 ): Promise<ExtractResult> {
   if (!conversationText.trim()) {
     return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: false };
@@ -210,7 +217,7 @@ export async function extractLeadDetails(
   try {
     const res = await callClaude({
       system: SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: conversationText }],
+      messages: [{ role: 'user', content: withQuestion(conversationText, opts.askedFor) }],
       apiKey,
       // Reading, not writing. (This used to pass temperature 0 so the same message could not
       // resolve to two dates; the current model rejects it — the date is still decided by
@@ -267,6 +274,29 @@ export function mergeDetails(existing: Partial<LeadDetails>, incoming: LeadDetai
 
 export type LeadFieldKey = 'coupleNames' | 'eventDate' | 'venue' | 'guestCount';
 export const ALL_FIELDS: readonly LeadFieldKey[] = ['coupleNames', 'eventDate', 'venue', 'guestCount'];
+
+/** What the model reads: the customer's text, after one line naming what the studio asked, when known. */
+export function withQuestion(text: string, askedFor?: readonly LeadFieldKey[]): string {
+  const asked = (askedFor ?? []).filter((k) => ALL_FIELDS.includes(k));
+  if (!asked.length) return text;
+  return `הסטודיו שאל את הלקוח: ${asked.map((k) => FIELD_LABELS[k]).join(', ')}?\nתשובת הלקוח:\n${text}`;
+}
+
+// A plain guest-count answer, read without the AI (2026-12-08, the owner approved): "680", "600 מוזמנים",
+// "כ-300", "בערך 250 איש". Anything else (two numbers, a date, words around it) is null and goes to the model.
+// Used only when the guest count is the one detail still missing, so a bare number can't be anything else.
+const GUEST_ANSWER = /^(?:כ-?|בערך|בסביבות|~)?\s*(\d{1,4})\s*(?:מוזמנים|מוזמנות|אורחים|איש|אנשים)?\s*(?:בערך)?\s*[.!]*$/;
+export function readGuestCountAnswer(text: unknown): number | null {
+  const t = String(text ?? '').replace(BIDI_AND_INVISIBLES, '').replace(/,/g, '').trim();
+  const m = t.match(GUEST_ANSWER);
+  return m ? cleanGuestCount(m[1]) : null;
+}
+
+/** The keys of the REQUIRED details still unknown, in the fixed order (missingFields gives their labels). */
+export function missingFieldKeys(details: Partial<LeadDetails>, required: readonly LeadFieldKey[] = ALL_FIELDS): LeadFieldKey[] {
+  const has = (k: LeadFieldKey) => (k === 'guestCount' ? details.guestCount != null : !!details[k]);
+  return ALL_FIELDS.filter((k) => required.includes(k) && !has(k));
+}
 // How each detail is named when the bot asks for it.
 export const FIELD_LABELS: Record<LeadFieldKey, string> = {
   coupleNames: 'השמות שלכם',
@@ -279,6 +309,5 @@ export const FIELD_LABELS: Record<LeadFieldKey, string> = {
 // `required` is the studio's choice (whatsapp_required_fields, 2026-09-24); the
 // extractor still records every detail it finds, required or not.
 export function missingFields(details: LeadDetails, required: readonly LeadFieldKey[] = ALL_FIELDS): string[] {
-  const has = (k: LeadFieldKey) => (k === 'guestCount' ? details.guestCount !== null : !!details[k]);
-  return ALL_FIELDS.filter((k) => required.includes(k) && !has(k)).map((k) => FIELD_LABELS[k]);
+  return missingFieldKeys(details, required).map((k) => FIELD_LABELS[k]);
 }

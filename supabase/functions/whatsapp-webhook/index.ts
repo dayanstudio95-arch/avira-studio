@@ -68,7 +68,9 @@ import {
   loadBotSettings, isUnderHourlyQuota, sendBotMessage, sendPricelist, sleep,
   composeSends, enqueueDeferredSend, renderQuestion, type DeferredSendItem, type BotSettings,
 } from '../_shared/whatsappBotSend.ts';
-import { extractLeadDetails, mergeDetails, missingFields } from '../_shared/whatsappLeadExtract.ts';
+import {
+  extractLeadDetails, mergeDetails, missingFields, missingFieldKeys, readGuestCountAnswer, EMPTY_DETAILS, type ExtractResult,
+} from '../_shared/whatsappLeadExtract.ts';
 import { classifyReply } from '../_shared/whatsappLeadTemperature.ts';
 import { recordAiOutcome, type AiFailure } from '../_shared/aiHealth.ts';
 import { classifyContact, type ContactMatch } from '../_shared/whatsappContact.ts';
@@ -864,28 +866,40 @@ Deno.serve(async (req: Request) => {
           // They answered with a voice note or a photo. We cannot read it, and leaving
           // them waiting is worse than admitting it — hand the thread to a human.
           updates.state = 'HANDED_OFF';
-        } else if (followUp.reason === 'too_many_questions') {
-          // The bot has asked as much as it usefully can. Stop, don't nag.
-          updates.state = 'HANDED_OFF';
-        } else if (followUp.shouldReply || holdForQuiet(followUp)) {
-          const apiKey = await loadAnthropicKey(supabase, tenantId);
-          const extracted = await extractLeadDetails(bodyText || '', apiKey);
-          if ((bodyText || '').trim()) aiOutcomes.push({ ok: !extracted.failed, error: extracted.error });
+        } else if (followUp.shouldReply || holdForQuiet(followUp) || followUp.reason === 'too_many_questions') {
+          // 'too_many_questions' (2026-12-08, the owner approved): the bot asks nothing more, but it still reads this
+          // answer — if it completes the details, the price list goes out; if not, the conversation is handed off as
+          // before. Liraz answered "600 מוזמנים" to the second question and was handed off unread.
+          const lastAnswer = followUp.reason === 'too_many_questions';
+          // The 'too_many_questions' check comes before the clock in decideBotFollowUp, so the quiet hours are
+          // applied here too: a price list earned at night waits for the morning like any other.
+          const quietHold = holdForQuiet(followUp) || (lastAnswer && flowQuiet);
+          const stored = {
+            coupleNames: conversation.couple_names,
+            eventDate: conversation.event_date,
+            venue: conversation.venue,
+            guestCount: conversation.guest_count,
+          };
+          const missingNow = missingFieldKeys(stored, flowSettings.requiredFields);
+          // Only the guest count missing and a plain number for an answer ("680", "600 מוזמנים") → read it directly,
+          // no AI (2026-12-08). Otherwise the model reads it, told what the bot's last question asked about.
+          const directGuests = missingNow.length === 1 && missingNow[0] === 'guestCount' ? readGuestCountAnswer(bodyText) : null;
+          let extracted: ExtractResult;
+          if (directGuests !== null) {
+            extracted = { details: { ...EMPTY_DETAILS, guestCount: directGuests }, dateWarnings: [], failed: false };
+          } else {
+            const apiKey = await loadAnthropicKey(supabase, tenantId);
+            // In flow, the bot's last message (the greeting or a follow-up question) asked for exactly what is missing.
+            extracted = await extractLeadDetails(bodyText || '', apiKey, new Date(), { askedFor: missingNow });
+            if ((bodyText || '').trim()) aiOutcomes.push({ ok: !extracted.failed, error: extracted.error });
+          }
 
           if (extracted.failed) {
             // Per the plan: no second attempt. A retry at temperature 0 on the same
             // input is unlikely to differ, and a human beats a retry loop.
             updates.state = 'HANDED_OFF';
           } else {
-            const merged = mergeDetails(
-              {
-                coupleNames: conversation.couple_names,
-                eventDate: conversation.event_date,
-                venue: conversation.venue,
-                guestCount: conversation.guest_count,
-              },
-              extracted.details
-            );
+            const merged = mergeDetails(stored, extracted.details);
 
             // Persist what we learned. mergeDetails already guarantees a null never
             // overwrites a stored value.
@@ -896,9 +910,12 @@ Deno.serve(async (req: Request) => {
 
             // Only the details the studio marked as required (control centre).
             const stillMissing = missingFields(merged, flowSettings.requiredFields);
-            const quietEnd = holdForQuiet(followUp) && flowQuietSettings ? nextQuietHoursEnd(flowQuietSettings) : null;
-            const hold = holdForQuiet(followUp) && !!quietEnd;
-            if (holdForQuiet(followUp) && !quietEnd) {
+            const quietEnd = quietHold && flowQuietSettings ? nextQuietHoursEnd(flowQuietSettings) : null;
+            const hold = quietHold && !!quietEnd;
+            if (lastAnswer && stillMissing.length > 0) {
+              // Still not complete after the last question the studio allows: a human takes it from here.
+              updates.state = 'HANDED_OFF';
+            } else if (quietHold && !quietEnd) {
               // Quiet hours, but we cannot say when they end (the settings read failed
               // and the check failed closed). Never send now; the details are saved and
               // the conversation stays in flow, so the next message picks up from here.

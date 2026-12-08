@@ -383,7 +383,7 @@ export default function BotControlCenter() {
             </div>
             <div>
               <Label className="text-gray-300">כמה שאלות מקסימום אחרי הפתיחה?</Label>
-              {help("אחרי זה הבוט מפסיק לשאול והשיחה עוברת אליך (מופיעה תחת \"לא סיימו פרטים\"). 1 עד 5.")}
+              {help("אחרי זה הבוט כבר לא שואל, אבל עוד קורא את התשובה האחרונה: אם הפרטים הושלמו נשלח מחירון, ואם לא — השיחה עוברת אליך (מופיעה תחת \"לא סיימו פרטים\"). 1 עד 5.")}
               <div className="flex items-center gap-3">
                 <Input
                   type="number"
@@ -394,7 +394,7 @@ export default function BotControlCenter() {
                   className={`${inputCls} w-24`}
                   dir="ltr"
                 />
-                <span className="text-gray-500 text-xs">= פתיחה + {maxMessages - 1} שאלות, ואז מסירה אליך. התזכורת (שלב 9) לא נספרת.</span>
+                <span className="text-gray-500 text-xs">= פתיחה + {maxMessages - 1} שאלות; אחרי התשובה האחרונה מחירון או מסירה אליך. התזכורת (שלב 9) לא נספרת.</span>
               </div>
             </div>
           </BotStepCard>
