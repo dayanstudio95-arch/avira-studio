@@ -73,6 +73,30 @@ function buildUrl(settings: WhatsAppSettings, method: string): string {
   return `${settings.apiUrl}/waInstance${settings.instanceId}/${method}/${settings.apiToken}`;
 }
 
+/**
+ * Whether the studio's WhatsApp is set up, and Green API's word on the connection (2026-12-08, whatsappHealth.ts):
+ * GET getWaSettings → stateInstance ("authorized" / "notAuthorized" / "blocked" / "sleepMode" / "starting" /
+ * "yellowCard") — the same call the Settings panel's "בדיקת חיבור" makes (whatsapp-manager check_status). state null =
+ * could not ask (network, HTTP error, no answer). Never throws.
+ */
+export async function greenApiState(supabase: any, tenantId?: string): Promise<{ configured: boolean; state: string | null }> {
+  let settings: WhatsAppSettings | null = null;
+  try {
+    settings = await loadWhatsAppSettings(supabase, tenantId);
+  } catch {
+    return { configured: false, state: null };
+  }
+  if (!settings) return { configured: false, state: null };
+  try {
+    const res = await fetchWithRetry(buildUrl(settings, 'getWaSettings'), { method: 'GET' });
+    if (!res.ok) return { configured: true, state: null };
+    const data = await res.json();
+    return { configured: true, state: typeof data?.stateInstance === 'string' ? data.stateInstance : null };
+  } catch {
+    return { configured: true, state: null };
+  }
+}
+
 // A READ call to Green API (getAvatar and the like) — safe to retry, unlike a send.
 // Returns the parsed JSON, or null on any failure. Never throws.
 export async function greenApiRead(supabase: any, method: string, body: unknown, tenantId?: string): Promise<any | null> {

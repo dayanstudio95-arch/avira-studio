@@ -83,6 +83,8 @@ export function notificationEmoji(type) {
   if (t === "contract_viewed") return "👁";
   if (t === "whatsapp_opt_out") return "🚫";
   if (t === "meeting_reminder" || t === "whatsapp_return_reminder") return "⏰";
+  if (t === "whatsapp_disconnected") return "🔌";
+  if (t === "whatsapp_reconnected") return "✅";
   return NOTIFICATION_TABS.find((x) => x.key === notificationTab(t))?.icon || "🔔";
 }
 
@@ -94,6 +96,15 @@ export function notificationDayGroup(iso, now = new Date()) {
   const yesterday = day(new Date(now.getTime() - 86400000));
   const d = day(iso);
   return d === today ? "today" : d === yesterday ? "yesterday" : "earlier";
+}
+
+// "הוואטסאפ לא מחובר למערכת" / "הוואטסאפ חזר לעבוד" (2026-12-08, _shared/whatsappHealth.ts): red / green in the bell,
+// and a click opens Settings → אינטגרציות (the WhatsApp panel: status, QR).
+export const CONNECTION_SETTINGS_URL = "/Settings?tab=integrations";
+export function connectionTone(n) {
+  if (n?.type === "whatsapp_disconnected") return "down";
+  if (n?.type === "whatsapp_reconnected") return "up";
+  return null;
 }
 
 // A staff availability answer in the bell (2026-10-09, the owner's request): green when the

@@ -42,6 +42,7 @@ import { loadQuietHoursSettings, isInQuietHoursNow, wasAlreadySentToday, sentTod
 import { runWhatsAppHousekeeping } from '../_shared/whatsappHousekeeping.ts';
 import { loadOptOutList, isOptedOut, OPTED_OUT_REASON, type OptOutList } from '../_shared/whatsappOptOut.ts';
 import { alertStuckMessages, purgeOldMedia } from '../_shared/whatsappStatus.ts';
+import { checkWhatsAppHealth } from '../_shared/whatsappHealth.ts';
 import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars } from '../_shared/eventBrief.ts';
 import { sendPush } from '../_shared/webPush.ts';
 import { israelToday, renderStaffSchedule, staffSchedule } from '../_shared/staffSchedule.ts';
@@ -1381,6 +1382,14 @@ Deno.serve(async (req) => {
       } catch (e: any) {
         console.error('[automationEngine] stuck-message check failed for tenant', t.id, e?.message || e);
       }
+      // "הוואטסאפ לא מחובר למערכת" (2026-12-08, after 29.11 brought nothing in from 19:05 to 08:00): Green API's word on
+      // the connection + 3 silent hours on a working day → one push + bell when it falls, one when it is back.
+      let whatsappHealth = null;
+      try {
+        whatsappHealth = await checkWhatsAppHealth(supabase, t.id, (p) => sendPush(supabase, t.id, 'connection', p));
+      } catch (e: any) {
+        console.error('[automationEngine] WhatsApp connection check failed for tenant', t.id, e?.message || e);
+      }
       // Our copy of customer media is deleted after 18 months (owner's decision).
       let mediaPurged = 0;
       try {
@@ -1409,7 +1418,7 @@ Deno.serve(async (req) => {
       } catch (e: any) {
         console.error('[automationEngine] expenses failed for tenant', t.id, e?.message || e);
       }
-      perTenantResults.push({ tenant_id: t.id, ...result, whatsapp, stuckAlerts, mediaPurged, avatars, staffInvoices, expenses });
+      perTenantResults.push({ tenant_id: t.id, ...result, whatsapp, stuckAlerts, whatsappHealth, mediaPurged, avatars, staffInvoices, expenses });
     }
 
     return jsonResponse({ success: true, tenants: perTenantResults.length, results: perTenantResults });

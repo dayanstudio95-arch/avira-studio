@@ -4,7 +4,9 @@
 
 // 'meeting' (2026-10-07): a sales-meeting reminder the owner set for himself — always sent,
 // whatever the switches, mute or night window say (shouldNotify).
-export type PushCategory = 'lead' | 'hot' | 'client' | 'staff' | 'group' | 'other' | 'delivery' | 'meeting';
+// 'connection' (2026-12-08): "הוואטסאפ לא מחובר למערכת" / "חזר לעבוד" (whatsappHealth.ts) — once per fall, always sent
+// too: the 29.11 fall began at 19:05 and its alert would come at 23:00, inside the default night window.
+export type PushCategory = 'lead' | 'hot' | 'client' | 'staff' | 'group' | 'other' | 'delivery' | 'meeting' | 'connection';
 
 export interface PushPrefs {
   lead: boolean;      // a lead or an unknown number wrote
@@ -65,7 +67,7 @@ export function inWindow(nowHHMM: string, start: string, end: string): boolean {
 
 // `nowHHMM` is Jerusalem wall time; `nowMs` the instant.
 export function shouldNotify(rawPrefs: unknown, category: PushCategory, nowHHMM: string, nowMs = Date.now()): boolean {
-  if (category === 'meeting') return true;
+  if (category === 'meeting' || category === 'connection') return true;
   const p = mergePrefs(rawPrefs);
   if (p.muteUntil) {
     const until = new Date(p.muteUntil).getTime();

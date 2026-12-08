@@ -7,7 +7,7 @@ import { Bell, CheckCheck } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { useNotifications } from "./NotificationsContext";
-import { NOTIFICATION_TABS, notificationTab, notificationEmoji, notificationDayGroup, availabilityAnswer } from "@/lib/notificationCategories";
+import { NOTIFICATION_TABS, notificationTab, notificationEmoji, notificationDayGroup, availabilityAnswer, connectionTone, CONNECTION_SETTINGS_URL } from "@/lib/notificationCategories";
 
 // In-app notifications bell — the one place in the app that reports things nobody
 // asked to see. Started as contract-signed only (migration
@@ -86,6 +86,12 @@ export default function NotificationBell() {
 
   const handleClick = (notification) => {
     markAsRead(notification);
+    // The WhatsApp connection fell / is back (2026-12-08): the WhatsApp panel in Settings.
+    if (connectionTone(notification)) {
+      setOpen(false);
+      navigate(CONNECTION_SETTINGS_URL);
+      return;
+    }
     // A crew member's availability answer opens "📥 תשובות זמינות" on that couple (2026-10-07).
     if (notification.type === "staff_availability_response") {
       setOpen(false);
@@ -164,7 +170,8 @@ export default function NotificationBell() {
                 <div className="sticky top-0 z-10 bg-gray-900/95 px-3 pb-1 pt-2 text-[11px] font-semibold text-gray-400 backdrop-blur">{DAY_LABELS[sec.key]}</div>
                 {sec.items.map((n) => {
                   const failed = isFailure(n.type);
-                  const answer = availabilityAnswer(n); // "available" → green, "declined" → red
+                  const conn = connectionTone(n);
+                  const answer = availabilityAnswer(n) || (conn === "up" ? "available" : conn === "down" ? "declined" : null); // green / red
                   const tone = answer === "available"
                     ? "border-r-[3px] border-emerald-500 bg-emerald-500/10"
                     : answer === "declined"

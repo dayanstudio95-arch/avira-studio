@@ -4643,5 +4643,53 @@ console.log('\n— PART 75: album group messages + list order —');
   ], [true, true, true, true, true, true, true]);
 }
 
+{
+  section('"הוואטסאפ לא מחובר למערכת" (2026-12-08, _shared/whatsappHealth.ts)');
+  const wh = await loadModule('supabase/functions/_shared/whatsappHealth.ts', 'whhealth');
+  const pp2 = await loadModule('supabase/functions/_shared/pushPrefs.ts', 'pushprefs2');
+  const nc2 = await loadModule('src/lib/notificationCategories.js', 'notifcat2');
+  const at = (s) => new Date(s);
+  // 29.11.2026 was a Sunday: the last message 19:05, nothing until 08:00 on Monday.
+  const lastIn = '2026-11-29T17:05:14Z';
+  check('Green API: "authorized" / "starting" / unknown are not down; the rest are', ['authorized', 'starting', null, 'notAuthorized', 'blocked', 'sleepMode', 'yellowCard'].map(wh.isDownState), [false, false, false, true, true, true, true]);
+  check('the silence counts Sunday–Thursday, checked 13:00–23:59 (the 3 hours inside 10:00–23:00)', [
+    wh.silenceWatched(at('2026-11-29T10:59:00Z')), wh.silenceWatched(at('2026-11-29T11:00:00Z')), wh.silenceWatched(at('2026-11-29T21:00:00Z')),
+    wh.silenceWatched(at('2026-11-29T21:59:00Z')), wh.silenceWatched(at('2026-11-29T22:00:00Z')),
+    wh.silenceWatched(at('2026-12-04T12:00:00Z')), wh.silenceWatched(at('2026-12-05T12:00:00Z')),
+  ], [false, true, true, true, false, false, false]);
+  check('"19:05" today, "29.11 19:05" another day', [wh.whenText(lastIn, at('2026-11-29T21:00:00Z')), wh.whenText(lastIn, at('2026-11-30T06:00:00Z')), wh.whenText(null, at('2026-11-30T06:00:00Z'))], ['19:05', '29.11 19:05', '']);
+  const d = (o) => wh.decideHealth({ state: 'authorized', lastIn, firstInAfter: null, prev: {}, ...o });
+  check('29.11: quiet at 22:00 (under 3 hours), the alert at 23:00, once', [
+    d({ now: at('2026-11-29T20:00:00Z') }).alert,
+    d({ now: at('2026-11-29T21:00:00Z') }).alert?.kind,
+    d({ now: at('2026-11-29T21:00:00Z') }).next,
+    d({ now: at('2026-11-29T22:00:00Z'), prev: { down_since: '2026-11-29T21:00:00.000Z', last_in: lastIn, reason: 'silence' } }).alert,
+  ], [null, 'down', { down_since: '2026-11-29T21:00:00.000Z', last_in: lastIn, reason: 'silence' }, null]);
+  check('the alert\'s words', d({ now: at('2026-11-29T21:00:00Z') }).alert, { kind: 'down', title: 'הוואטסאפ לא מחובר למערכת', body: 'מ-19:05 לא נכנסות הודעות. מה שלקוחות וצוות כותבים לא מגיע למערכת. כדאי לבדוק בהגדרות ← אינטגרציות ← וואטסאפ.' });
+  check('Green API says it is down: an alert at any hour, saying so', [
+    d({ state: 'notAuthorized', now: at('2026-11-29T18:00:00Z') }).alert?.body.startsWith('מ-19:05 לא נכנסות הודעות (Green API: החיבור לא פעיל).'),
+    d({ state: 'notAuthorized', now: at('2026-12-05T01:00:00Z') }).alert?.kind,
+    d({ state: 'notAuthorized', now: at('2026-11-29T18:00:00Z') }).next.reason,
+  ], [true, 'down', 'state']);
+  const down = { down_since: '2026-11-29T21:00:00.000Z', last_in: lastIn, reason: 'silence' };
+  check('not "back" at midnight just because the watched hours ended — only when a message comes in', [
+    d({ now: at('2026-11-29T22:00:00Z'), prev: down }).alert,
+    d({ now: at('2026-11-29T22:00:00Z'), prev: down }).next,
+  ], [null, down]);
+  check('back when a message comes in after the fall: the hours to look at on the phone, the state cleared', [
+    d({ now: at('2026-11-30T07:00:00Z'), firstInAfter: '2026-11-30T06:00:30Z', prev: down }).alert,
+    d({ now: at('2026-11-30T07:00:00Z'), firstInAfter: '2026-11-30T06:00:30Z', prev: down }).next,
+  ], [{ kind: 'up', title: 'הוואטסאפ חזר לעבוד', body: 'בין 29.11 19:05 ל-08:00 הודעות לא נכנסו למערכת. כדאי לעבור בטלפון על מה שנכתב בזמן הזה.' }, {}]);
+  check('still down while Green API says so, even if a message slipped in', d({ state: 'notAuthorized', now: at('2026-11-30T07:00:00Z'), firstInAfter: '2026-11-30T06:00:30Z', prev: down }).alert, null);
+  check('no messages ever (a studio without WhatsApp traffic): no silence alert', wh.decideHealth({ state: 'authorized', lastIn: null, now: at('2026-11-29T21:00:00Z'), prev: {} }).alert, null);
+  check('the push goes out even in the night window and under mute (once per fall)', [
+    pp2.shouldNotify({}, 'connection', '23:00'), pp2.shouldNotify({ muteUntil: '2099-01-01T00:00:00Z' }, 'connection', '12:00'), pp2.shouldNotify({}, 'delivery', '23:00'),
+  ], [true, true, false]);
+  check('the bell: red when it falls, green when it is back, opens the WhatsApp settings', [
+    nc2.connectionTone({ type: 'whatsapp_disconnected' }), nc2.connectionTone({ type: 'whatsapp_reconnected' }), nc2.connectionTone({ type: 'whatsapp_hot_lead' }),
+    nc2.notificationEmoji('whatsapp_disconnected'), nc2.notificationEmoji('whatsapp_reconnected'), nc2.notificationTab('whatsapp_disconnected'), nc2.CONNECTION_SETTINGS_URL,
+  ], ['down', 'up', null, '🔌', '✅', 'whatsapp', '/Settings?tab=integrations']);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
