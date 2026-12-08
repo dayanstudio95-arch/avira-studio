@@ -4809,5 +4809,54 @@ console.log('\n— PART 75: album group messages + list order —');
   ], ['down', 'up', null, '🔌', '✅', 'whatsapp', '/Settings?tab=integrations']);
 }
 
+
+{
+  section('album reminder by year and month (2026-12-08)');
+  const srv = await loadModule('supabase/functions/_shared/albumReminder.ts', 'albumreminder');
+  const ui = await loadModule('src/lib/albumReminder.js', 'albumreminderui');
+  check('the window and the engine send the same default text', ui.ALBUM_REMINDER_TEMPLATE, srv.ALBUM_REMINDER_TEMPLATE);
+  check('the text has the album guide link', srv.ALBUM_REMINDER_TEMPLATE.includes('{albumGuideLink}'), true);
+  const old = 'שלום {coupleNames}! 💕\nהאלבום שלכם מוכן 📸✨\n{studioName} 🖤';
+  const edited = 'היי {coupleNames}\n{albumGuideLink}';
+  check('the old saved text (no link) → the new one; an edited text with the link is kept; empty → new', [
+    srv.pickAlbumReminderTemplate(old) === srv.ALBUM_REMINDER_TEMPLATE, srv.pickAlbumReminderTemplate(edited), srv.pickAlbumReminderTemplate(null) === srv.ALBUM_REMINDER_TEMPLATE,
+    ui.pickAlbumReminderTemplate(old) === ui.ALBUM_REMINDER_TEMPLATE, ui.pickAlbumReminderTemplate(` ${edited} `),
+  ], [true, edited, true, true, edited]);
+  const ev = (o) => ({ id: 'e1', date: '2026-06-16', album_status: 'pending', phone_number: '050-1234567', ...o });
+  const none = new Set();
+  check('who did not do an album: past, not "נשלח", no album order, a phone', [
+    srv.isAlbumReminderCandidate(ev(), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ album_status: null }), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ album_status: 'sent' }), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev(), new Set(['e1']), '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ phone_number: '' }), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ date: '2026-12-08' }), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ date: '2026-12-20' }), none, '2026-12-08'),
+    srv.isAlbumReminderCandidate(ev({ date: null }), none, '2026-12-08'),
+  ], [true, true, false, false, false, false, false, false]);
+  const p = (eventDate, o = {}) => ({ eventId: eventDate, name: 'זוג', eventDate, daysSinceEvent: 60, album_reminder_sent: false, ...o });
+  const list = [p('2026-06-16'), p('2026-06-22'), p('2026-02-01'), p('2025-12-31'), p('2026-11-20', { daysSinceEvent: 18 })];
+  check('the years, newest first', ui.reminderYears(list), [2026, 2025]);
+  check('the chips: the whole year, then the months that have couples', ui.monthChips(list, 2026).map((c) => [c.label, c.count]),
+    [['כל השנה', 4], ['פברואר', 1], ['יוני', 2], ['נובמבר', 1]]);
+  check('a month / the whole year', [list.filter((x) => ui.inPeriod(x, 2026, 6)).length, list.filter((x) => ui.inPeriod(x, 2025, null)).length], [2, 1]);
+  check('ticked: not reminded and a month passed', [
+    ui.isDefaultSelected(p('2026-06-16')), ui.isDefaultSelected(p('2026-06-16', { album_reminder_sent: true })),
+    ui.isDefaultSelected(p('2026-11-20', { daysSinceEvent: 29 })), ui.isDefaultSelected(p('2026-11-08', { daysSinceEvent: 30 })),
+  ], [true, false, false, true]);
+  check('the line under the name', [
+    ui.reminderStatus(p('2026-06-16')).text,
+    ui.reminderStatus(p('2026-11-20', { daysSinceEvent: 18 })).text,
+    ui.reminderStatus(p('2026-06-30', { album_reminder_sent: true, album_reminder_sent_at: '2026-12-02T10:00:00Z' })).text,
+    ui.reminderStatus(p('2026-06-30', { album_reminder_sent: true, album_reminder_sent_at: '2026-12-01T23:30:00Z', daysSinceEvent: 3 })).text,
+  ], ['לא נשלחה תזכורת', 'עוד לא עבר חודש', 'תזכורת נשלחה ב-2.12', 'תזכורת נשלחה ב-2.12']);
+  check('the date as the owner writes it', [ui.shortDate('2026-06-16'), ui.shortDate('2026-12-02T00:00:00'), ui.shortDate('')], ['16.6.2026', '2.12.2026', '']);
+  check('the text with the couple\'s details (every {key}, twice too)', ui.renderReminder('היי {coupleNames} {coupleNames}\n{albumGuideLink}\n{nope}', { coupleNames: 'רוני ורז', albumGuideLink: 'https://x/album-guide/t?v=gallery' }),
+    'היי רוני ורז רוני ורז\nhttps://x/album-guide/t?v=gallery\n{nope}');
+  const ids = Array.from({ length: 60 }, (_, i) => i);
+  check('sent 25 at a time (one engine call must answer within ~150s)', ui.chunks(ids).map((c) => c.length), [25, 25, 10]);
+  check('the results of every call add up', ui.addResults(ui.addResults({}, { sent: 20, skipped: 5 }), { sent: 9, failed: 1 }), { sent: 29, failed: 1, skipped: 5 });
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

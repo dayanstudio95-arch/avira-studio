@@ -17,6 +17,7 @@ import CreateCustomAutomationModal from "@/components/automations/CreateCustomAu
 import TemplateVariablesHelp from "@/components/automations/TemplateVariablesHelp";
 import { VARS_BY_TYPE, VARS_BY_AUDIENCE_TYPE } from "@/lib/automationTemplateVariables";
 import { sendSummary } from "@/lib/actionOutcome";
+import { pickAlbumReminderTemplate } from "@/lib/albumReminder";
 import PageIcon from "@/components/layout/PageIcon";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import YearPicker from "@/components/common/YearPicker";
@@ -169,6 +170,7 @@ function buildPreview(template, type) {
     photographer: "דניאל",
     videographer: "אלון",
     albumLink: "https://album.link/example",
+    albumGuideLink: "https://album.link/guide",
     remainingBalance: "2,500",
     venueName: "גן אירועים הנסיכה",
     eventDate: "05/04/2026",
@@ -187,7 +189,8 @@ function SettingsModal({ automation, onClose, onSaved }) {
     run_day: automation.runDay || 1,
     run_time: automation.runTime || "09:00",
     target_month_mode: automation.targetMonthMode || "next_month",
-    messageTemplate: automation.messageTemplate || "",
+    // album_reminder: the saved text, or the one with the album guide link (src/lib/albumReminder.js, 2026-12-08).
+    messageTemplate: automation.type === "album_reminder" ? pickAlbumReminderTemplate(automation.messageTemplate) : automation.messageTemplate || "",
     mediaFileUrl: automation.mediaFileUrl || "",
     test_phone: "",
     test_mode: automation.testMode || false,
@@ -224,19 +227,16 @@ function SettingsModal({ automation, onClose, onSaved }) {
       const allStaff = staffList.length > 0 ? staffList : await StaffMember.list();
 
       if (automation.type === "album_reminder") {
-        const pending = allEvents.filter(e =>
-          e.albumStatus === "pending" && e.album_reminder_sent !== true && e.coupleNames
-        );
-        const previews = pending.map(e => ({
-          name: e.coupleNames,
-          phone: e.phoneNumber || "",
-          message: form.messageTemplate
-            .replaceAll("{coupleNames}", e.coupleNames || "")
-            .replaceAll("{date}", e.date ? format(new Date(e.date), "dd/MM/yyyy") : "")
-            .replaceAll("{venue}", e.venue || "")
-            .replaceAll("{albumLink}", e.final_link || ""),
-        }));
-        setRealPreviews(previews);
+        // The real couples and text come from the engine — the same dry run as "הפעל" (nothing is sent), with the
+        // text being edited here (2026-12-08: no album order, album not "נשלח", the album guide link).
+        const res = await base44.functions.invoke("automationEngine", {
+          automation_id: automation.id,
+          triggered_by: "manual",
+          dry_run: true,
+          message_template_override: form.messageTemplate,
+        });
+        const list = res.data?.results?.[0]?.previews || [];
+        setRealPreviews(list.map(p => ({ name: p.name, phone: p.staffPhone || "", message: p.message })));
       } else if (automation.type === "monthly_staff_summary") {
         const monthEvents = allEvents.filter(e => {
           if (!e.date) return false;
@@ -698,12 +698,8 @@ function SettingsModal({ automation, onClose, onSaved }) {
             <section className="bg-pink-950/30 border border-pink-700/40 rounded-xl p-4 space-y-2">
               <h3 className="text-pink-300 font-semibold text-sm">💡 לוגיקת סינון</h3>
               <p className="text-pink-200/80 text-xs leading-relaxed">
-                המערכת שולחת תזכורת רק לזוגות שעדיין לא הזמינו אלבום <span className="text-pink-300 font-semibold">(סטטוס וורוד)</span>. זוגות שכבר הזמינו <span className="text-green-400 font-semibold">(סטטוס ירוק)</span> לא יקבלו הודעה. בנוסף, זוגות שכבר נשלחה להם תזכורת (album_reminder_sent) לא יקבלו שוב.
+                ב"הפעל" נפתח חלון עם כל הזוגות שהאירוע שלהם עבר ולא עשו אלבום: אין להם הזמנת אלבום, והאלבום לא מסומן <span className="text-green-400 font-semibold">"נשלח"</span>. בוחרים שנה וחודש. מסומנים מראש רק מי שעוד לא קיבל תזכורת ועבר חודש מהאירוע. "כבר עשו אלבום" מסמן את האלבום "נשלח" והזוג יוצא מהרשימה. נשלח רק מה שמסומן, ורק בלחיצה.
               </p>
-              <div className="flex gap-4 mt-1">
-                <span className="text-xs text-pink-300">🟣 albumStatus: pending → יקבלו</span>
-                <span className="text-xs text-green-400">🟢 albumStatus: sent → לא יקבלו</span>
-              </div>
             </section>
           )}
 
@@ -748,6 +744,8 @@ function SettingsModal({ automation, onClose, onSaved }) {
                 >
                   {loadingReal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "טען נתונים אמיתיים"}
                 </Button>
+                {/* album_reminder sends from its own window ("הפעל": by year and month, ticked couples only). */}
+                {automation.type !== "album_reminder" && (
                 <Button
                   size="sm"
                   onClick={async () => {
@@ -813,6 +811,7 @@ function SettingsModal({ automation, onClose, onSaved }) {
                       : "שלח לכל הנבחרים"
                   )}
                 </Button>
+                )}
               </div>
             </div>
 

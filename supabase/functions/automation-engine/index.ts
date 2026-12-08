@@ -46,6 +46,7 @@ import { checkWhatsAppHealth } from '../_shared/whatsappHealth.ts';
 import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars } from '../_shared/eventBrief.ts';
 import { sendPush } from '../_shared/webPush.ts';
 import { israelToday, renderStaffSchedule, staffSchedule } from '../_shared/staffSchedule.ts';
+import { isAlbumReminderCandidate, pickAlbumReminderTemplate } from '../_shared/albumReminder.ts';
 import { runStaffInvoices } from '../_shared/staffInvoicesScan.ts';
 import { runExpenses } from '../_shared/expenseIntake.ts';
 import { refreshAvatars } from '../_shared/whatsappAvatars.ts';
@@ -591,35 +592,43 @@ async function runPaymentReminder(supabase: any, tenantId: string, automation: a
 }
 
 async function runAlbumReminder(supabase: any, tenantId: string, automation: any, runId: string, opts: any = {}) {
-  const { testPhone, dryRun, selectedEventIds, quietHours } = opts;
+  const { testPhone, dryRun, selectedEventIds, messageTemplateOverride, quietHours } = opts;
   const optOut = dryRun || testPhone ? null : await loadOptOutList(supabase, tenantId);
 
   const { data: allEvents } = await supabase.from('events').select('*').eq('tenant_id', tenantId).order('date', { ascending: false });
+  // "לא עשו אלבום" (Avira, 2026-12-08, the owner approved): the event passed, its album is not marked "נשלח", and it has
+  // no album order at all — a couple in the middle of ordering gets no reminder (_shared/albumReminder.ts).
+  const [{ data: orderRows }, { data: galleryRows }] = await Promise.all([
+    supabase.from('album_orders').select('event_id').eq('tenant_id', tenantId).not('event_id', 'is', null),
+    supabase.from('films_galleries').select('event_id').eq('tenant_id', tenantId).not('event_id', 'is', null).is('deleted_at', null),
+  ]);
+  const ordered = new Set((orderRows || []).map((r: any) => r.event_id));
+  const withGallery = new Set((galleryRows || []).map((r: any) => r.event_id));
 
   const now = new Date();
-  const eligible = (allEvents || []).filter((event: any) => {
-    if (!event.date || new Date(event.date) >= now) return false;
-    if (event.album_status === 'sent') return false;
-    if (!event.phone_number) return false;
-    return true;
-  });
+  const today = israelToday(now);
+  const eligible = (allEvents || []).filter((event: any) => isAlbumReminderCandidate(event, ordered, today));
 
-  const DEFAULT_TEMPLATE = `היי {coupleNames} 👋\nעבר חודש מהאירוע המדהים שלכם! 📸\nרציתי להזכיר שיש אפשרות להזמין סט 3 אלבומים 📚\n{studioName}`;
-  const template = automation.message_template || DEFAULT_TEMPLATE;
+  // The text the owner sent from the window (AlbumReminderPreviewModal passes it on every send), else the saved one.
+  const template = (messageTemplateOverride ?? '').trim() || pickAlbumReminderTemplate(automation.message_template);
   const studioName = await getStudioName(supabase, tenantId);
+  // The album guide: the gallery version for a couple with a gallery here, else the Pixieset one (src/lib/albumGuideVariants.js).
+  const guideBase = `${Deno.env.get('APP_BASE_URL') ?? ''}/album-guide/${tenantId}`;
 
   const pendingMessages = [];
   for (const event of eligible) {
     const phone = (testPhone || event.phone_number).replace(/[^0-9]/g, '');
     const daysSinceEvent = Math.floor((now.getTime() - new Date(event.date).getTime()) / (1000 * 60 * 60 * 24));
 
-    const finalMessage = renderTemplate(template, {
+    const vars = {
       coupleNames: event.couple_names || '',
       eventDate: event.date || '',
       venueName: event.venue || '',
       studioName,
       albumLink: event.album_sketch_link || '',
-    });
+      albumGuideLink: withGallery.has(event.id) ? `${guideBase}?v=gallery` : guideBase,
+    };
+    const finalMessage = renderTemplate(template, vars);
 
     pendingMessages.push({
       eventId: event.id,
@@ -632,6 +641,7 @@ async function runAlbumReminder(supabase: any, tenantId: string, automation: any
       albumStatus: event.album_status,
       album_reminder_sent: event.album_reminder_sent || false,
       album_reminder_sent_at: event.album_reminder_sent_at || null,
+      vars,
     });
   }
 
@@ -640,6 +650,8 @@ async function runAlbumReminder(supabase: any, tenantId: string, automation: any
       eventId: m.eventId, staffId: m.eventId, name: m.coupleNames, staffPhone: m.phoneNumber, message: m.messageText,
       eventDate: m.eventDate, venueName: m.venueName, daysSinceEvent: m.daysSinceEvent, albumStatus: m.albumStatus,
       album_reminder_sent: m.album_reminder_sent, album_reminder_sent_at: m.album_reminder_sent_at,
+      // The month window (AlbumReminderPreviewModal) renders the text the owner edits with these.
+      vars: m.vars,
     }));
     return { sent: 0, failed: 0, skipped: 0, pending: 0, logs: pendingMessages, previews };
   }
@@ -1215,7 +1227,7 @@ async function executeAutomation(supabase: any, tenantId: string, automation: an
     if (automation.type === 'daily_event_brief') result = await runDailyEventBrief(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedStaffIds, quietHours, allowResendToday });
     if (automation.type === 'questionnaire_reminder') result = await runQuestionnaireReminder(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedStaffIds });
     if (automation.type === 'payment_reminder') result = await runPaymentReminder(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedStaffIds });
-    if (automation.type === 'album_reminder') result = await runAlbumReminder(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedEventIds, quietHours });
+    if (automation.type === 'album_reminder') result = await runAlbumReminder(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedEventIds, messageTemplateOverride, quietHours });
     if (automation.type === 'questionnaire_send') result = await runQuestionnaireSend(supabase, tenantId, automation, runId, { testPhone, dryRun, targetYYYYMM, selectedEventIds, quietHours });
     if (automation.type === 'custom_staff_message') result = await runCustomStaffMessage(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedStaffIds, messageTemplateOverride, targetRoleOverride, quietHours });
     if (automation.type === 'custom') result = await runCustomAudienceMessage(supabase, tenantId, automation, runId, { testPhone, dryRun, selectedStaffIds, quietHours });

@@ -17,7 +17,8 @@ export const VARS_BY_TYPE = {
   ],
   // Fixed: was {date}/{venue} (wrong keys, never substituted) + {albumLink}
   // (no backing data). Now matches the corrected runAlbumReminder().
-  album_reminder: ["{coupleNames}", "{albumLink}", "{eventDate}", "{venueName}", "{studioName}"],
+  // {albumGuideLink} (2026-12-08): the album guide — the gallery version for a couple with a gallery here.
+  album_reminder: ["{coupleNames}", "{albumGuideLink}", "{albumLink}", "{eventDate}", "{venueName}", "{studioName}"],
   payment_reminder: ["{coupleNames}", "{remainingBalance}", "{eventDate}", "{venueName}", "{studioName}"],
   questionnaire_reminder: ["{coupleNames}", "{eventDate}", "{venue}", "{questionnaireLink}", "{studioName}"],
   questionnaire_send: ["{coupleNames}", "{venue}", "{date}", "{questionnaireUrl}", "{studioName}"],

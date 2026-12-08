@@ -1,246 +1,282 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { Button } from "@/components/ui/button";
-import { X, Send, Loader2, Eye, ChevronDown, ChevronUp } from "lucide-react";
+import { X, Send, Loader2, BookImage, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { sendSummary } from "@/lib/actionOutcome";
+import {
+  ALBUM_REMINDER_TEMPLATE, pickAlbumReminderTemplate, reminderYears, monthChips, inPeriod, isDefaultSelected,
+  reminderStatus, shortDate, renderReminder, chunks, addResults, HEBREW_MONTHS,
+} from "@/lib/albumReminder";
 
-function formatDateIL(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('he-IL');
-}
+// The album reminder by year and month (Avira, 2026-12-08, the owner approved): the couples whose event passed and who
+// didn't do an album (no album order, album not "נשלח" — decided on the server, see _shared/albumReminder.ts), a year
+// and a month to look at, ticked = not reminded yet and a month has passed. "כבר עשו אלבום" marks the event's album
+// "נשלח" (the same marker as the dashboard's album column), so the couple leaves the list. The text is editable; what is
+// sent is exactly the text on screen, and it is saved for next time. Only the ticked couples of the month in view go.
+// The window sits at z-[60], above the yellow + button (QuickActionsFab, z-50) that covered "שלח" on the phone.
+const STATUS_COLOR = { sent: "text-yellow-400", recent: "text-blue-400", none: "text-gray-400" };
 
-function GroupSection({ title, color, items, selectedIds, onToggle, onSelectAll, onClearAll, defaultOpen = false, disableCheckboxes = false, daysUntil30Fn = null }) {
-  const [open, setOpen] = useState(defaultOpen);
-  if (items.length === 0) return null;
+export default function AlbumReminderPreviewModal({ automation, previews: initialPreviews, onClose, onSent }) {
+  const [previews, setPreviews] = useState(initialPreviews);
+  const years = useMemo(() => reminderYears(initialPreviews), [initialPreviews]);
+  const [year, setYear] = useState(years[0] ?? new Date().getFullYear());
+  const [month, setMonth] = useState(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set(initialPreviews.filter(isDefaultSelected).map((p) => p.eventId)));
+  const savedTemplate = automation.messageTemplate ?? automation.message_template ?? "";
+  const [template, setTemplate] = useState(() => pickAlbumReminderTemplate(savedTemplate));
+  const [editing, setEditing] = useState(false);
+  const [markingId, setMarkingId] = useState(null);
+  const [progress, setProgress] = useState(null); // { done, total } while sending
+  const [lastResult, setLastResult] = useState(null);
+  const sending = progress !== null;
 
-  const colorMap = {
-    green: "border-green-700/50 bg-green-950/20",
-    yellow: "border-yellow-700/50 bg-yellow-950/20",
-    blue: "border-blue-700/50 bg-blue-950/20",
-  };
-  const headerMap = {
-    green: "text-green-400",
-    yellow: "text-yellow-400",
-    blue: "text-blue-400",
-  };
+  const chips = monthChips(previews, year);
+  const visible = previews.filter((p) => inPeriod(p, year, month));
+  const toSend = visible.filter((p) => selectedIds.has(p.eventId));
+  const remindedCount = visible.filter((p) => p.album_reminder_sent).length;
+  const periodLabel = month ? `${HEBREW_MONTHS[month - 1]} ${year}` : `כל ${year}`;
+  const sample = toSend[0] || visible[0];
+  const hasLink = template.includes("{albumGuideLink}");
 
-  const allSelected = items.length > 0 && items.every(i => selectedIds.has(i.eventId));
-  const someSelected = items.some(i => selectedIds.has(i.eventId));
-
-  return (
-    <div className={`border rounded-xl overflow-hidden ${colorMap[color]}`}>
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700/50">
-        <button
-          className="flex-1 flex items-center justify-between text-sm font-bold"
-          onClick={() => setOpen(o => !o)}
-        >
-          <span className={headerMap[color]}>{title} <span className="text-gray-400 font-normal">({items.length})</span></span>
-          {open ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
-        </button>
-      </div>
-      
-      {open && (
-        <>
-          {!disableCheckboxes && (
-            <div className="flex gap-2 px-4 py-2 border-b border-gray-700/50 bg-gray-800/30">
-              <button
-                onClick={() => onSelectAll(items.map(i => i.eventId))}
-                className="text-xs px-2.5 py-1 bg-indigo-900/40 border border-indigo-700/50 text-indigo-300 rounded hover:bg-indigo-800/60 transition-colors"
-              >
-                בחר הכל
-              </button>
-              <button
-                onClick={() => onClearAll(items.map(i => i.eventId))}
-                className="text-xs px-2.5 py-1 bg-gray-700/40 border border-gray-600/50 text-gray-300 rounded hover:bg-gray-600/60 transition-colors"
-              >
-                נקה
-              </button>
-              <span className="text-xs text-gray-500 ml-auto self-center">
-                {items.filter(i => selectedIds.has(i.eventId)).length} / {items.length}
-              </span>
-            </div>
-          )}
-
-          <div className="divide-y divide-gray-800/60 max-h-96 overflow-y-auto">
-            {items.map((item) => (
-              <div key={item.eventId} className={`flex gap-3 px-4 py-3 items-start transition-colors ${selectedIds.has(item.eventId) ? 'bg-indigo-900/20' : ''}`}>
-                {!disableCheckboxes && (
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.has(item.eventId)}
-                    onChange={e => onToggle(item.eventId, e.target.checked)}
-                    className="mt-1 w-4 h-4 rounded accent-indigo-500 cursor-pointer shrink-0"
-                  />
-                )}
-                {disableCheckboxes && <div className="mt-1 w-4 shrink-0" />}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-3 flex-wrap mb-1">
-                    <span className="text-white font-semibold text-sm">{item.name}</span>
-                    <span className="text-gray-400 text-xs font-mono" dir="ltr">{item.phone || '—'}</span>
-                    <span className="text-gray-300 text-xs font-mono">{formatDateIL(item.eventDate)}</span>
-                    <span className="text-gray-400 text-xs">{item.daysSinceEvent} ימים</span>
-                    {daysUntil30Fn && (
-                      <span className="text-xs text-blue-400">עוד {daysUntil30Fn(item.daysSinceEvent)} ימים</span>
-                    )}
-                    {item.album_reminder_sent && (
-                      <span className="text-xs text-yellow-400">נשלח: {formatDateIL(item.album_reminder_sent_at)}</span>
-                    )}
-                  </div>
-                  <pre className="text-gray-300 text-[11px] whitespace-pre-wrap leading-relaxed bg-gray-950/60 rounded-lg p-2.5 border border-gray-700/40 max-h-20 overflow-y-auto font-sans" dir="rtl">
-                    {item.message}
-                  </pre>
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-export default function AlbumReminderPreviewModal({ automation, previews, onClose, onSent }) {
-  // Split previews into groups
-  const notSentReady = previews.filter(p => !p.album_reminder_sent && p.daysSinceEvent >= 30);
-  const alreadySent = previews.filter(p => p.album_reminder_sent && p.daysSinceEvent >= 30);
-  const earlyStage = previews.filter(p => p.albumStatus !== 'sent' && p.daysSinceEvent < 30);
-
-  const [selectedIds, setSelectedIds] = useState(() => {
-    // Default: select all non-sent ready items (30+ days)
-    return new Set(notSentReady.map(p => p.eventId));
+  const toggle = (id, on) => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    on ? next.add(id) : next.delete(id);
+    return next;
   });
-  const [sending, setSending] = useState(false);
+  const setMany = (ids, on) => setSelectedIds((prev) => {
+    const next = new Set(prev);
+    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
+    return next;
+  });
 
-  const toggleId = (id, checked) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      checked ? next.add(id) : next.delete(id);
-      return next;
-    });
+  const close = () => {
+    if (sending) return;
+    if (lastResult) onSent?.();
+    onClose();
   };
 
-  const selectAll = (ids) => {
-    setSelectedIds(prev => new Set([...prev, ...ids]));
-  };
-
-  const clearAll = (ids) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      ids.forEach(id => next.delete(id));
-      return next;
-    });
-  };
-
-  const daysUntil30 = (daysSinceEvent) => {
-    return Math.max(0, 30 - daysSinceEvent);
+  // "כבר עשו אלבום": the event's album → "נשלח". Undo puts back what was there.
+  const markDone = async (p) => {
+    const wasSelected = selectedIds.has(p.eventId);
+    setMarkingId(p.eventId);
+    try {
+      await base44.entities.Event.update(p.eventId, { albumStatus: "sent" });
+      setPreviews((prev) => prev.filter((x) => x.eventId !== p.eventId));
+      setMany([p.eventId], false);
+      toast.success(`האלבום של ${p.name} סומן "נשלח" ויצא מהרשימה`, {
+        duration: 8000,
+        action: {
+          label: "ביטול",
+          onClick: async () => {
+            try {
+              await base44.entities.Event.update(p.eventId, { albumStatus: p.albumStatus || "pending" });
+              setPreviews((prev) => (prev.some((x) => x.eventId === p.eventId) ? prev : [...prev, p]
+                .sort((a, b) => String(b.eventDate).localeCompare(String(a.eventDate)))));
+              if (wasSelected) setMany([p.eventId], true);
+            } catch (e) {
+              toast.error("הביטול נכשל: " + e.message);
+            }
+          },
+        },
+      });
+    } catch (e) {
+      toast.error("הסימון נכשל: " + e.message);
+    }
+    setMarkingId(null);
   };
 
   const handleSend = async () => {
-    if (selectedIds.size === 0) {
-      toast.error("בחר לפחות זוג אחד לשליחה");
-      return;
-    }
-    setSending(true);
+    const text = template.trim();
+    if (!text) { toast.error("ההודעה ריקה"); return; }
+    if (toSend.length === 0) { toast.error("לא סומן אף זוג"); return; }
+    const ids = toSend.map((p) => p.eventId);
+    setLastResult(null);
+    setProgress({ done: 0, total: ids.length });
+    let total = {};
+    let done = 0;
+    const sentIds = [];
     try {
-      const res = await base44.functions.invoke("automationEngine", {
-        automation_id: automation.id,
-        triggered_by: "manual",
-        selectedEventIds: Array.from(selectedIds),
-      });
-      // E2: the real result — sent / skipped / failed — not "N sent successfully".
-      const { text, level } = sendSummary(res.data?.results?.[0]);
-      toast[level](text);
-      onSent();
-      onClose();
+      // Saved first, so next time the window opens with the text that went out.
+      if (text !== savedTemplate.trim()) {
+        await base44.entities.Automation.update(automation.id, { messageTemplate: text });
+      }
+      for (const part of chunks(ids)) {
+        const res = await base44.functions.invoke("automationEngine", {
+          automation_id: automation.id,
+          triggered_by: "manual",
+          selectedEventIds: part,
+          message_template_override: text,
+        });
+        const r = res.data?.results?.[0] || {};
+        if (r.status === "error" || r.error) throw new Error(r.error || "שגיאה בשליחה");
+        total = addResults(total, r);
+        (r.logs || []).forEach((l) => l.status === "sent" && sentIds.push(l.eventId));
+        done += part.length;
+        setProgress({ done, total: ids.length });
+      }
     } catch (e) {
-      toast.error("שגיאה בשליחה: " + e.message);
+      toast.error(`השליחה נעצרה אחרי ${done} מתוך ${ids.length}: ${e.message}`);
     }
-    setSending(false);
+    // The couples that got it: unticked, "תזכורת נשלחה ב-…" — the window stays open for the next month.
+    if (sentIds.length) {
+      const at = new Date().toISOString();
+      const sentSet = new Set(sentIds);
+      setPreviews((prev) => prev.map((p) => (sentSet.has(p.eventId) ? { ...p, album_reminder_sent: true, album_reminder_sent_at: at } : p)));
+      setMany(sentIds, false);
+    }
+    if (done > 0) {
+      const { text: summary, level } = sendSummary(total);
+      toast[level](summary);
+      setLastResult({ ...total, period: periodLabel });
+    }
+    setProgress(null);
   };
 
-  const totalSelected = selectedIds.size;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" dir="rtl">
-      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" dir="rtl" data-testid="album-reminder-modal">
+      <div className="absolute inset-0 bg-black/75 backdrop-blur-sm" onClick={close} />
+      <div className="relative bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl">
 
-        {/* Header */}
-        <div className="bg-gray-900/95 border-b border-gray-700 px-6 py-4 flex items-center justify-between rounded-t-2xl">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-900/60 border border-indigo-700/50 flex items-center justify-center">
-              <Eye className="w-5 h-5 text-indigo-400" />
-            </div>
-            <div>
-              <h2 className="text-lg font-bold text-white">תזכורת אלבום — בחר זוגות לשליחה</h2>
-              <p className="text-gray-400 text-xs">סה״כ {previews.length} זוגות רלוונטיים</p>
-            </div>
+        <div className="border-b border-gray-700 px-5 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <BookImage className="w-5 h-5 text-pink-400" />
+            <h2 className="text-lg font-bold text-white">תזכורת אלבום: אירועים בלי אלבום</h2>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-white p-2 rounded-lg hover:bg-gray-800 transition-colors">
+          <button onClick={close} disabled={sending} className="text-gray-400 hover:text-white p-2 rounded-lg hover:bg-gray-800 disabled:opacity-40" aria-label="סגור">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Groups */}
-        <div className="overflow-y-auto flex-1 px-6 py-4 space-y-3">
-          <GroupSection
-            title="🟢 לא נשלח — מוכן לשליחה"
-            color="green"
-            items={notSentReady}
-            selectedIds={selectedIds}
-            onToggle={toggleId}
-            onSelectAll={selectAll}
-            onClearAll={clearAll}
-            defaultOpen={true}
-            disableCheckboxes={false}
-          />
-          <GroupSection
-            title="🟡 נשלח בעבר"
-            color="yellow"
-            items={alreadySent}
-            selectedIds={selectedIds}
-            onToggle={toggleId}
-            onSelectAll={selectAll}
-            onClearAll={clearAll}
-            defaultOpen={false}
-            disableCheckboxes={false}
-          />
-          <GroupSection
-            title="🔵 עדיין לא עברו 30 יום"
-            color="blue"
-            items={earlyStage}
-            selectedIds={selectedIds}
-            onToggle={toggleId}
-            onSelectAll={selectAll}
-            onClearAll={clearAll}
-            defaultOpen={false}
-            disableCheckboxes={true}
-            daysUntil30Fn={daysUntil30}
-          />
-          {previews.length === 0 && (
-            <p className="text-gray-500 text-sm text-center py-6">אין זוגות רלוונטיים</p>
+        <div className="overflow-y-auto flex-1 px-5 py-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-gray-400 text-sm">שנה</span>
+            <select
+              value={year}
+              onChange={(e) => { setYear(Number(e.target.value)); setMonth(null); }}
+              disabled={sending}
+              className="bg-gray-800 border border-gray-600 text-white text-sm rounded-lg px-3 py-1.5"
+              data-testid="album-reminder-year"
+            >
+              {years.map((y) => <option key={y} value={y}>{y}</option>)}
+            </select>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5" data-testid="album-reminder-months">
+            {chips.map((c) => {
+              const on = c.month === month;
+              return (
+                <button
+                  key={c.month ?? "all"}
+                  onClick={() => setMonth(c.month)}
+                  disabled={sending}
+                  className={`px-2.5 py-1 rounded-lg text-sm border transition-colors ${on ? "bg-pink-600 border-pink-500 text-white font-semibold" : "border-gray-600 text-gray-300 hover:bg-gray-800"}`}
+                >
+                  {c.label} <span className={on ? "text-pink-100" : "text-gray-500"}>{c.count}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <span className="text-gray-400 text-xs" data-testid="album-reminder-summary">
+              {periodLabel} · {visible.length === 1 ? "אירוע אחד" : `${visible.length} אירועים`} בלי אלבום · {toSend.length} מסומנים · {remindedCount} קיבלו כבר תזכורת
+            </span>
+            {visible.length > 0 && (
+              <div className="flex gap-1.5">
+                <button onClick={() => setMany(visible.map((p) => p.eventId), true)} disabled={sending} className="text-xs px-2 py-0.5 border border-gray-600 text-gray-300 rounded hover:bg-gray-800">סמן הכל</button>
+                <button onClick={() => setMany(visible.map((p) => p.eventId), false)} disabled={sending} className="text-xs px-2 py-0.5 border border-gray-600 text-gray-300 rounded hover:bg-gray-800">נקה</button>
+              </div>
+            )}
+          </div>
+
+          <div className="border border-gray-700 rounded-xl divide-y divide-gray-800 max-h-[40vh] overflow-y-auto" data-testid="album-reminder-list">
+            {visible.map((p) => {
+              const st = reminderStatus(p);
+              return (
+                <label key={p.eventId} className={`flex items-center gap-3 px-3 py-2.5 cursor-pointer ${selectedIds.has(p.eventId) ? "bg-pink-950/20" : ""}`} data-testid="album-reminder-row">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(p.eventId)}
+                    onChange={(e) => toggle(p.eventId, e.target.checked)}
+                    disabled={sending}
+                    className="w-4 h-4 accent-pink-500 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-white text-sm font-semibold truncate">{p.name}</div>
+                    <div className="text-xs text-gray-400 truncate">
+                      {shortDate(p.eventDate)}{p.venueName ? ` · ${p.venueName}` : ""} · <span className={STATUS_COLOR[st.kind]}>{st.text}</span>
+                    </div>
+                  </div>
+                  <button
+                    onClick={(e) => { e.preventDefault(); markDone(p); }}
+                    disabled={sending || markingId === p.eventId}
+                    className="text-xs px-2 py-1 border border-gray-600 text-gray-300 rounded-lg hover:bg-gray-800 shrink-0 disabled:opacity-50"
+                  >
+                    {markingId === p.eventId ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "כבר עשו אלבום"}
+                  </button>
+                </label>
+              );
+            })}
+            {visible.length === 0 && <p className="text-gray-500 text-sm text-center py-6">אין אירועים בלי אלבום בתקופה הזו</p>}
+          </div>
+
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-gray-400 text-sm">{editing ? "עריכת ההודעה" : "ההודעה (אפשר לערוך)"}</span>
+              <div className="flex gap-2">
+                {editing && template !== ALBUM_REMINDER_TEMPLATE && (
+                  <button onClick={() => setTemplate(ALBUM_REMINDER_TEMPLATE)} className="text-xs text-gray-400 hover:text-white">חזרה לנוסח המוצע</button>
+                )}
+                <button onClick={() => setEditing((v) => !v)} disabled={sending} className="text-xs text-pink-300 hover:text-pink-200 flex items-center gap-1" data-testid="album-reminder-edit">
+                  {editing ? "סיום עריכה" : <><Pencil className="w-3 h-3" /> ערוך</>}
+                </button>
+              </div>
+            </div>
+            {editing ? (
+              <>
+                <textarea
+                  value={template}
+                  onChange={(e) => setTemplate(e.target.value)}
+                  rows={7}
+                  className="w-full bg-gray-800 border border-gray-600 rounded-lg p-2.5 text-sm text-white leading-relaxed"
+                  dir="rtl"
+                  data-testid="album-reminder-template"
+                />
+                <p className="text-[11px] text-gray-500 leading-relaxed">
+                  <span dir="ltr">{"{coupleNames}"}</span> = שמות הזוג · <span dir="ltr">{"{albumGuideLink}"}</span> = הקישור למדריך האלבום · <span dir="ltr">{"{studioName}"}</span> = שם הסטודיו
+                </p>
+              </>
+            ) : (
+              <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] font-sans text-sm leading-relaxed bg-green-950/30 border border-green-800/40 rounded-lg p-3 text-gray-100 [unicode-bidi:plaintext]" dir="rtl" data-testid="album-reminder-preview">
+                {sample ? renderReminder(template, sample.vars || { coupleNames: sample.name }) : template}
+              </pre>
+            )}
+            {!hasLink && <p className="text-xs text-yellow-400">בנוסח אין קישור למדריך האלבום ({"{albumGuideLink}"}).</p>}
+          </div>
+
+          {lastResult && (
+            <p className="text-xs text-green-400" data-testid="album-reminder-result">
+              {lastResult.period}: {sendSummary(lastResult).text}
+            </p>
           )}
         </div>
 
-        {/* Footer */}
-        <div className="bg-gray-900/95 border-t border-gray-700 px-6 py-4 flex gap-3 rounded-b-2xl justify-between items-center">
-          <span className="text-xs text-gray-400">
-            {totalSelected === 0 ? '⚠️ לא נבחר אף אחד' : `✓ ${totalSelected} מ-${previews.length} נבחרו`}
+        <div className="border-t border-gray-700 px-5 py-3.5 flex items-center justify-between gap-3">
+          <span className="text-[11px] text-gray-500 leading-snug">
+            {sending
+              ? `שולח… ${progress.done} מתוך ${progress.total}. לא לסגור את החלון.`
+              : "יוצא מהוואטסאפ של הסטודיו, בהדרגה. מי שביקש לא לקבל הודעות מדולג."}
           </span>
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={onClose} className="border-gray-600 bg-gray-800 text-gray-300 hover:bg-gray-700">ביטול</Button>
-            <Button
-              onClick={handleSend}
-              disabled={sending || totalSelected === 0}
-              className="bg-green-600 hover:bg-green-700 text-white font-semibold gap-2"
-            >
-              {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              אשר ושלח {totalSelected > 0 ? `${totalSelected} הודעות` : ''}
-            </Button>
-          </div>
+          <Button
+            onClick={handleSend}
+            disabled={sending || toSend.length === 0 || !template.trim()}
+            className="bg-green-600 hover:bg-green-700 text-white font-semibold gap-2 shrink-0"
+            data-testid="album-reminder-send"
+          >
+            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {toSend.length === 1 ? "שלח לזוג אחד" : `שלח ל-${toSend.length} זוגות`}
+          </Button>
         </div>
       </div>
     </div>
