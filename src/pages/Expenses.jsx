@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { downloadZip } from "client-zip";
-import { AlertTriangle, ChevronDown, Download, ExternalLink, FileText, Loader2, Mail, MessageCircle, RefreshCw, Settings, Trash2, Upload } from "lucide-react";
+import { AlertTriangle, ChevronDown, Download, ExternalLink, FileText, Loader2, Mail, MessageCircle, RefreshCw, Settings, Trash2, Upload, Users } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/api/supabaseClient";
 import { base44 } from "@/api/base44Client";
@@ -12,7 +12,8 @@ import ExpenseSettings from "@/components/expenses/ExpenseSettings";
 import { STAFF_PAYERS_KEY } from "@/lib/staffInvoices";
 import {
   ENTITY_INFO, ENTITY_ORDER, EXPENSES_BUCKET, EXPENSES_TRACK_SINCE, GROUP_KEY, MAX_UPLOAD_BYTES, MORNING_SYNCED_KEY, READABLE, TABS,
-  chipOf, docFileName, docMonth, fmtMoney, inTab, monthsSince, reasonText, sourceText, summaryCsv, tabCounts, tabOf, uploadPath, zipList, zipName,
+  chipOf, docFileName, docMonth, fmtMoney, inTab, matchAllMorning, monthsSince, morningDuplicates, reasonText, sourceText, staffDocs, summaryCsv, tabCounts, tabOf,
+  uploadPath, withStaff, zipList, zipName,
 } from "@/lib/expenses";
 
 // "מרכז הוצאות", step 1 (2026-11-23, the owner approved the mockup and the plan; 0117). Every expense document in one
@@ -20,6 +21,10 @@ import {
 // AI reads each one and it is sorted: issued to the company → the company; else the owner chooses once per supplier.
 // "כבר במורנינג ✓" from a read-only copy of both Morning accounts. The month's ZIP per business for Morning (until
 // step 2 sends there by itself).
+// 2026-12-02: the staff's invoices ("חשבוניות מהצוות") are rows here too, in their business, checked against the same
+// copy of Morning — "חסר במורנינג" per business and the ZIP have all of it, and a mailed copy of one is not counted twice.
+// The same day (approved): matched to Morning the way the owner reads it (a shortened number, a space in the name, a
+// reading typo; one Morning row per document — matchAllMorning), and "נראה כפול במורנינג" lists what Morning holds twice.
 
 const btn = "border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700";
 const MONTHS = ["ינואר", "פברואר", "מרץ", "אפריל", "מאי", "יוני", "יולי", "אוגוסט", "ספטמבר", "אוקטובר", "נובמבר", "דצמבר"];
@@ -36,7 +41,7 @@ const TONE = {
 
 async function openDoc(d) {
   if (!d.file_path) return d.link_url && window.open(d.link_url, "_blank", "noopener");
-  const { data, error } = await supabase.storage.from(EXPENSES_BUCKET).createSignedUrl(d.file_path, 600);
+  const { data, error } = await supabase.storage.from(d.bucket || EXPENSES_BUCKET).createSignedUrl(d.file_path, 600);
   if (error) return toast.error(error.message);
   window.open(data.signedUrl, "_blank", "noopener");
 }
@@ -45,6 +50,7 @@ function SourceIcon({ d }) {
   if (d.warnings?.length) return <AlertTriangle className="w-[18px] h-[18px] text-orange-400 shrink-0" />;
   if (d.source === "whatsapp") return <MessageCircle className="w-[18px] h-[18px] text-emerald-400 shrink-0" />;
   if (d.source === "email") return <Mail className="w-[18px] h-[18px] text-sky-400 shrink-0" />;
+  if (d.kind === "staff") return <Users className="w-[18px] h-[18px] text-purple-300 shrink-0" />;
   return <Upload className="w-[18px] h-[18px] text-violet-300 shrink-0" />;
 }
 
@@ -119,32 +125,49 @@ function DocRow({ d, open, onToggle, mailboxes, act, busy }) {
           {d.warnings?.map((w) => (
             <div key={w} className="rounded-md bg-orange-500/10 text-orange-200 px-2 py-1.5">{w}</div>
           ))}
+          {d.morning_row && (
+            <div className="text-gray-400" data-testid="exp-morning-row">
+              במורנינג: {d.morning_row.supplier_name || "—"}
+              {d.morning_row.number && ` · מס׳ ${d.morning_row.number}`}
+              {d.morning_row.doc_date && ` · ${day(d.morning_row.doc_date)}`}
+              {d.morning_row.account !== d.entity && ENTITY_INFO[d.morning_row.account] && ` · ב${ENTITY_INFO[d.morning_row.account].label}`}
+            </div>
+          )}
           {(d.note || d.read_error) && <div className="text-gray-400">{d.note || d.read_error}</div>}
-          {d.read_status === "done" && <EntityButtons d={d} onPick={act.pick} busy={busy} />}
+          {d.read_status === "done" && d.kind !== "staff" && <EntityButtons d={d} onPick={act.pick} busy={busy} />}
           <div className="flex flex-wrap gap-1.5">
             {(d.file_path || d.link_url) && (
               <Button size="sm" variant="outline" className={btn} onClick={() => openDoc(d)}>
                 <ExternalLink className="w-3.5 h-3.5 ml-1" /> פתיחת המסמך
               </Button>
             )}
-            {["failed", "manual"].includes(d.read_status) && (
+            {d.kind === "staff" && (
+              <Button asChild size="sm" variant="outline" className={btn}>
+                <Link to="/StaffInvoices">
+                  <Users className="w-3.5 h-3.5 ml-1" /> לחשבוניות מהצוות
+                </Link>
+              </Button>
+            )}
+            {d.kind !== "staff" && ["failed", "manual"].includes(d.read_status) && (
               <Button size="sm" variant="outline" className={btn} disabled={busy} onClick={() => act.retry(d)}>
                 <RefreshCw className="w-3.5 h-3.5 ml-1" /> לקרוא שוב
               </Button>
             )}
-            {["done", "failed", "manual"].includes(d.read_status) && (
+            {d.kind !== "staff" && ["done", "failed", "manual"].includes(d.read_status) && (
               <Button size="sm" variant="outline" className={btn} disabled={busy} onClick={() => act.mark(d, "not_expense")}>
                 לא הוצאה
               </Button>
             )}
-            {["not_expense", "duplicate"].includes(d.read_status) && (
+            {!d.twin && ["not_expense", "duplicate"].includes(d.read_status) && (
               <Button size="sm" variant="outline" className={btn} disabled={busy} onClick={() => act.mark(d, "done")}>
                 להחזיר לרשימה
               </Button>
             )}
-            <Button size="sm" variant="ghost" className="text-gray-500 hover:text-red-300" disabled={busy} onClick={() => act.remove(d)}>
-              <Trash2 className="w-3.5 h-3.5 ml-1" /> מחיקה
-            </Button>
+            {d.kind !== "staff" && (
+              <Button size="sm" variant="ghost" className="text-gray-500 hover:text-red-300" disabled={busy} onClick={() => act.remove(d)}>
+                <Trash2 className="w-3.5 h-3.5 ml-1" /> מחיקה
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -170,6 +193,40 @@ function DropZone({ onFiles, busy }) {
   );
 }
 
+const plain = (n) => Number(n).toLocaleString("he-IL", { maximumFractionDigits: 2 });
+
+/** What Morning holds twice — for the owner to delete the extra one there (the system only reads Morning). */
+function DuplicatesCard({ dups }) {
+  const [open, setOpen] = useState(false);
+  if (!dups.length) return null;
+  const shown = open ? dups : dups.slice(0, 4);
+  return (
+    <section className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 space-y-2" data-testid="exp-dups">
+      <div className="flex items-center gap-2 font-semibold text-amber-200">
+        <AlertTriangle className="w-4 h-4" /> נראה כפול במורנינג ({dups.length})
+      </div>
+      <p className="text-xs text-gray-400">אותה הוצאה רשומה פעמיים במורנינג — כדאי לבדוק שם ולמחוק את המיותר. אחרי "עדכון מהמורנינג" היא תרד מכאן.</p>
+      <div className="divide-y divide-gray-800">
+        {shown.map((g) => (
+          <div key={`${g.kind}:${g.rows.map((r) => r.morning_id).join(",")}`} className="py-1.5 text-xs flex flex-wrap items-baseline gap-x-2" data-testid="exp-dup">
+            <span className="text-gray-500">{ENTITY_INFO[g.account]?.label} · {day(g.doc_date)}</span>
+            <span className="text-gray-200">
+              {g.kind === "same" ? `${g.supplier_name || "—"} · מס׳ ${g.number}` : g.rows.map((r) => `${r.supplier_name || "—"} · מס׳ ${r.number}`).join("  +  ")}
+            </span>
+            <span className="text-gray-300">{plain(g.amount)}</span>
+            <span className="text-amber-300">{g.kind === "same" ? (g.count === 2 ? "פעמיים" : `${g.count} פעמים`) : "חשבונית וקבלה על אותו תשלום?"}</span>
+          </div>
+        ))}
+      </div>
+      {dups.length > 4 && (
+        <button type="button" className="text-xs text-gray-400 hover:text-gray-200" onClick={() => setOpen(!open)}>
+          {open ? "פחות" : `עוד ${dups.length - 4}`}
+        </button>
+      )}
+    </section>
+  );
+}
+
 function ZipCard({ docs, month }) {
   const [onlyMissing, setOnlyMissing] = useState(true);
   const [busy, setBusy] = useState("");
@@ -180,7 +237,7 @@ function ZipCard({ docs, month }) {
     try {
       const files = [{ name: "סיכום.csv", input: summaryCsv(list), lastModified: new Date() }];
       for (const d of list) {
-        const { data, error } = await supabase.storage.from(EXPENSES_BUCKET).download(d.file_path);
+        const { data, error } = await supabase.storage.from(d.bucket || EXPENSES_BUCKET).download(d.file_path);
         if (error) throw error;
         files.push({ name: docFileName(d), input: data, lastModified: new Date() });
       }
@@ -210,14 +267,14 @@ function ZipCard({ docs, month }) {
           רק מה שעוד לא במורנינג
         </label>
       </div>
-      <p className="text-xs text-gray-500">כל מסמכי העסק לחודש בקובץ ZIP אחד, בשמות מסודרים ועם סיכום — להעלאה להוצאות במורנינג, עד שהשלב הבא ישלח לבד.</p>
+      <p className="text-xs text-gray-500">כל מסמכי העסק לחודש — גם החשבוניות מהצוות — בקובץ ZIP אחד, בשמות מסודרים ועם סיכום. להעלאה להוצאות במורנינג, עד שהשלב הבא ישלח לבד.</p>
     </section>
   );
 }
 
 export default function Expenses() {
   const { tenant } = useAuth();
-  const [data, setData] = useState(null); // { docs, mailboxes, payers, settings, staff }
+  const [data, setData] = useState(null); // { docs (+ the staff's invoices), mailboxes, payers, settings, staff, dups }
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [tab, setTab] = useState("all");
   const [openId, setOpenId] = useState(null);
@@ -227,13 +284,20 @@ export default function Expenses() {
   const months = useMemo(() => monthsSince(EXPENSES_TRACK_SINCE), []);
 
   const load = async () => {
-    const [docs, boxes, sets, staff] = await Promise.all([
+    const [docs, boxes, sets, staff, links, transfers, morning] = await Promise.all([
       supabase.from("expense_docs").select("*").order("received_at", { ascending: false }).limit(3000),
       supabase.from("expense_mailboxes").select("id, label, created_at, last_seen_at").is("revoked_at", null).order("created_at"),
       supabase.from("app_settings").select("key, value").in("key", [GROUP_KEY, MORNING_SYNCED_KEY, STAFF_PAYERS_KEY]),
-      supabase.from("staff_invoices").select("id, issued_on, created_at, read_status").gte("created_at", `${EXPENSES_TRACK_SINCE}T00:00:00`),
+      supabase
+        .from("staff_invoices")
+        .select("id, staff_member_name, read_status, issuer, issued_to, issued_to_id, doc_type, doc_number, issued_on, amount, vat, file_path, file_mime, link_url, created_at")
+        .or(`created_at.gte.${EXPENSES_TRACK_SINCE}T00:00:00,issued_on.gte.${EXPENSES_TRACK_SINCE}`)
+        .limit(3000),
+      supabase.from("staff_invoice_transfers").select("invoice_id, transfer_id").limit(5000),
+      supabase.from("staff_transfers").select("id, entity").limit(5000),
+      supabase.from("morning_expenses").select("account, morning_id, number, amount, doc_date, supplier_name, document_type, synced_at").limit(10000),
     ]);
-    const err = docs.error || boxes.error || sets.error;
+    const err = docs.error || boxes.error || sets.error || staff.error || links.error || transfers.error || morning.error;
     if (err) return toast.error(err.message);
     const settings = Object.fromEntries((sets.data || []).map((r) => [r.key, r.value]));
     let payers = {};
@@ -242,7 +306,9 @@ export default function Expenses() {
     } catch {
       payers = {};
     }
-    setData({ docs: docs.data || [], mailboxes: boxes.data || [], payers, settings, staff: staff.data || [] });
+    const staffRows = staffDocs(staff.data || [], { payers, links: links.data || [], transfers: transfers.data || [] });
+    const all = matchAllMorning(withStaff(docs.data || [], staffRows), morning.data || []);
+    setData({ docs: all, mailboxes: boxes.data || [], payers, settings, staff: staff.data || [], dups: morningDuplicates(morning.data || []) });
   };
 
   // The refresh, a few documents a call (each read is one AI call), until nothing is left to read.
@@ -340,7 +406,7 @@ export default function Expenses() {
     const sums = Object.fromEntries(
       ENTITY_ORDER.map((k) => {
         const list = monthDocs.filter((d) => d.read_status === "done" && d.entity === k);
-        return [k, { count: list.length, total: list.reduce((s, d) => s + Number(d.amount || 0), 0), missing: list.filter((d) => !d.morning_expense_id).length }];
+        return [k, { count: list.length, staff: list.filter((d) => d.kind === "staff").length, total: list.reduce((s, d) => s + Number(d.amount || 0), 0), missing: list.filter((d) => !d.morning_expense_id).length }];
       }),
     );
     const staffThisMonth = data.staff.filter((s) => String(s.issued_on || s.created_at || "").slice(0, 7) === month && s.read_status !== "not_invoice").length;
@@ -404,7 +470,8 @@ export default function Expenses() {
             <div className="text-[11px] text-gray-400">{ENTITY_INFO[k].label}</div>
             <div className="text-lg font-semibold text-white">{fmtMoney(view.sums[k].total)}</div>
             <div className="text-[11px] text-gray-500">
-              {view.sums[k].count} מסמכים{k !== "home" && view.sums[k].missing > 0 && <span className="text-amber-300"> · {view.sums[k].missing} עוד לא במורנינג</span>}
+              {view.sums[k].count} מסמכים{view.sums[k].staff > 0 && ` (${view.sums[k].staff} מהצוות)`}
+              {k !== "home" && view.sums[k].missing > 0 && <span className="text-amber-300"> · {view.sums[k].missing} עוד לא במורנינג</span>}
             </div>
           </button>
         ))}
@@ -417,7 +484,7 @@ export default function Expenses() {
               key={t.key}
               type="button"
               onClick={() => setTab(t.key)}
-              className={`text-xs px-3 py-1.5 rounded-lg border ${tab === t.key ? "bg-sky-500/15 border-sky-500 text-sky-100" : t.key === "decide" && view.counts.decide ? "border-orange-400/60 text-orange-300" : "border-gray-700 text-gray-400"}`}
+              className={`text-xs px-3 py-1.5 rounded-lg border ${tab === t.key ? "bg-sky-500/15 border-sky-500 text-sky-100" : (t.key === "decide" || t.key === "missing") && view.counts[t.key] ? "border-orange-400/60 text-orange-300" : "border-gray-700 text-gray-400"}`}
               data-testid={`exp-tab-${t.key}`}
             >
               {t.label} {view.counts[t.key] || 0}
@@ -425,15 +492,17 @@ export default function Expenses() {
           ))}
         </div>
         {view.list.length === 0 ? (
-          <div className="py-8 text-center text-sm text-gray-500">{tab === "decide" ? "אין מסמכים שמחכים להחלטה ✓" : "אין מסמכים בחודש הזה"}</div>
+          <div className="py-8 text-center text-sm text-gray-500">{tab === "decide" ? "אין מסמכים שמחכים להחלטה ✓" : tab === "missing" ? "כל המסמכים של החודש כבר במורנינג ✓" : "אין מסמכים בחודש הזה"}</div>
         ) : (
           view.list.map((d) => <DocRow key={d.id} d={d} open={openId === d.id} onToggle={() => setOpenId(openId === d.id ? null : d.id)} mailboxes={data.mailboxes} act={act} busy={busy} />)
         )}
         <Link to="/StaffInvoices" className="flex items-center gap-2 border-t border-gray-800 mt-1 pt-2.5 text-xs text-gray-400 hover:text-gray-200">
-          <FileText className="w-4 h-4" /> חשבוניות מהצוות החודש: {view.staffThisMonth} — במסך שלהן, בלי כפילות
+          <FileText className="w-4 h-4" /> חשבוניות מהצוות החודש: {view.staffThisMonth} — מופיעות גם כאן (מסומנות "מחשבוניות מהצוות"); ההעברות והתזכורות במסך שלהן
           <ChevronDown className="w-3.5 h-3.5 -rotate-90 mr-auto" />
         </Link>
       </section>
+
+      <DuplicatesCard dups={data.dups} />
 
       <ZipCard docs={data.docs} month={month} />
 

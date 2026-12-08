@@ -4621,7 +4621,7 @@ console.log('\n— PART 75: album group messages + list order —');
   ];
   check('the screen\'s tabs: "הכל" without what is not an expense; "צריך החלטה" = not sorted or not read', [
     ui.tabCounts(docs), docs.map(ui.tabOf),
-  ], [{ all: 7, company: 2, sole_prop: 1, home: 1, decide: 2, skip: 2 }, ['company', 'company', 'home', 'decide', 'decide', 'reading', 'skip', 'skip', 'sole_prop']]);
+  ], [{ all: 7, company: 2, sole_prop: 1, home: 1, missing: 2, decide: 2, skip: 2 }, ['company', 'company', 'home', 'decide', 'decide', 'reading', 'skip', 'skip', 'sole_prop']]);
   check('the row\'s chip', docs.slice(0, 8).map((d) => ui.chipOf(d).text),
     ['חברה · כבר במורנינג ✓', 'חברה · עוד לא במורנינג', 'בית · לרואה החשבון', 'צריך החלטה שלך', 'לא נקרא', 'בקריאה…', 'כפילות', 'לא הוצאה']);
   check('the ZIP: read, with a file, the month by the document\'s date, by default only what Morning lacks; its file names and summary', [
@@ -4641,6 +4641,124 @@ console.log('\n— PART 75: album group messages + list order —');
     parses, script.includes('"https://x.supabase.co/functions/v1/expenses-mail"'), script.includes(`"${'T'.repeat(64)}"`), script.includes('const SINCE = "2026-11-01"'),
     script.includes("'after:' + SINCE.replace"), script.includes('thread.addLabel(label)'), script.includes('everyMinutes(10)'),
   ], [true, true, true, true, true, true, true]);
+
+  // "חסר במורנינג" with the staff's invoices (2026-12-02): the owner's real case — the staff's November invoices were
+  // never checked against Morning, and a mailed copy of one was hidden as a duplicate, so nothing put them in the ZIP.
+  const MR = [
+    { account: 'company', morning_id: 'm1', number: '71027', amount: 14160, doc_date: '2026-11-17', supplier_name: 'קדימה פיתוח עסקי' },
+    { account: 'company', morning_id: 'm2', number: '6586', amount: 591.18, doc_date: '2026-11-11', supplier_name: 'לייזרלינק ל.ב בע"מ' },
+    { account: 'sole_prop', morning_id: 'm3', number: '0127', amount: 1000, doc_date: '2026-09-14', supplier_name: 'Camera zy' },
+    { account: 'company', morning_id: 'm4', number: '555', amount: 300, doc_date: '2026-11-02', supplier_name: 'פז' },
+    { account: 'sole_prop', morning_id: 'm5', number: '555', amount: 300, doc_date: '2026-11-02', supplier_name: 'פז' },
+  ];
+  const mmBoth = (doc) => [ui.matchMorning(doc, MR)?.morning_id ?? null, ex.matchMorning(doc, MR)?.morning_id ?? null];
+  check('Morning matching in the screen = the server\'s (number + amount; else supplier + amount + week; unsorted in both → none; home never)', [
+    mmBoth({ entity: 'company', doc_number: '71027', amount: 14160, issuer: 'קדימה - פיתוח עסקי', doc_date: '2026-11-17' }),
+    mmBoth({ entity: 'company', doc_number: '02/006586', amount: 591.18, issuer: 'לייזרלינק ל.ב בע"מ', doc_date: '2026-11-11' }),
+    mmBoth({ entity: 'company', doc_number: '71028', amount: 15576, issuer: 'קדימה - פיתוח עסקי', doc_date: '2026-11-30' }),
+    mmBoth({ entity: null, doc_number: '555', amount: 300, issuer: 'פז', doc_date: '2026-11-02' }),
+    mmBoth({ entity: 'sole_prop', doc_number: '555', amount: 300.5, issuer: 'פז', doc_date: '2026-11-02' }),
+    mmBoth({ entity: 'home', doc_number: '555', amount: 300 }),
+  ], [['m1', 'm1'], ['m2', 'm2'], [null, null], [null, null], ['m5', 'm5'], [null, null]]);
+  const PAY = { company: { id: '517309670' }, sole_prop: { id: '039876543' } };
+  check('a staff invoice\'s business: issued to one of the two numbers, else the business its transfers came from (one only)', [
+    ui.staffEntityOf({ issued_to_id: '517-309-670' }, PAY, []), ui.staffEntityOf({ issued_to_id: '39876543' }, PAY, ['company']),
+    ui.staffEntityOf({ issued_to_id: '' }, PAY, ['company', 'company']), ui.staffEntityOf({}, PAY, ['company', 'sole_prop']), ui.staffEntityOf({}, PAY, [null]),
+  ], [{ entity: 'company', by: 'issued_to' }, { entity: 'sole_prop', by: 'issued_to' }, { entity: 'company', by: 'transfer' }, { entity: null, by: null }, { entity: null, by: null }]);
+  const SI = (o) => ({ id: o.id, staff_member_name: 'דרור', read_status: 'done', issuer: 'קדימה - פיתוח עסקי', doc_type: 'חשבונית מס קבלה', amount: '15576.00', file_path: `t/${o.id}.pdf`, file_mime: 'application/pdf', created_at: '2026-11-30T10:00:00Z', ...o });
+  const staff = ui.staffDocs([
+    SI({ id: 's1', doc_number: '71028', issued_on: '2026-11-30', issued_to_id: '517309670' }),
+    SI({ id: 's2', doc_number: '71027', issued_on: '2026-11-17', amount: 14160 }),
+    SI({ id: 's3', doc_number: '0137', issued_on: '2026-11-10', amount: 1000, staff_member_name: 'זיו', issuer: null }),
+    SI({ id: 's4', doc_number: '1', read_status: 'manual' }),
+  ], { payers: PAY, links: [{ invoice_id: 's3', transfer_id: 't3' }], transfers: [{ id: 't3', entity: 'company' }] });
+  check('the staff\'s read invoices as rows: business, file in their own bucket; not read → not a row', staff.map((s) => [s.id, s.kind, s.entity, s.entity_by, s.morning_expense_id, s.amount, s.bucket, s.issuer]), [
+    ['s1', 'staff', 'company', 'issued_to', null, 15576, 'staff-invoices', 'קדימה - פיתוח עסקי'],
+    ['s2', 'staff', null, null, null, 14160, 'staff-invoices', 'קדימה - פיתוח עסקי'],
+    ['s3', 'staff', 'company', 'transfer', null, 1000, 'staff-invoices', 'זיו'],
+  ]);
+  const mailed = [
+    D({ id: 'e1', entity: 'company', entity_by: 'issued_to', issuer: 'קדימה - פיתוח עסקי', doc_number: '71028', amount: 15576, doc_date: '2026-11-30', file_path: 'x/e1.pdf', received_at: '2026-11-30T12:00:00Z' }),
+    D({ id: 'e2', entity: 'company', issuer: 'באג מולטיסיסטם', doc_number: '2026/47/15296', amount: 3207, doc_date: '2026-11-28', file_path: 'x/e2.pdf', received_at: '2026-11-28T08:00:00Z' }),
+    D({ id: 'e3', read_status: 'duplicate', issuer: 'קדימה', doc_number: '71026', amount: 15104, received_at: '2026-11-08T08:00:00Z' }),
+  ];
+  const all = ui.matchAllMorning(ui.withStaff(mailed, staff), MR);
+  check('one list, no document twice: the mailed copy of a staff invoice is "כבר בחשבוניות מהצוות" (and cannot be put back); newest first', [
+    all.map((d) => [d.id, d.read_status, !!d.twin]), ui.chipOf(all.find((d) => d.id === 'e1')).text,
+  ], [[['e1', 'duplicate', true], ['s1', 'done', false], ['s2', 'done', false], ['s3', 'done', false], ['e2', 'done', false], ['e3', 'duplicate', false]], 'כבר בחשבוניות מהצוות']);
+  check('a staff invoice with no business of its own takes the one Morning has it in', [all.find((d) => d.id === 's2')].map((d) => [d.entity, d.entity_by, d.morning_expense_id, d.morning_row.supplier_name]), [['company', 'morning', 'm1', 'קדימה פיתוח עסקי']]);
+  const nov = all.filter((d) => ui.docMonth(d) === '2026-11');
+  check('"חסר במורנינג": both businesses, the staff\'s too, nothing twice; the company\'s ZIP has them, each from its own bucket', [
+    ui.inTab(nov, 'missing').map((d) => d.id), ui.tabCounts(nov).missing, ui.tabCounts(nov).company,
+    ui.zipList(nov, '2026-11', 'company').map((d) => [d.id, d.bucket || 'expense-docs']),
+    ui.summaryCsv(ui.zipList(nov, '2026-11', 'company')).split('\n').map((r) => r.split(',').pop()),
+  ], [['s1', 's3', 'e2'], 3, 4, [['s1', 'staff-invoices'], ['s3', 'staff-invoices'], ['e2', 'expense-docs']], ['מקור', 'חשבוניות מהצוות (דרור)', 'חשבוניות מהצוות (זיו)', '']]);
+  const lone = ui.matchAllMorning(ui.withStaff([], ui.staffDocs([SI({ id: 's9', doc_number: '9', issued_on: '2026-11-05', amount: 50 })], { payers: PAY })), MR)[0];
+  check('a staff invoice whose business is not known: in "הכל", not in "חסר במורנינג", and sent to its own screen', [
+    ui.tabOf(lone), ui.chipOf(lone).text, ui.isMissing(lone), ui.sourceText(lone), ui.reasonText(lone).slice(0, 13),
+  ], ['staff', 'עסק לא ידוע — בחשבוניות מהצוות', false, 'מחשבוניות מהצוות (דרור)', 'לא ידוע לאיזה']);
+  // A staff invoice with no business of its own takes the mailed copy's (the same document, sorted by who it was issued to).
+  const inherit = ui.withStaff([D({ id: 'e7', entity: 'company', entity_by: 'issued_to', issuer: 'קדימה', doc_number: '77', amount: 10, doc_date: '2026-11-05' })],
+    ui.staffDocs([SI({ id: 's7', doc_number: '77', amount: 10, issued_on: '2026-11-05', issuer: 'קדימה' })], { payers: PAY }));
+  check('…and takes the mailed copy\'s business when it has none', inherit.map((d) => [d.id, d.read_status, d.entity]), [['s7', 'done', 'company'], ['e7', 'duplicate', 'company']]);
+  const noAmount = ui.withStaff([D({ id: 'e8', entity: 'company', issuer: 'שמואל בן זקי', doc_number: '1013', amount: null, doc_date: null, received_at: '2026-11-07T08:00:00Z' })],
+    ui.staffDocs([SI({ id: 's8', doc_number: '1013', amount: 1200, issued_on: '2026-11-06', issuer: 'שמואל בן זקי' })], { payers: PAY }));
+  check('a mailed receipt with no amount read is the staff invoice of the same number and supplier (not "missing" twice)', noAmount.map((d) => [d.id, d.read_status]), [['s8', 'done'], ['e8', 'duplicate']]);
+
+  // Matched the way the owner reads Morning (2026-12-02, approved): the real copy had these as "missing" though they
+  // are there — a shortened number, a space in the name, Morning's own reading typo, the wrong supplier name.
+  const AT = '2026-12-02T09:28:45Z';
+  const MQ = [
+    { account: 'sole_prop', morning_id: 'q1', number: '6447', amount: 1219.99, doc_date: '2026-11-03', supplier_name: 'לייזר לינק ל.ב בע"מ', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'q2', number: '4', amount: 25, doc_date: '2026-11-03', supplier_name: 'supabase', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'q3', number: '12', amount: 100, doc_date: '2026-11-28', supplier_name: 'Grammarly', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'q4', number: '350623', amount: 400, doc_date: '2026-11-20', supplier_name: 'חפןז ערותי תדליק נעם', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'q5', number: '1', amount: 5, doc_date: '2026-11-06', supplier_name: 'Grammarly', synced_at: AT, document_type: 305 },
+    { account: 'sole_prop', morning_id: 'q6', number: '2125', amount: 5, doc_date: '2026-11-06', supplier_name: 'Railway Corporation', synced_at: AT, document_type: 400 },
+    { account: 'sole_prop', morning_id: 'q7', number: '6526', amount: 836.87, doc_date: '2026-11-08', supplier_name: 'לייזר לינק ל.ב בע"מ', synced_at: AT },
+    { account: 'company', morning_id: 'q8', number: '777', amount: 80, doc_date: '2026-11-01', supplier_name: 'נמחק', synced_at: '2026-11-30T09:00:00Z' },
+    { account: 'company', morning_id: 'q9', number: '9001', amount: 12, doc_date: '2026-11-02', supplier_name: 'אחר', synced_at: AT },
+  ];
+  const E = (o) => D({ entity: 'sole_prop', received_at: '2026-11-30T08:00:00Z', ...o });
+  const matched = ui.matchAllMorning([
+    E({ id: 'r1', issuer: 'לייזרלינק ל.ב בע"מ', doc_number: '02/006447', amount: 1219.99, doc_date: '2026-11-03' }),
+    E({ id: 'r2', issuer: 'Supabase', doc_number: 'CFPFPW-00004', amount: 25, doc_date: '2026-11-03' }),
+    E({ id: 'r3', issuer: 'Anthropic, PBC', doc_number: 'QAEIP3SP-0012', amount: 100, doc_date: '2026-11-28' }),
+    E({ id: 'r4', issuer: 'תפוז שרותי תדלוק בעמ', doc_number: '350523', amount: 400, doc_date: '2026-11-20' }),
+    // an invoice and its receipt from one mail: the server put both on Railway's row; each finds its own
+    E({ id: 'r5', issuer: 'Railway Corporation', doc_number: 'KYCZNIOX-0001', amount: 5, doc_date: '2026-11-06', morning_expense_id: 'q6', morning_account: 'sole_prop' }),
+    E({ id: 'r6', issuer: 'Railway Corporation', doc_number: '2350-2125', amount: 5, doc_date: '2026-11-06', morning_expense_id: 'q6', morning_account: 'sole_prop' }),
+    // the same document twice in Avira, once in Morning: one of them is still missing
+    E({ id: 'r7', issuer: 'לייזרלינק ל.ב בע"מ', doc_number: '02/006526', amount: 836.87, doc_date: '2026-11-08' }),
+    E({ id: 'r8', issuer: 'לייזרלינק ל.ב בע"מ', doc_number: '02/006526', amount: 836.87, doc_date: '2026-11-08' }),
+    // a short number a month away is not the same document; a row Morning no longer has does not count
+    E({ id: 'r9', issuer: 'Anthropic, PBC', doc_number: 'X-0012', amount: 100, doc_date: '2026-10-20' }),
+    E({ id: 'r10', entity: 'company', issuer: 'נמחק', doc_number: '777', amount: 80, doc_date: '2026-11-01', morning_expense_id: 'q8', morning_account: 'company' }),
+    E({ id: 'r11', entity: 'home', issuer: 'לייזר לינק', doc_number: '6447', amount: 1219.99, doc_date: '2026-11-03' }),
+  ], MQ);
+  check('Morning, read like the owner: shortened number, last part of a number, a space in the name, a one-digit typo, one row per document; a deleted row / a month away → missing; home never', matched.map((d) => [d.id, d.morning_expense_id ?? null]), [
+    ['r1', 'q1'], ['r2', 'q2'], ['r3', 'q3'], ['r4', 'q4'], ['r5', 'q5'], ['r6', 'q6'], ['r7', 'q7'], ['r8', null], ['r9', null], ['r10', null], ['r11', null],
+  ]);
+  check('…and "חסר במורנינג" is exactly what is not there', matched.filter(ui.isMissing).map((d) => d.id), ['r8', 'r9', 'r10']);
+  const big = Array.from({ length: 480 }, (_, i) => ({ account: 'company', morning_id: `b${i}`, number: String(i), amount: 1, synced_at: AT }));
+  check('a row the last copy did not bring is gone — unless that copy may have stopped at its page limit', [
+    ui.freshMorning(MQ).length, ui.freshMorning([...big, MQ[7]]).length,
+  ], [8, 481]);
+  const dups = ui.morningDuplicates([
+    ...MQ,
+    { account: 'sole_prop', morning_id: 'd1', number: '265372474', amount: 1749.4, doc_date: '2026-09-23', supplier_name: 'עיריית אשקלון', synced_at: AT, document_type: 320 },
+    { account: 'sole_prop', morning_id: 'd2', number: '265372474', amount: 1749.4, doc_date: '2026-09-23', supplier_name: 'עיריית אשקלון', synced_at: AT, document_type: 20 },
+    { account: 'company', morning_id: 'd3', number: '265372474', amount: 1749.4, doc_date: '2026-09-23', supplier_name: 'עיריית אשקלון', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'd4', number: '36724', amount: 390, doc_date: '2026-11-15', supplier_name: 'מיקה', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'd5', number: '36724', amount: 391, doc_date: '2026-11-15', supplier_name: 'מיקה', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'd6', number: '5', amount: 9, doc_date: '2026-10-01', synced_at: AT },
+    { account: 'sole_prop', morning_id: 'd7', number: '5', amount: 9, doc_date: '2026-10-09', synced_at: AT },
+    ...['80235', '80236', '80237'].map((n) => ({ account: 'sole_prop', morning_id: `s${n}`, number: n, amount: 5000, doc_date: '2026-09-30', synced_at: AT, document_type: 400 })),
+    { account: 'company', morning_id: 'd8', number: '777', amount: 80, doc_date: '2026-11-01', supplier_name: 'נמחק', synced_at: '2026-11-30T09:00:00Z' },
+  ]);
+  check('"נראה כפול במורנינג": the same number + amount in one business, or an invoice and its receipt the same day — not another business, another amount, a short number on another day, three receipts, or a deleted row', dups.map((g) => [g.kind, g.account, g.rows.map((r) => r.morning_id).sort().join('+')]), [
+    ['pair', 'sole_prop', 'q5+q6'], ['same', 'sole_prop', 'd1+d2'],
+  ]);
 }
 
 {
