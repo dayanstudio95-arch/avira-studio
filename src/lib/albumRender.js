@@ -141,7 +141,9 @@ function applyMasks(c, w, h, rect, slot) {
 }
 
 // → JPEG Blob at full print size. `getBitmap(asset)` returns an ImageBitmap of the original.
-export async function renderSpread(page, assetsById, getBitmap, { canvas = document.createElement("canvas"), width = SPREAD.widthPx, height = SPREAD.heightPx, quality = 0.95, branding = null } = {}) {
+// Quality 1 (2026-12-08, the owner's choice): at 0.95 a spread came out ~7-8 MB against ~29 MB from SmartAlbums — the same
+// 9449×3543 pixels, but the print shop reads a small file as a small picture.
+export async function renderSpread(page, assetsById, getBitmap, { canvas = document.createElement("canvas"), width = SPREAD.widthPx, height = SPREAD.heightPx, quality = 1, branding = null } = {}) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");

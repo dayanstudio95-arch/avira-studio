@@ -13,6 +13,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import DesignedAlbumCard from "@/components/albums/DesignedAlbumCard";
+import DesignedPrintLink from "@/components/albums/DesignedPrintLink";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -91,6 +92,8 @@ export default function AlbumOrderDetail() {
   // An album the couple designed in their gallery: the couple's order link comes from the gallery Worker (the card
   // "עוצב על ידי הזוג"), never made here — a new link would break the gallery's "להמשך ההזמנה" button.
   const [designedLink, setDesignedLink] = useState("");
+  // The gallery's print-shop link of an album the couple designed (DesignedPrintLink), for the print shop's details.
+  const [designedPrintLink, setDesignedPrintLink] = useState("");
   const [newPrintToken, setNewPrintToken] = useState(null);
   const replaceFileInputRef = useRef(null);
   const [replaceTarget, setReplaceTarget] = useState(null); // {spreadId, versionId, sequenceNumber, oldFileKey}
@@ -1512,14 +1515,10 @@ export default function AlbumOrderDetail() {
           </CardContent>
         </Card>
 
-        {/* Print-shop access. An album the couple designed in their gallery has no uploaded sketch: its print files and
-            the print shop's link are on the "עוצב על ידי הזוג" card (and in the gallery). */}
-        {isDesignedOrder ? (
-          <p className="text-sm text-gray-500" data-testid="designed-print-note">
-            האלבום עוצב על ידי הזוג: קבצי הדפוס והקישור לבית הדפוס נמצאים בכרטיס "עוצב על ידי הזוג" ובגלריית התמונות.
-          </p>
-        ) : (
-        <Card className="bg-gray-900/50 border-gray-800">
+        {/* Print-shop access. An album the couple designed in their gallery (2026-12-08, the owner: "like a regular
+            album order") gets the same card: the print shop's details, the gallery's own print link (DesignedPrintLink —
+            the same link as the gallery's, made by the gallery Worker) and the production statuses. */}
+        <Card className="bg-gray-900/50 border-gray-800" data-testid="print-card">
           <CardHeader>
             <CardTitle className="text-white text-lg flex items-center gap-2">
               <Printer className="w-5 h-5 text-yellow-400" />
@@ -1527,7 +1526,7 @@ export default function AlbumOrderDetail() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            {!order.approvedVersionId && (
+            {!isDesignedOrder && !order.approvedVersionId && (
               <p className="text-amber-400 text-sm">יש לאשר גרסה לפני יצירת קישור למעבדת הדפסה.</p>
             )}
             {selection ? (
@@ -1538,16 +1537,23 @@ export default function AlbumOrderDetail() {
                   cover: selectedCover,
                   addons: orderAddons,
                   addonCatalogById: Object.fromEntries(addonCatalog.map((a) => [a.id, a])),
-                  spreadsCount: order.approvedVersionId ? (spreadCounts[order.approvedVersionId] || []).length : 0,
+                  spreadsCount: isDesignedOrder
+                    ? order.designedSpreadCount || 0
+                    : order.approvedVersionId ? (spreadCounts[order.approvedVersionId] || []).length : 0,
                   coupleNames: displayName,
-                  printLink,
+                  printLink: isDesignedOrder ? designedPrintLink : printLink,
                 })}
                 ship={shippingRows(order)}
-                hasLink={!!printLink}
+                hasLink={!!(isDesignedOrder ? designedPrintLink : printLink)}
+                noLinkHint={isDesignedOrder ? 'הקישור לקבצים ייכנס כאן אחרי "יצירת קישור לבית הדפוס".' : undefined}
               />
             ) : (
               <p className="text-gray-500 text-sm">פרטים להזמנה בבית הדפוס יופיעו כאן אחרי שהזוג יבחר מוצר.</p>
             )}
+            {isDesignedOrder ? (
+              <DesignedPrintLink order={order} onLink={setDesignedPrintLink} />
+            ) : (
+            <>
             {printLink && (
               <div className="bg-gray-800/50 p-3 rounded-lg space-y-2">
                 <p className="text-amber-400 text-sm">הקישור נשמר בדפדפן הזה ויישאר זמין גם אחרי רענון -- אך לא יופיע במכשיר/דפדפן אחר. העתק ושלח למעבדת ההדפסה.</p>
@@ -1598,6 +1604,8 @@ export default function AlbumOrderDetail() {
                 ))}
               </div>
             )}
+            </>
+            )}
 
             <div className="pt-3 mt-1 border-t border-gray-800 space-y-2">
               <p className="text-gray-400 text-sm">
@@ -1630,7 +1638,6 @@ export default function AlbumOrderDetail() {
             </div>
           </CardContent>
         </Card>
-        )}
       </div>
 
       {viewer && (

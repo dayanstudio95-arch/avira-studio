@@ -2,6 +2,9 @@
 import { albumSize, placePhoto, registerTemplates, slotAspect, template, type Album, type AlbumSpread, type AlbumText, FONTS_URL } from '../../shared/album';
 import { setJpegDpi } from '../../shared/print';
 
+/** JPEG quality of the print files: the highest (see renderSpread's toBlob). */
+export const PRINT_JPEG_QUALITY = 1;
+
 export interface PhotoSource {
   /** Original file (full quality). */
   full: (key: string) => string;
@@ -109,7 +112,9 @@ export async function renderSpread(spread: AlbumSpread, album: Album, src: Photo
 
   for (const tx of spread.texts) drawText(ctx, tx, W, H);
 
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('הדפדפן לא הצליח ליצור את הקובץ'))), 'image/jpeg', 0.95));
+  // Maximum JPEG quality (Avira, 2026-12-08, the owner's choice): at 0.95 a full-size spread came out about 7 MB, a
+  // quarter of what the print shop gets from SmartAlbums (~29 MB), and looked like a smaller file. Same pixels either way.
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('הדפדפן לא הצליח ליצור את הקובץ'))), 'image/jpeg', PRINT_JPEG_QUALITY));
   canvas.width = canvas.height = 1; // free the memory now, not at garbage-collection time
   const bytes = setJpegDpi(new Uint8Array(await blob.arrayBuffer()), size.dpi);
   return { blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }), lowRes };

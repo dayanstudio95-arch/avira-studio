@@ -47,7 +47,7 @@ function Row({ row }) {
 // print shop's own order form — product, couple, files link, pages, cover (with its picture),
 // engraving, parents' album, mini album; then shipping: name, city, street, phone. Rows
 // without a value are not shown (albumPrintDetails.printDetailRows / shippingRows).
-export default function PrintOrderDetailsCard({ rows, ship, hasLink }) {
+export default function PrintOrderDetailsCard({ rows, ship, hasLink, noLinkHint = 'הקישור לקבצים ייכנס כאן אחרי "צור קישור חדש".' }) {
   return (
     <div className="space-y-2 rounded-lg border border-yellow-500/25 bg-yellow-500/[0.04] p-3" dir="rtl">
       <div className="flex items-center justify-between gap-2">
@@ -59,7 +59,7 @@ export default function PrintOrderDetailsCard({ rows, ship, hasLink }) {
       <div className="rounded-lg border border-gray-800 bg-gray-900/60 px-3">
         {rows.map((r) => <Row key={r.key} row={r} />)}
       </div>
-      {!hasLink && <p className="text-xs text-gray-500">הקישור לקבצים ייכנס כאן אחרי "צור קישור חדש".</p>}
+      {!hasLink && <p className="text-xs text-gray-500">{noLinkHint}</p>}
       {ship.length > 0 && (
         <>
           <div className="pt-1 text-xs text-gray-400">משלוח</div>
