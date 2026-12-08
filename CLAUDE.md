@@ -41,6 +41,11 @@ refactor of anything existing. These rules govern it specifically:
   or attempt to consolidate with it. If a future pass ever wants to merge
   them, that is a deliberate, separately-scoped decision — not an incidental
   side effect of this module's code.
+  **Decided 2026-12-08 (the owner asked):** one one-way link only — an
+  album order reaching `in_print`/`delivered`/`completed` sets its event's
+  `events.album_status = 'sent'` (DB trigger
+  `album_order_marks_event_album_sent`, `0118_album_order_marks_event_sent.sql`;
+  never sets it back to `pending`). Everything else in this rule stands.
 - New tables, new Storage bucket (`album-files`), new Edge Functions, new
   pages. Do not repurpose an existing table (e.g. the photography `packages`
   table) for album pricing even if it looks superficially similar — album

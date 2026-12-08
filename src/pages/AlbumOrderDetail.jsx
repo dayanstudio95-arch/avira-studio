@@ -799,7 +799,14 @@ export default function AlbumOrderDetail() {
     mutationFn: (workflowStatus) => base44.entities.AlbumOrder.update(orderId, { workflowStatus }),
     onSuccess: (_data, workflowStatus) => {
       invalidateOrder();
-      toast.success(`ההזמנה סומנה כ"${WORKFLOW_STATUS_LABELS[workflowStatus]}"`);
+      // The event's album marker is set by the database (0118: an order sent to print marks its event "נשלח").
+      const marksEvent = !!order?.eventId && PRODUCTION_STATUS_STEPS.some((s) => s.value === workflowStatus);
+      if (marksEvent) queryClient.invalidateQueries({ queryKey: ["albumOrderEvent", order.eventId] });
+      toast.success(
+        marksEvent
+          ? `ההזמנה סומנה כ"${WORKFLOW_STATUS_LABELS[workflowStatus]}" · האלבום סומן "נשלח" גם באירוע`
+          : `ההזמנה סומנה כ"${WORKFLOW_STATUS_LABELS[workflowStatus]}"`,
+      );
     },
     onError: (err) => toast.error(err.message || "שגיאה"),
   });
