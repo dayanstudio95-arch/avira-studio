@@ -371,7 +371,8 @@ Deno.serve(async (req) => {
     let result: any = null;
 
     for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
-      const resp = await callClaude({ system, messages: claudeMessages, tools, apiKey: tenantApiKey });
+      // Several tool calls in a row (look up, then answer): a step above the 'low' default.
+      const resp = await callClaude({ system, messages: claudeMessages, tools, apiKey: tenantApiKey, effort: 'medium' });
       const toolUseBlocks = (resp.content || []).filter((b) => b.type === 'tool_use') as (ClaudeContentBlock & { type: 'tool_use' })[];
       const textBlock = (resp.content || []).find((b) => b.type === 'text') as (ClaudeContentBlock & { type: 'text' }) | undefined;
 

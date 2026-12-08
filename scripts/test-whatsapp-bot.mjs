@@ -2487,7 +2487,7 @@ console.log('\n— PART 48: AI sales rules —');
   const sm = ar.parseSummary('{"budget":"10K","offers":[{"price":12000,"date":"30.9"},{"price":"x"}],"status":"מחכים"}');
   check('summary: offers kept, junk dropped', sm.offers.map((o) => o.price).join() + '|' + sm.budget, '12000|10K');
   check('tag: known / unknown', ar.parseTag('Needs_Time') + '|' + ar.parseTag('angry'), 'needs_time|null');
-  check('cost: 3k in + 400 out ≈ 5.5 agorot', ar.costIls(3000, 400), 0.0555);
+  check('cost (Sonnet 5.5, 2/10 USD): 3k in + 400 out ≈ 3.7 agorot', ar.costIls(3000, 400), 0.037);
   const now = new Date('2026-10-09T10:00:00Z');
   check('needs_time → reminder in 3 days', ar.returnUpdateForTag('needs_time', {}, now)?.return_at, '2026-10-12T10:00:00.000Z');
   check('needs_time again while one waits → leave it', ar.returnUpdateForTag('needs_time', { return_at: '2026-10-11T00:00:00Z' }, now), null);
@@ -4856,6 +4856,23 @@ console.log('\n— PART 75: album group messages + list order —');
   const ids = Array.from({ length: 60 }, (_, i) => i);
   check('sent 25 at a time (one engine call must answer within ~150s)', ui.chunks(ids).map((c) => c.length), [25, 25, 10]);
   check('the results of every call add up', ui.addResults(ui.addResults({}, { sent: 20, skipped: 5 }), { sent: 9, failed: 1 }), { sent: 29, failed: 1, skipped: 5 });
+}
+
+{
+  section('Claude request after Sonnet 4.5 was retired (2026-12-08)');
+  const an = await loadModule('supabase/functions/_shared/anthropic.ts', 'anthropic');
+  const msgs = [{ role: 'user', content: 'מיטל ועדן 05.04.27' }];
+  const body = an.buildClaudeRequestBody({ system: 's', messages: msgs });
+  check('the model is the documented replacement, not the retired one', [body.model, an.DEFAULT_MODEL], ['claude-sonnet-5-5', 'claude-sonnet-5-5']);
+  check('no temperature — Sonnet 5.5 answers 400 to a non-default one', 'temperature' in body, false);
+  check('thinking kept short: effort low by default, medium when asked', [body.output_config, an.buildClaudeRequestBody({ system: 's', messages: msgs, effort: 'medium' }).output_config], [{ effort: 'low' }, { effort: 'medium' }]);
+  check('room for thinking + the answer (1024 / 1200 asked → 4096; more kept)', [body.max_tokens, an.buildClaudeRequestBody({ system: 's', messages: msgs, maxTokens: 1200 }).max_tokens, an.buildClaudeRequestBody({ system: 's', messages: msgs, maxTokens: 8000 }).max_tokens], [4096, 4096, 8000]);
+  check('no thinking field (adaptive by default; "disabled" is a 400 on this model)', 'thinking' in body, false);
+  check('tools only when given', ['tools' in body, an.buildClaudeRequestBody({ system: 's', messages: msgs, tools: [{ name: 't' }] }).tools.length], [false, 1]);
+  const saved = globalThis.Deno;
+  globalThis.Deno = { env: { get: (k) => (k === 'ANTHROPIC_MODEL' ? 'claude-opus-5-5' : undefined) } };
+  check('ANTHROPIC_MODEL secret still overrides the default', an.buildClaudeRequestBody({ system: 's', messages: msgs }).model, 'claude-opus-5-5');
+  globalThis.Deno = saved;
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);

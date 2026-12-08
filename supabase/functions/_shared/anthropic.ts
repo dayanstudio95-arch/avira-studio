@@ -14,10 +14,22 @@
 // "AI Assistant" setup section.
 const PLATFORM_ANTHROPIC_API_KEY = Deno.env.get('ANTHROPIC_API_KEY');
 const ANTHROPIC_VERSION = '2023-06-01';
-// Verify the current model id at https://docs.anthropic.com/en/docs/about-claude/models
+// Verify the current model id at https://platform.claude.com/docs/en/about-claude/model-deprecations
 // before relying on this default long-term -- override anytime via
 // `supabase secrets set ANTHROPIC_MODEL=...` with no code deploy needed.
-const DEFAULT_MODEL = 'claude-sonnet-4-5-20250929';
+//
+// 2026-12-08: claude-sonnet-4-5-20250929 was retired on 2026-11-30 (every call returned 404),
+// and nothing told the studio: the WhatsApp bot silently stopped reading details and sending
+// the price list for 8 days. Its documented replacement is claude-sonnet-5-5, which also:
+//   - rejects a non-default `temperature` (400) -- so it is no longer sent at all;
+//   - thinks before answering unless told otherwise -- `effort` keeps that short, and
+//     thinking counts toward max_tokens, so the floor below leaves room for it;
+//   - may start `content` with thinking blocks -- every caller already reads blocks by type.
+export const DEFAULT_MODEL = 'claude-sonnet-5-5';
+// Thinking counts toward max_tokens even when its text isn't returned. A cap of 1024 could
+// be eaten by thinking and leave no answer; the cap only limits, it never makes a reply longer.
+export const MIN_MAX_TOKENS = 4096;
+export type ClaudeEffort = 'low' | 'medium' | 'high';
 
 export type ClaudeContentBlock =
   | { type: 'text'; text: string }
@@ -31,7 +43,7 @@ export async function callClaude({
   messages,
   tools,
   apiKey,
-  temperature,
+  effort,
   maxTokens,
 }: {
   system: string;
@@ -40,12 +52,9 @@ export async function callClaude({
   // Optional per-tenant override, resolved by the caller from tenant_secrets. When
   // omitted (or blank), falls back to the platform-wide PLATFORM_ANTHROPIC_API_KEY.
   apiKey?: string | null;
-  // Omitted for conversational callers (the AI assistant), which want the API default.
-  // Extraction callers pass 0: pulling a wedding date out of a customer's message is a
-  // reading task, not a writing one, and the same message must not resolve to different
-  // dates on two runs.
-  temperature?: number;
-  // Longer answers (two drafted replies) need more room than the 1024 default.
+  // How much the model thinks first. 'low' (the default) suits every caller here: reading
+  // details out of a message, rating a reply, drafting a short WhatsApp answer.
+  effort?: ClaudeEffort;
   maxTokens?: number;
 }): Promise<{ content: ClaudeContentBlock[]; stop_reason: string; usage?: { input_tokens: number; output_tokens: number } }> {
   const resolvedKey = apiKey || PLATFORM_ANTHROPIC_API_KEY;
@@ -60,14 +69,7 @@ export async function callClaude({
       'x-api-key': resolvedKey,
       'anthropic-version': ANTHROPIC_VERSION,
     },
-    body: JSON.stringify({
-      model: Deno.env.get('ANTHROPIC_MODEL') || DEFAULT_MODEL,
-      max_tokens: maxTokens || 1024,
-      system,
-      messages,
-      ...(tools ? { tools } : {}),
-      ...(temperature === undefined ? {} : { temperature }),
-    }),
+    body: JSON.stringify(buildClaudeRequestBody({ system, messages, tools, effort, maxTokens })),
   });
 
   if (!res.ok) {
@@ -75,5 +77,35 @@ export async function callClaude({
     throw new Error(`Anthropic API error (${res.status}): ${text}`);
   }
 
-  return res.json();
+  const out = await res.json();
+  // A decline or a cut-off reply comes back as HTTP 200; the callers see "no text" and treat
+  // it as a failure. Logged here so the Edge Function logs say which one it was.
+  if (out?.stop_reason === 'refusal' || out?.stop_reason === 'max_tokens') {
+    console.warn(`[anthropic] stop_reason=${out.stop_reason}`);
+  }
+  return out;
+}
+
+// The request body, separate so scripts/test-whatsapp-bot.mjs can check it without a call.
+export function buildClaudeRequestBody({
+  system,
+  messages,
+  tools,
+  effort,
+  maxTokens,
+}: {
+  system: string;
+  messages: ClaudeMessage[];
+  tools?: unknown[];
+  effort?: ClaudeEffort;
+  maxTokens?: number;
+}): Record<string, unknown> {
+  return {
+    model: Deno.env.get('ANTHROPIC_MODEL') || DEFAULT_MODEL,
+    max_tokens: Math.max(maxTokens || 0, MIN_MAX_TOKENS),
+    system,
+    messages,
+    ...(tools ? { tools } : {}),
+    output_config: { effort: effort || 'low' },
+  };
 }

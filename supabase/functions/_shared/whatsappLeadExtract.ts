@@ -210,8 +210,9 @@ export async function extractLeadDetails(
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: conversationText }],
       apiKey,
-      // Reading, not writing: the same message must not resolve to two different dates.
-      temperature: 0,
+      // Reading, not writing. (This used to pass temperature 0 so the same message could not
+      // resolve to two dates; the current model rejects it — the date is still decided by
+      // parseIsraeliDate below, never by the model, so that guarantee holds.)
     });
     const text = res.content
       .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
@@ -224,8 +225,8 @@ export async function extractLeadDetails(
   }
 
   if (!raw) {
-    // Per the plan: malformed JSON is not retried. A second attempt at the same
-    // temperature on the same input is unlikely to differ, and the conversation is
+    // Per the plan: malformed JSON is not retried. A second attempt on the same
+    // input is unlikely to differ, and the conversation is
     // better off in a human's hands than in a retry loop.
     console.error('[whatsappLeadExtract] model returned unparseable JSON');
     return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: true };

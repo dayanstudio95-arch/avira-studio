@@ -103,7 +103,7 @@ Deno.serve(async (req) => {
       if (draft.length > 2000) return jsonResponse({ error: 'הטקסט ארוך מדי' }, { status: 400 });
       const tweak = body?.tweak === 'shorter' || body?.tweak === 'warmer' ? body.tweak : null;
       const res = await callClaude({
-        system: improvePrompt(style, tweak), messages: [{ role: 'user', content: draft }], apiKey, temperature: 0.3,
+        system: improvePrompt(style, tweak), messages: [{ role: 'user', content: draft }], apiKey,
       });
       await meter('improve', res.usage);
       const text = parseImproved(textOf(res));
@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
         return jsonResponse({ summary: conv.ai_summary, cached: true });
       }
       const res = await callClaude({
-        system: SUMMARY_PROMPT, messages: [{ role: 'user', content: threadText(lines) }], apiKey, temperature: 0,
+        system: SUMMARY_PROMPT, messages: [{ role: 'user', content: threadText(lines) }], apiKey,
       });
       await meter('summary', res.usage);
       const summary = parseSummary(textOf(res));
@@ -192,7 +192,6 @@ Deno.serve(async (req) => {
       }),
       messages: [{ role: 'user', content: `השיחה (מהישנה לחדשה):\n${threadText(lines)}\n\nנסח הצעות לתשובה הבאה של הסטודיו.` }],
       apiKey,
-      temperature: 0.6,
       maxTokens: 1200,
     });
     await meter('suggest', res.usage);

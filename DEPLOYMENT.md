@@ -457,7 +457,7 @@ mind when watching usage on the Anthropic dashboard.
 ```bash
 supabase secrets set ANTHROPIC_API_KEY="sk-ant-..."
 # optional — override the default model without a code change:
-# supabase secrets set ANTHROPIC_MODEL="claude-sonnet-4-5-20250929"
+# supabase secrets set ANTHROPIC_MODEL="claude-sonnet-5-5"   (the default; Sonnet 4.5 was retired 2026-11-30)
 
 supabase db push          # applies 0025_ai_assistant_chat.sql (new ai_assistant_messages table)
 supabase functions deploy ai-assistant

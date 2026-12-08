@@ -269,11 +269,12 @@ export function returnUpdateForTag(
 }
 
 // ---- Cost --------------------------------------------------------------------------------
-// Estimated, for the monthly cap and the counter in Settings: Claude Sonnet list price per
-// million tokens (USD 3 in / 15 out) at ~3.7 ₪ per dollar. Verify against Anthropic's
-// pricing page if the model changes (ANTHROPIC_MODEL) — this is a guard rail, not a bill.
-export const USD_PER_MTOK_IN = 3;
-export const USD_PER_MTOK_OUT = 15;
+// Estimated, for the monthly cap and the counter in Settings: Claude Sonnet 5.5 list price per
+// million tokens (USD 2 in / 10 out; was 3 / 15 on Sonnet 4.5, retired 2026-11-30) at ~3.7 ₪
+// per dollar. Verify against Anthropic's pricing page if the model changes (ANTHROPIC_MODEL)
+// — this is a guard rail, not a bill.
+export const USD_PER_MTOK_IN = 2;
+export const USD_PER_MTOK_OUT = 10;
 export const ILS_PER_USD = 3.7;
 export function costIls(inputTokens: number, outputTokens: number): number {
   const usd = (inputTokens / 1e6) * USD_PER_MTOK_IN + (outputTokens / 1e6) * USD_PER_MTOK_OUT;

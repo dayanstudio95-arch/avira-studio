@@ -117,9 +117,8 @@ export async function classifyReply(
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: replyText }],
       apiKey,
-      // The same message must not be hot on Monday and warm on Tuesday — Daniel is
-      // going to learn to trust this ordering, and it has to be stable to be trusted.
-      temperature: 0,
+      // (Used to pass temperature 0 for a stable rating; the current model rejects it.
+      // The prompt's fixed three labels and parseReplyLabel keep the output in bounds.)
     });
     const text = res.content
       .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
