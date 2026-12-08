@@ -1921,6 +1921,8 @@ route('GET', '/api/print/:token', async ({ store, params }) => {
     {
       coupleName: g.coupleName,
       studioName: g.studioName || studioNameOf(tenant),
+      // The wedding date, under the couple's names as on a regular album order's print link (Avira, 2026-12-08).
+      date: g.date,
       album,
       photos: photos.items.filter((i) => used.has(i.key)).map((i) => ({ key: i.key, ar: i.ar ?? 1.5 })),
       base: printPhotoBase(params.token, photos.gen),

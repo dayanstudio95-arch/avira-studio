@@ -1267,8 +1267,11 @@ test('print export: full-size 300 DPI spreads for the studio, and a private link
   expect((await (await request.get(`/api/admin/galleries/${g.id}/print-link`, { headers: OWNER })).json()).url).toBe(link);
   const shop = await (await browser.newContext({ baseURL: 'http://localhost:8789' })).newPage();
   await shop.goto(new URL(link).pathname);
-  await expect(shop.getByTestId('print-pages')).toHaveText('30 דפים');
-  await expect(shop.getByText('רוני & רז', { exact: true })).toBeVisible();
+  // The same page as a regular album order's print link: the names, the date, the ZIP and one by one (2026-12-08).
+  await expect(shop.getByTestId('print-couple')).toHaveText('רוני & רז');
+  await expect(shop.getByTestId('print-date')).toHaveText('11 באוגוסט 2026');
+  await expect(shop.getByTestId('print-zip')).toHaveText('הורדת כל הקבצים (ZIP)');
+  await expect(shop.getByTestId('print-one-by-one')).toContainText('001.jpg');
   const token = new URL(link).pathname.split('/').pop();
   const inAlbum = album.spreads[0].fills.find((f: { photo: string }) => f.photo).photo;
   const notInAlbum = loaded.items.map((p: { key: string }) => p.key).find((k: string) => !JSON.stringify(album).includes(k));
