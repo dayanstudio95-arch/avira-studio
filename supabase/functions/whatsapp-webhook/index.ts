@@ -70,6 +70,7 @@ import {
 } from '../_shared/whatsappBotSend.ts';
 import { extractLeadDetails, mergeDetails, missingFields } from '../_shared/whatsappLeadExtract.ts';
 import { classifyReply } from '../_shared/whatsappLeadTemperature.ts';
+import { recordAiOutcome, type AiFailure } from '../_shared/aiHealth.ts';
 import { classifyContact, type ContactMatch } from '../_shared/whatsappContact.ts';
 import { sendHotLeadAlert } from '../_shared/whatsappStudioAlerts.ts';
 import {
@@ -669,6 +670,8 @@ Deno.serve(async (req: Request) => {
     let deferredEnqueue: { kind: 'greeting' | 'flow'; expectedState: string; payload: DeferredSendItem[] } | null = null;
     // Told to the studio after the row is updated — the first time a lead is rated hot.
     let hotAlert: { reason: string | null; replyText: string | null } | null = null;
+    // Each Claude call this message makes, for the "ה-AI לא עונה" alert (recorded after the 200, below).
+    const aiOutcomes: { ok: boolean; error?: AiFailure }[] = [];
 
     if (decision?.wouldReply || decision?.reason === 'quiet_hours_deferred') {
       const botSettings = earlyBotSettings !== undefined ? earlyBotSettings : await loadBotSettings(supabase, tenantId);
@@ -728,6 +731,7 @@ Deno.serve(async (req: Request) => {
         try {
           const firstKey = await loadAnthropicKey(supabase, tenantId);
           const first = await extractLeadDetails(bodyText, firstKey);
+          aiOutcomes.push({ ok: !first.failed, error: first.error });
           if (!first.failed) {
             const merged = mergeDetails(
               { coupleNames: conversation.couple_names, eventDate: conversation.event_date, venue: conversation.venue, guestCount: conversation.guest_count },
@@ -772,6 +776,7 @@ Deno.serve(async (req: Request) => {
     if (rateIt || tagIt) {
       const ratingKey = await loadAnthropicKey(supabase, tenantId);
       const rating = await classifyReply(bodyText, ratingKey);
+      if ((bodyText || '').trim()) aiOutcomes.push({ ok: !rating.error, error: rating.error });
       // Already hot = the rating has done its job; only the tag is new information.
       if (rateIt && rating.temperature) {
         updates.lead_temperature = rating.temperature;
@@ -865,6 +870,7 @@ Deno.serve(async (req: Request) => {
         } else if (followUp.shouldReply || holdForQuiet(followUp)) {
           const apiKey = await loadAnthropicKey(supabase, tenantId);
           const extracted = await extractLeadDetails(bodyText || '', apiKey);
+          if ((bodyText || '').trim()) aiOutcomes.push({ ok: !extracted.failed, error: extracted.error });
 
           if (extracted.failed) {
             // Per the plan: no second attempt. A retry at temperature 0 on the same
@@ -941,6 +947,17 @@ Deno.serve(async (req: Request) => {
           }
         }
       }
+    }
+
+    // "ה-AI לא עונה" (aiHealth.ts): every Claude call above, in order, after the 200 — one at a time, since they
+    // read and write the same counter.
+    if (aiOutcomes.length) {
+      const outcomes = aiOutcomes.slice();
+      EdgeRuntime.waitUntil((async () => {
+        for (const o of outcomes) {
+          await recordAiOutcome(supabase, tenantId, o, (p) => sendPush(supabase, tenantId, 'connection', p));
+        }
+      })());
     }
 
     // An inbound reaction changes nothing on the conversation (see isInboundReaction).

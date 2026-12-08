@@ -34,6 +34,7 @@
 // _shared/phone.ts. Copied verbatim — if the originals change, change these too.
 
 import { callClaude } from './anthropic.ts';
+import { failureOf, type AiFailure } from './aiHealth.ts';
 
 const BIDI_AND_INVISIBLES = new RegExp('[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]', 'g');
 const HEB = '\\u0590-\\u05FF';
@@ -190,6 +191,7 @@ export interface ExtractResult {
   details: LeadDetails;
   dateWarnings: string[];
   failed: boolean;   // the model call or its JSON failed — NOT "nothing was found"
+  error?: AiFailure; // why, when failed (the studio's "ה-AI לא עונה" alert, aiHealth.ts)
 }
 
 // `conversationText` is the customer's own inbound messages, newest last. Never include
@@ -221,7 +223,7 @@ export async function extractLeadDetails(
     raw = extractJson(text);
   } catch (e: any) {
     console.error('[whatsappLeadExtract] Claude call failed:', e?.message || e);
-    return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: true };
+    return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: true, error: failureOf(e) };
   }
 
   if (!raw) {
@@ -229,7 +231,7 @@ export async function extractLeadDetails(
     // input is unlikely to differ, and the conversation is
     // better off in a human's hands than in a retry loop.
     console.error('[whatsappLeadExtract] model returned unparseable JSON');
-    return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: true };
+    return { details: { ...EMPTY_DETAILS }, dateWarnings: [], failed: true, error: 'no_json' };
   }
 
   // ⚠️ The date the model reports is never used directly. It hands over the substring

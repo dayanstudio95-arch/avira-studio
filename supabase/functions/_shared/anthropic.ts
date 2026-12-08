@@ -31,6 +31,30 @@ export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export const MIN_MAX_TOKENS = 4096;
 export type ClaudeEffort = 'low' | 'medium' | 'high';
 
+// What went wrong, in a word the studio alert can explain (aiHealth.ts). From the HTTP status and Anthropic's
+// error body; 'no_key' when there is no key at all.
+export type ClaudeFailure = 'model_gone' | 'bad_key' | 'no_credit' | 'rate_limit' | 'overloaded' | 'bad_request' | 'no_key' | 'other';
+
+export function claudeFailureKind(status: number, bodyText = ''): ClaudeFailure {
+  if (status === 404) return 'model_gone';
+  if (status === 401 || status === 403) return 'bad_key';
+  if (/credit balance/i.test(bodyText)) return 'no_credit';
+  if (status === 429) return 'rate_limit';
+  if (status === 529 || status >= 500) return 'overloaded';
+  if (status === 400) return 'bad_request';
+  return 'other';
+}
+
+export class ClaudeApiError extends Error {
+  kind: ClaudeFailure;
+  status: number | null;
+  constructor(message: string, kind: ClaudeFailure, status: number | null) {
+    super(message);
+    this.kind = kind;
+    this.status = status;
+  }
+}
+
 export type ClaudeContentBlock =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
@@ -59,7 +83,7 @@ export async function callClaude({
 }): Promise<{ content: ClaudeContentBlock[]; stop_reason: string; usage?: { input_tokens: number; output_tokens: number } }> {
   const resolvedKey = apiKey || PLATFORM_ANTHROPIC_API_KEY;
   if (!resolvedKey) {
-    throw new Error('לא הוגדר מפתח Anthropic API — ניתן להזין מפתח אישי בהגדרות > אינטגרציות, או להריץ: supabase secrets set ANTHROPIC_API_KEY=...');
+    throw new ClaudeApiError('לא הוגדר מפתח Anthropic API — ניתן להזין מפתח אישי בהגדרות > אינטגרציות, או להריץ: supabase secrets set ANTHROPIC_API_KEY=...', 'no_key', null);
   }
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -74,7 +98,7 @@ export async function callClaude({
 
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`Anthropic API error (${res.status}): ${text}`);
+    throw new ClaudeApiError(`Anthropic API error (${res.status}): ${text}`, claudeFailureKind(res.status, text), res.status);
   }
 
   const out = await res.json();

@@ -85,6 +85,7 @@ export function notificationEmoji(type) {
   if (t === "meeting_reminder" || t === "whatsapp_return_reminder") return "⏰";
   if (t === "whatsapp_disconnected") return "🔌";
   if (t === "whatsapp_reconnected") return "✅";
+  if (t === "ai_recovered") return "✅";
   return NOTIFICATION_TABS.find((x) => x.key === notificationTab(t))?.icon || "🔔";
 }
 

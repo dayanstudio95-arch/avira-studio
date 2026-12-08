@@ -4875,5 +4875,33 @@ console.log('\n— PART 75: album group messages + list order —');
   globalThis.Deno = saved;
 }
 
+{
+  section('"ה-AI לא עונה" alert (2026-12-08)');
+  const ah = await loadModule('supabase/functions/_shared/aiHealth.ts', 'aihealth');
+  const an = await loadModule('supabase/functions/_shared/anthropic.ts', 'anthropic2');
+  const nc = await loadModule('src/lib/notificationCategories.js', 'notifcats');
+  check('why a call failed, from the status and the body', [
+    an.claudeFailureKind(404), an.claudeFailureKind(401), an.claudeFailureKind(400, '{"error":{"message":"Your credit balance is too low to access the Anthropic API"}}'),
+    an.claudeFailureKind(429), an.claudeFailureKind(529), an.claudeFailureKind(400, 'temperature'), an.claudeFailureKind(418),
+  ], ['model_gone', 'bad_key', 'no_credit', 'rate_limit', 'overloaded', 'bad_request', 'other']);
+  check('a thrown ClaudeApiError keeps its kind; anything else is "other"', [ah.failureOf(new an.ClaudeApiError('x', 'model_gone', 404)), ah.failureOf(new Error('x')), ah.failureOf(null)], ['model_gone', 'other', 'other']);
+  const t0 = new Date('2026-11-30T19:10:00Z'); // 21:10 Israel
+  const at = (min) => new Date(t0.getTime() + min * 60_000);
+  let st = {};
+  const step = (ok, min, error = 'model_gone') => { const r = ah.decideAiHealth({ ok, error, now: at(min), prev: st }); st = r.next; return r.alert?.kind ?? null; };
+  check('all fine → nothing stored, nothing sent', [step(true, 0), JSON.stringify(st)], [null, '{}']);
+  check('3 failures inside 10 minutes (a passing overload) → no alert yet', [step(false, 0), step(false, 1), step(false, 2), st.failures], [null, null, null, 3]);
+  check('a 4th failure 10+ minutes after the first → "ה-AI לא עונה"', step(false, 12), 'down');
+  const down = ah.decideAiHealth({ ok: false, error: 'model_gone', now: at(12), prev: { failures: 3, first_failed_at: t0.toISOString() } }).alert;
+  check('the alert says since when, how many, why, and what it breaks', [down.title, down.body.includes('מ-21:10'), down.body.includes('4 ברצף'), down.body.includes('הוצא משימוש'), down.body.includes('לא שולח מחירונים')], ['ה-AI לא עונה', true, true, true, true]);
+  check('still down the same day → no second alert', [step(false, 60), step(false, 600)], [null, null]);
+  check('still down a day later → one more', step(false, 12 + 24 * 60), 'down');
+  const upAlert = ah.decideAiHealth({ ok: true, now: at(13 + 24 * 60), prev: st }).alert;
+  check('first success after an alert → "ה-AI חזר לעבוד", from when to look back', [step(true, 13 + 24 * 60), upAlert.title, upAlert.body.includes('מ-30.11 21:10'), JSON.stringify(st)], ['up', 'ה-AI חזר לעבוד', true, '{}']);
+  st = {};
+  check('a failure or two, then a success (no alert went out) → quietly reset', [step(false, 0, 'overloaded'), step(false, 15, 'overloaded'), step(true, 16), JSON.stringify(st)], [null, null, null, '{}']);
+  check('bell icons: ⚠️ down, ✅ back', [nc.notificationEmoji('ai_failed'), nc.notificationEmoji('ai_recovered')], ['⚠️', '✅']);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

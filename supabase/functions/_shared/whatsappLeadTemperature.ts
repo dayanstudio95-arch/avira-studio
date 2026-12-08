@@ -18,6 +18,7 @@
 // (cold) is not lexical.
 
 import { callClaude } from './anthropic.ts';
+import { failureOf, type AiFailure } from './aiHealth.ts';
 import { parseTag, type AiTag } from './aiSalesRules.ts';
 
 export type LeadTemperature = 'hot' | 'warm' | 'cold';
@@ -34,6 +35,8 @@ export const EMPTY_TEMPERATURE: TemperatureResult = { temperature: null, reason:
 export interface ReplyLabel extends TemperatureResult {
   tag: AiTag | null;
   usage: { input_tokens: number; output_tokens: number } | null;
+  // Set when the call itself failed (not when the reply just had no clear rating) — for aiHealth.ts.
+  error?: AiFailure;
 }
 
 const SYSTEM_PROMPT = `אתה עוזר לסטודיו צילום אירועים לדרג עד כמה לקוח קרוב לסגור, לפי מה שכתב אחרי שקיבל מחירון.
@@ -130,6 +133,6 @@ export async function classifyReply(
     // A failure here must never propagate: it would turn a labelling problem into a
     // 500, and Green API would redeliver the customer's message for 24 hours.
     console.error('[whatsappLeadTemperature] classification failed:', e?.message || e);
-    return { ...EMPTY_TEMPERATURE, tag: null, usage: null };
+    return { ...EMPTY_TEMPERATURE, tag: null, usage: null, error: failureOf(e) };
   }
 }
