@@ -87,6 +87,9 @@ export function isAwaitingPayment(order) {
 // payment, then everything still open, and what is at the print shop or past it last
 // (2026-10-07). Within each part the server's newest-first order is kept (the sort is stable).
 const DONE_STATUSES = ["in_print", "delivered", "completed"];
+
+/** Sent to the print shop or past it — the album list keeps these in a closed "נשלחו להדפסה" part (2026-12-09). */
+export const isSentToPrint = (order) => DONE_STATUSES.includes(order?.workflowStatus);
 export function orderListRank(order) {
   if (DONE_STATUSES.includes(order?.workflowStatus)) return 3;
   if (order?.workflowStatus === "revision_requested") return 0;

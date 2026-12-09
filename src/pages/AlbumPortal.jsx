@@ -33,6 +33,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { engravingLinesProblem, shippingPhoneProblem, shippingFromOrder } from "@/lib/albumChoice";
+import { readImageSize, enlargementFileProblem, uploadNameWithSize, sizeFromKey, sizeText } from "@/lib/albumEnlargement";
 
 // Public, no-login couple-facing wedding album portal -- /album/:token.
 // Mirrors EventQuestionnaire.jsx's public-page structural pattern exactly
@@ -688,7 +689,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
       if (!has(pickable, a.addonId)) continue;
       addons[a.addonId] = Math.max(1, Number(a.quantity) || 1);
       if (a.images?.length) {
-        images[a.addonId] = a.images.map((img) => ({ localId: img.path, previewUrl: img.url, path: img.path, uploading: false }));
+        images[a.addonId] = a.images.map((img) => ({ localId: img.path, previewUrl: img.url, path: img.path, uploading: false, size: sizeFromKey(img.path) }));
       }
     }
     setSelectedAddons(addons);
@@ -800,19 +801,28 @@ function PurchaseWizard({ token, order, onReloaded }) {
     if (!files.length) return;
     const toUpload = addon.allowsMultipleImages ? files : [files[0]];
     setAddonUploadError((prev) => ({ ...prev, [addon.id]: "" }));
+    const refused = [];
     for (const file of toUpload) {
+      // An enlargement needs the original (2026-12-09): a screenshot or a WhatsApp copy is refused here, with how
+      // to get the original (src/lib/albumEnlargement.js). Its size goes into the stored name for the studio.
+      const size = await readImageSize(file);
+      const problem = enlargementFileProblem(size, file.name);
+      if (problem) {
+        refused.push(problem);
+        continue;
+      }
       const localId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const previewUrl = URL.createObjectURL(file);
       setAddonImages((prev) => {
         const existing = addon.allowsMultipleImages ? prev[addon.id] || [] : [];
-        return { ...prev, [addon.id]: [...existing, { localId, previewUrl, path: null, uploading: true }] };
+        return { ...prev, [addon.id]: [...existing, { localId, previewUrl, path: null, uploading: true, size }] };
       });
       try {
         const createRes = await base44.functions.invoke("albumPortal", {
           token,
           action: "createAddonUploadUrl",
           addonId: addon.id,
-          fileName: file.name,
+          fileName: uploadNameWithSize(size, file.name),
         });
         const { path, token: uploadToken } = createRes.data;
         const { error: uploadError } = await supabase.storage.from("album-files").uploadToSignedUrl(path, uploadToken, file);
@@ -829,6 +839,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
         }));
       }
     }
+    if (refused.length) setAddonUploadError((prev) => ({ ...prev, [addon.id]: refused.join("\n") }));
   };
 
   const removeAddonImage = (addonId, localId) => {
@@ -1314,6 +1325,11 @@ function PurchaseWizard({ token, order, onReloaded }) {
 
                   {checked && a.requiresUpload && (
                     <div className="mt-3 pt-3 border-t border-gray-700/50 space-y-2">
+                      <p className="text-amber-200/90 text-xs leading-relaxed bg-amber-400/10 border border-amber-400/20 rounded-lg px-2.5 py-2" data-testid="album-enlargement-hint">
+                        צריך את הקובץ המקורי באיכות מלאה — לא צילום מסך ולא תמונה ששלחו בוואטסאפ.
+                        <br />
+                        בגלריה: פתחו את התמונה ← הורדה ← האיכות הגבוהה ביותר (בפיקסיסט: High Resolution), ואז העלו אותה כאן.
+                      </p>
                       <div className="flex items-center justify-between">
                         <span className="text-gray-300 text-xs font-medium">
                           תמונה להגדלה {a.allowsMultipleImages ? "" : "(תמונה אחת)"}
@@ -1336,10 +1352,8 @@ function PurchaseWizard({ token, order, onReloaded }) {
                       {images.length > 0 && (
                         <div className="flex flex-wrap gap-2">
                           {images.map((img) => (
-                            <div
-                              key={img.localId}
-                              className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-700 shrink-0"
-                            >
+                            <div key={img.localId} className="w-16 shrink-0">
+                            <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-700">
                               <img src={img.previewUrl} alt="" className="w-full h-full object-cover" />
                               {img.uploading ? (
                                 <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
@@ -1355,10 +1369,25 @@ function PurchaseWizard({ token, order, onReloaded }) {
                                 </button>
                               )}
                             </div>
+                            {img.size && (
+                              <span className="block text-[10px] text-emerald-400 text-center mt-0.5 leading-tight whitespace-nowrap" dir="ltr">
+                                ✓{sizeText(img.size)}
+                              </span>
+                            )}
+                            </div>
                           ))}
                         </div>
                       )}
-                      {addonUploadError[a.id] && <p className="text-red-400 text-xs">{addonUploadError[a.id]}</p>}
+                      {hasUploadedImage && a.allowsMultipleImages && qty > 1 && images.length === 1 && (
+                        <p className="text-gray-400 text-xs" data-testid="album-enlargement-same-photo">
+                          העליתם תמונה אחת ל-{qty} יחידות — כולן יודפסו מאותה תמונה. רוצים תמונות שונות? העלו עוד.
+                        </p>
+                      )}
+                      {addonUploadError[a.id] && (
+                        <p className="text-red-400 text-xs whitespace-pre-line" data-testid="album-enlargement-error">
+                          {addonUploadError[a.id]}
+                        </p>
+                      )}
                       {!hasUploadedImage && (
                         <p className="text-orange-400 text-xs flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3 shrink-0" /> יש להעלות תמונה כדי להמשיך

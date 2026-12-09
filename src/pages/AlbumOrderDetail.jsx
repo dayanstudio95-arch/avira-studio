@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import {
   ArrowRight, Upload, Copy, Link2, Ban, RefreshCw, ImageIcon, CheckCircle2,
   CreditCard, Printer, Loader2, ChevronDown, ChevronUp, AlertTriangle, ExternalLink,
-  Package, Gift, Download, Eye, Trash2, Truck, PackageCheck, MapPin, FileText, RotateCcw,
+  Package, Trash2, Truck, PackageCheck, MapPin, FileText, RotateCcw,
 } from "lucide-react";
 import AlbumInvoiceDialog from "@/components/albums/AlbumInvoiceDialog";
 import { albumInvoices, albumInvoiceState, leftToInvoice, invoiceDateText } from "@/lib/albumInvoice";
@@ -28,6 +28,7 @@ import SpreadReviewViewer, { SPREAD_STATUS_STYLES } from "@/components/albums/Sp
 import { WORKFLOW_STATUS_LABELS, WORKFLOW_STATUS_COLORS, PAYMENT_STATUS_LABELS, PAYMENT_STATUS_COLORS, getOrderNameColorClass } from "./AlbumOrders";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import PrintOrderDetailsCard from "@/components/albums/PrintOrderDetailsCard";
+import AddonFilesSection from "@/components/albums/AddonFilesSection";
 import { printDetailRows, shippingRows, shippingParts } from "@/lib/albumPrintDetails";
 
 // Wedding Albums module -- single order's full lifecycle control: upload sketch
@@ -682,42 +683,6 @@ export default function AlbumOrderDetail() {
     }
     setProofUrl(data.signedUrl);
     window.open(data.signedUrl, "_blank");
-  };
-
-  // --- Addon-uploaded images (e.g. canvas/glass enlargement source photo) ----
-  // Admin-authenticated session, direct Storage calls (same pattern as viewTransferProof
-  // above) -- no dedicated Edge Function needed since album-files bucket policies already
-  // gate access to owner/admin/studio_manager/album_manager.
-  const viewAddonImage = async (path) => {
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 10);
-    if (error) {
-      toast.error("שגיאה בטעינת התמונה");
-      return;
-    }
-    window.open(data.signedUrl, "_blank");
-  };
-
-  const downloadAddonImage = async (path) => {
-    const fileName = path.split("/").pop() || "image";
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 10, { download: fileName });
-    if (error) {
-      toast.error("שגיאה בהורדת התמונה");
-      return;
-    }
-    window.open(data.signedUrl, "_blank");
-  };
-
-  const createAddonImagePrintLink = async (path) => {
-    // A long-lived signed URL handed to the print shop -- simple, no new DB row needed
-    // (unlike the order-wide print_access_links flow below, which covers approved
-    // spreads). 30 days is generous enough for a print shop to pick up the file.
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 60 * 24 * 30);
-    if (error) {
-      toast.error("שגיאה ביצירת קישור");
-      return;
-    }
-    copyToClipboard(data.signedUrl);
-    toast.success("קישור לבית הדפוס הועתק ללוח");
   };
 
   // "פתח לזוג בחירה מחדש" (2026-12-08, the owner asked): the order goes back to "מאושר", so the couple's link opens
@@ -1424,66 +1389,12 @@ export default function AlbumOrderDetail() {
               )}
 
               {orderAddons.length > 0 && (
-                <div className="border-t border-gray-800 pt-3 space-y-2">
-                  <p className="text-gray-300 text-sm font-medium flex items-center gap-1.5">
-                    <Gift className="w-4 h-4 text-yellow-400" />
-                    תוספות
-                  </p>
-                  {orderAddons.map((a) => (
-                    <div key={a.id} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-sm">
-                        <span className="text-gray-400">
-                          {a.addonNameSnapshot} {a.quantity > 1 ? `× ${a.quantity}` : ""}
-                        </span>
-                        <span className="text-white">
-                          ₪{Number((a.addonPriceSnapshot || 0) * (a.quantity || 1)).toLocaleString()}
-                        </span>
-                      </div>
-                      {Array.isArray(a.uploadedFileKeys) && a.uploadedFileKeys.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pr-1">
-                          {a.uploadedFileKeys.map((path) => (
-                            <div
-                              key={path}
-                              className="flex items-center gap-1 bg-gray-800/70 border border-gray-700 rounded-lg px-2 py-1"
-                            >
-                              <ImageIcon className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
-                              <span className="text-gray-400 text-xs max-w-[120px] truncate" title={path}>
-                                {path.split("/").pop()}
-                              </span>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="צפייה"
-                                onClick={() => viewAddonImage(path)}
-                                className="w-6 h-6 text-gray-300 hover:bg-gray-700"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="הורדה"
-                                onClick={() => downloadAddonImage(path)}
-                                className="w-6 h-6 text-gray-300 hover:bg-gray-700"
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                title="צור קישור לבית דפוס"
-                                onClick={() => createAddonImagePrintLink(path)}
-                                className="w-6 h-6 text-gray-300 hover:bg-gray-700"
-                              >
-                                <Link2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
+                <AddonFilesSection
+                  orderId={orderId}
+                  addons={orderAddons}
+                  coupleName={displayName || ""}
+                  dateText={displayDate ? format(new Date(displayDate), "dd/MM/yyyy") : ""}
+                />
               )}
             </CardContent>
           </Card>

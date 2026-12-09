@@ -4996,5 +4996,93 @@ console.log('\n— PART 75: album group messages + list order —');
   }
 }
 
+{
+  section('album enlargements: the original only, preview + print link (2026-12-09)');
+  const en = await loadModule('src/lib/albumEnlargement.js', 'album_enlargement');
+  const pd = await loadModule('src/lib/albumPrintDetails.js', 'album_printdetails_enl');
+  // A JPEG head: SOI, a 1000-byte EXIF block, a fill byte, then the frame header (SOF0 / SOF2) with height, width.
+  const jpeg = (marker, w, h) => {
+    const exif = new Uint8Array(1002); exif.set([0xff, 0xe1, (1000 >> 8) & 0xff, 1000 & 0xff]);
+    const sof = new Uint8Array([0xff, 0xff, marker, 0x00, 0x11, 0x08, (h >> 8) & 0xff, h & 0xff, (w >> 8) & 0xff, w & 0xff, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const out = new Uint8Array(2 + exif.length + sof.length);
+    out.set([0xff, 0xd8]); out.set(exif, 2); out.set(sof, 2 + exif.length);
+    return out;
+  };
+  const png = (w, h) => {
+    const b = new Uint8Array(33); b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    const v = new DataView(b.buffer); v.setUint32(16, w); v.setUint32(20, h);
+    return b;
+  };
+  check('pixel size from the file head (JPEG after EXIF, progressive JPEG, PNG, not an image)', [
+    en.pixelSizeFromBytes(jpeg(0xc0, 6000, 4000)),
+    en.pixelSizeFromBytes(jpeg(0xc2, 1080, 1350)),
+    en.pixelSizeFromBytes(png(3600, 2400)),
+    en.pixelSizeFromBytes(new TextEncoder().encode('not an image at all, just some text here')),
+  ], [{ width: 6000, height: 4000 }, { width: 1080, height: 1350 }, { width: 3600, height: 2400 }, null]);
+  check('readImageSize reads a Blob the same way', await en.readImageSize(new Blob([jpeg(0xc0, 4000, 6000)])), { width: 4000, height: 6000 });
+  const problem = (w, h) => en.enlargementFileProblem(w ? { width: w, height: h } : null, 'IMG_1.jpeg');
+  check('which files are refused (long side under 3000, or unreadable)', [
+    problem(6000, 4000), problem(4000, 6000), problem(3000, 2000), problem(2999, 2000), problem(1080, 1350) !== null, problem(null) !== null,
+  ], [null, null, null, problem(2999, 2000), true, true]);
+  check('the refusal says why and what to do', [
+    problem(1080, 1350).includes('קטן מדי להגדלה (\u20661080×1350\u2069)'),
+    problem(1080, 1350).includes('הקובץ המקורי מהגלריה'),
+    problem(null).includes('JPG'),
+    en.MIN_ENLARGEMENT_LONG_SIDE,
+  ], [true, true, true, 3000]);
+  // album-portal createAddonUploadUrl keeps [a-zA-Z0-9._-] and stores `${Date.now()}-${fileName}`: the size survives.
+  const { readFileSync } = await import('node:fs');
+  const portal = readFileSync(resolve(repoRoot, 'supabase/functions/album-portal/index.ts'), 'utf8');
+  const addonBlock = portal.slice(portal.indexOf("action === 'createAddonUploadUrl'"), portal.indexOf("action === 'createTransferProofUploadUrl'"));
+  check('album-portal still names add-on files the way the size is read back', [
+    addonBlock.includes(".replace(/[^a-zA-Z0-9._-]/g, '_')"),
+    addonBlock.includes('/addons/${addonRow.id}/${Date.now()}-${fileName}'),
+  ], [true, true]);
+  const stored = (name) => `t/o/addons/a/1796000000000-${name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+  check('the size rides in the stored name (Hebrew names too); old files have none', [
+    en.sizeFromKey(stored(en.uploadNameWithSize({ width: 6000, height: 4000 }, 'IMG_3258.jpeg'))),
+    en.sizeFromKey(stored(en.uploadNameWithSize({ width: 3600, height: 2400 }, 'הגדלה שלנו.jpg'))),
+    en.sizeFromKey('t/o/addons/a/1795430917436-IMG_3258.jpeg'),
+    en.sizeFromKey('t/o/addons/a/1793545319646-8fa5a732-a59a-416f-87fc-3b12dd9dcd7b.jpeg'),
+  ], [{ width: 6000, height: 4000 }, { width: 3600, height: 2400 }, null, null]);
+  const key = 't/o/addons/a/1795430917436-IMG_3258.jpeg';
+  const names = ['1795430917436-IMG_3258.jpeg', '1795430917436-IMG_3258.jpeg.thumb-1080x1350.jpg', '11795430917436-IMG_3258.jpeg.thumb-9x9.jpg', '1796000000000-6000x4000-a.jpg'];
+  check('the studio preview sits next to the original and is found again (with the size it measured)', [
+    en.thumbKeyFor(key, { width: 1080, height: 1350 }),
+    en.thumbKeyFor(key, null),
+    en.findThumbName(names, key),
+    en.sizeFromThumbName(en.findThumbName(names, key)),
+    en.findThumbName(names, 't/o/addons/a/1796000000000-6000x4000-a.jpg'),
+    en.isThumbName('x.jpg'),
+  ], [`${key}.thumb-1080x1350.jpg`, `${key}.thumb.jpg`, '1795430917436-IMG_3258.jpeg.thumb-1080x1350.jpg', { width: 1080, height: 1350 }, null, false]);
+  check('quality label for the studio', [en.enlargementQuality({ width: 6000, height: 4000 }), en.enlargementQuality({ width: 1080, height: 1350 }), en.enlargementQuality(null)], ['ok', 'small', 'unknown']);
+  check('the print shop file name: couple - add-on (50/70 → 50x70), numbered only when several', [
+    en.printFileName({ coupleName: 'זיו וטוהר', addonName: 'הגדלה זכוכית 50/70', key }),
+    en.printFileName({ coupleName: 'זיו וטוהר', addonName: 'הגדלה קנבס 40/60', index: 1, count: 2, key: 't/o/addons/a/1-6000x4000-x.PNG' }),
+    en.printFileName({ coupleName: '', addonName: '', key: 't/o/addons/a/1-noext' }),
+  ], ['זיו וטוהר - הגדלה זכוכית 50x70.jpeg', 'זיו וטוהר - הגדלה קנבס 40x60 - 2.png', 'הגדלה.jpg']);
+  const msg = en.printShopMessage({
+    coupleName: 'זיו וטוהר', dateText: '03/09/2026', days: 30,
+    items: [
+      { addonName: 'הגדלה זכוכית 50/70', quantity: 1, links: ['https://x/1'] },
+      { addonName: 'הגדלה קנבס 40/60', quantity: 2, links: ['https://x/2'] },
+      { addonName: 'הגדלה קנבס 30/45', quantity: 2, links: ['https://x/3', 'https://x/4'] },
+    ],
+  });
+  check('the message for the print shop', msg.split('\n'), [
+    'הגדלות — זיו וטוהר (03/09/2026)', '',
+    '1. הגדלה זכוכית 50/70', 'https://x/1',
+    '2. הגדלה קנבס 40/60 × 2 (אותה תמונה לכולן)', 'https://x/2',
+    '3. הגדלה קנבס 30/45 × 2 — תמונה 1 מתוך 2', 'https://x/3',
+    '4. הגדלה קנבס 30/45 × 2 — תמונה 2 מתוך 2', 'https://x/4',
+    '', 'הקבצים באיכות מלאה. הקישורים פעילים 30 יום.',
+  ]);
+  check('the download name is added encoded once (supabase-js encodes its own option twice)', [
+    en.withDownloadName('https://x/sign/a.jpg?token=T', 'זיו - הגדלה 50x70.jpg'),
+    decodeURIComponent(en.withDownloadName('https://x/a.jpg', 'זיו - 1.jpg').split('download=')[1]),
+  ], ['https://x/sign/a.jpg?token=T&download=%D7%96%D7%99%D7%95%20-%20%D7%94%D7%92%D7%93%D7%9C%D7%94%2050x70.jpg', 'זיו - 1.jpg']);
+  check('"נשלחו להדפסה" holds in_print / delivered / completed only', ['in_print', 'delivered', 'completed', 'paid', 'awaiting_payment', 'in_review', undefined].map((w) => pd.isSentToPrint({ workflowStatus: w })), [true, true, true, false, false, false, false]);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

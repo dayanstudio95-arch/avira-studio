@@ -17,7 +17,7 @@ import PageIcon from "@/components/layout/PageIcon";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import AlbumReminderDialog from "@/components/albums/AlbumReminderDialog";
 import AlbumInvoiceDialog, { AlbumInvoiceChip } from "@/components/albums/AlbumInvoiceDialog";
-import { lastOpenedText, reminderKind, REMINDERS, sortOrdersForList } from "@/lib/albumPrintDetails";
+import { lastOpenedText, reminderKind, REMINDERS, sortOrdersForList, isSentToPrint } from "@/lib/albumPrintDetails";
 
 // The couple's visits are recorded from this day on (migration 0094); an order made before
 // it with no visit simply has no data, which is not the same as "never opened".
@@ -29,6 +29,8 @@ const BUCKET = "album-files";
 // `events` row, or stand alone via manual couple/date/phone fields (e.g. a 2024 couple
 // who wants an album and may no longer be a live event in the system) -- see
 // CLAUDE.md's "Wedding Albums module" section, decision 6 in the working plan.
+
+const PRINTED_OPEN_KEY = "albumOrders.printedOpen";
 
 export const WORKFLOW_STATUS_LABELS = {
   draft: "טיוטה",
@@ -93,6 +95,23 @@ export default function AlbumOrders() {
   const [reminderFor, setReminderFor] = useState(null); // an order in review — the reminder window
   const [invoiceFor, setInvoiceFor] = useState(null); // חשבונית מס קבלה on an album (2026-11-12)
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  // The closed "נשלחו להדפסה" part stays as the studio left it while this tab is open (back from an order).
+  const [showPrinted, setShowPrinted] = useState(() => {
+    try {
+      return sessionStorage.getItem(PRINTED_OPEN_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const togglePrinted = () =>
+    setShowPrinted((v) => {
+      try {
+        sessionStorage.setItem(PRINTED_OPEN_KEY, v ? "0" : "1");
+      } catch {
+        // private mode: just not remembered
+      }
+      return !v;
+    });
   const [linkMode, setLinkMode] = useState("event"); // 'event' | 'manual'
   const [eventSearch, setEventSearch] = useState("");
   const [selectedEventId, setSelectedEventId] = useState(null);
@@ -240,74 +259,13 @@ export default function AlbumOrders() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orders, statusFilter, searchTerm, eventsById]);
 
-  if (isLoading) {
-    return (
-      <div className="e-page min-h-screen bg-gray-950 p-4 md:p-8">
-        <div className="max-w-6xl mx-auto animate-pulse space-y-6">
-          <div className="h-12 bg-gray-800 rounded-lg w-64"></div>
-          <div className="space-y-3">
-            {Array(5).fill(0).map((_, i) => (
-              <div key={i} className="h-20 bg-gray-800 rounded-xl"></div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  // What was sent to the print shop (or past it) waits in a closed part at the bottom (2026-12-09, the owner — like the
+  // months in סטטוס עבודה). A search or a status filter shows every match, folded part included.
+  const folding = !searchTerm.trim() && statusFilter === "all";
+  const openOrders = folding ? filteredOrders.filter((o) => !isSentToPrint(o)) : filteredOrders;
+  const printedOrders = folding ? filteredOrders.filter(isSentToPrint) : [];
 
-  return (
-    <div className="e-page min-h-screen bg-gray-950 p-4 md:p-8" dir="rtl">
-      <div className="max-w-6xl mx-auto">
-        <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-8">
-          <div className="flex items-center gap-4">
-            <PageIcon icon={BookImage} tone="pink" />
-            <div>
-              <h1 className="text-3xl md:text-4xl font-bold text-white mb-1">הזמנות אלבומים</h1>
-              <p className="text-slate-400">ניהול הזמנות אלבום, מסקיצה ועד משלוח להדפסה</p>
-            </div>
-          </div>
-          <Button onClick={() => setIsDialogOpen(true)} className="rounded-xl bg-gradient-to-b from-[#FFD84A] to-[#F5B800] text-gray-900 font-bold hover:brightness-105 shadow-[0_8px_24px_-8px_rgba(250,204,21,0.8)]">
-            <Plus className="w-5 h-5 mr-2" />
-            הזמנה חדשה
-          </Button>
-        </div>
-
-        <div className="flex flex-col md:flex-row gap-3 mb-6">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
-            <Input
-              placeholder="חיפוש לפי שם זוג או טלפון..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="bg-gray-900 border-gray-800 text-white pr-9"
-            />
-          </div>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="bg-gray-900 border-gray-800 text-white md:w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">כל הסטטוסים</SelectItem>
-              {Object.entries(WORKFLOW_STATUS_LABELS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        {filteredOrders.length === 0 ? (
-          <Card className="bg-gray-900/50 border-gray-800 text-center p-12">
-            <BookImage className="w-16 h-16 mx-auto text-gray-600 mb-4" />
-            <h3 className="text-xl font-bold text-white mb-2">אין הזמנות אלבומים</h3>
-            <p className="text-gray-400 mb-6">צור את ההזמנה הראשונה</p>
-            <Button onClick={() => setIsDialogOpen(true)} className="rounded-xl bg-gradient-to-b from-[#FFD84A] to-[#F5B800] text-gray-900 font-bold hover:brightness-105 shadow-[0_8px_24px_-8px_rgba(250,204,21,0.8)]">
-              <Plus className="w-5 h-5 mr-2" />
-              הזמנה חדשה
-            </Button>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {filteredOrders.map((order) => {
+  const renderOrder = (order) => {
               const opened = lastOpenedText(order.portalLastOpenedAt);
               const neverOpened = !opened && order.portalTokenHash && !order.portalTokenRevokedAt && String(order.createdDate || "") >= OPENS_TRACKED_SINCE;
               const reminded = lastOpenedText(order.reviewReminderSentAt);
@@ -379,7 +337,92 @@ export default function AlbumOrders() {
                 </Card>
               </Link>
               );
-            })}
+  };
+
+  if (isLoading) {
+    return (
+      <div className="e-page min-h-screen bg-gray-950 p-4 md:p-8">
+        <div className="max-w-6xl mx-auto animate-pulse space-y-6">
+          <div className="h-12 bg-gray-800 rounded-lg w-64"></div>
+          <div className="space-y-3">
+            {Array(5).fill(0).map((_, i) => (
+              <div key={i} className="h-20 bg-gray-800 rounded-xl"></div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="e-page min-h-screen bg-gray-950 p-4 md:p-8" dir="rtl">
+      <div className="max-w-6xl mx-auto">
+        <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4 mb-8">
+          <div className="flex items-center gap-4">
+            <PageIcon icon={BookImage} tone="pink" />
+            <div>
+              <h1 className="text-3xl md:text-4xl font-bold text-white mb-1">הזמנות אלבומים</h1>
+              <p className="text-slate-400">ניהול הזמנות אלבום, מסקיצה ועד משלוח להדפסה</p>
+            </div>
+          </div>
+          <Button onClick={() => setIsDialogOpen(true)} className="rounded-xl bg-gradient-to-b from-[#FFD84A] to-[#F5B800] text-gray-900 font-bold hover:brightness-105 shadow-[0_8px_24px_-8px_rgba(250,204,21,0.8)]">
+            <Plus className="w-5 h-5 mr-2" />
+            הזמנה חדשה
+          </Button>
+        </div>
+
+        <div className="flex flex-col md:flex-row gap-3 mb-6">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-gray-500" />
+            <Input
+              placeholder="חיפוש לפי שם זוג או טלפון..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="bg-gray-900 border-gray-800 text-white pr-9"
+            />
+          </div>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="bg-gray-900 border-gray-800 text-white md:w-56">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">כל הסטטוסים</SelectItem>
+              {Object.entries(WORKFLOW_STATUS_LABELS).map(([value, label]) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {filteredOrders.length === 0 ? (
+          <Card className="bg-gray-900/50 border-gray-800 text-center p-12">
+            <BookImage className="w-16 h-16 mx-auto text-gray-600 mb-4" />
+            <h3 className="text-xl font-bold text-white mb-2">אין הזמנות אלבומים</h3>
+            <p className="text-gray-400 mb-6">צור את ההזמנה הראשונה</p>
+            <Button onClick={() => setIsDialogOpen(true)} className="rounded-xl bg-gradient-to-b from-[#FFD84A] to-[#F5B800] text-gray-900 font-bold hover:brightness-105 shadow-[0_8px_24px_-8px_rgba(250,204,21,0.8)]">
+              <Plus className="w-5 h-5 mr-2" />
+              הזמנה חדשה
+            </Button>
+          </Card>
+        ) : (
+          <div className="space-y-3">
+            {openOrders.map(renderOrder)}
+            {printedOrders.length > 0 && (
+              <button
+                type="button"
+                onClick={togglePrinted}
+                aria-expanded={showPrinted}
+                data-testid="album-orders-printed-toggle"
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#22C987]/25 bg-[#22C987]/[0.05] px-4 py-3 text-start transition-colors hover:border-[#22C987]/50 mt-5"
+              >
+                <span className="font-semibold text-white text-lg">נשלחו להדפסה ({printedOrders.length})</span>
+                <span className="text-xs text-emerald-400 flex items-center gap-2">
+                  {showPrinted ? "לחץ לסגירה" : "לחץ לפתיחה"}
+                  <span className="text-slate-500">{showPrinted ? "▾" : "▸"}</span>
+                </span>
+              </button>
+            )}
+            {showPrinted && printedOrders.map(renderOrder)}
           </div>
         )}
         {reminderFor && (
