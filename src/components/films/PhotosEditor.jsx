@@ -14,6 +14,7 @@ import { isProcessing, processGallery, processingFor, subscribeProcessing } from
 import { hasWork, isUnmarked, labelSetPatches } from "@/lib/photoProcessingPlan";
 import DriveUploadPanel from "@/components/films/DriveUploadPanel";
 import LoadedWhoseMaterials from "@/components/films/LoadedWhoseMaterials";
+import PhotoViewer from "@/components/films/PhotoViewer";
 
 // The studio organizes a photo gallery: read the folder, sets, cover, hidden photos, and sees the
 // couple's hearts and Instagram marks. Ported from the Avira films app's admin (PhotosEditor.tsx,
@@ -36,6 +37,8 @@ const FOLDER_TONE = {
 };
 const folderChip = (on, tone) => `rounded-full border px-3 py-1 text-sm transition-colors ${FOLDER_TONE[tone]} ${on ? "ring-2 ring-white/80 ring-offset-1 ring-offset-gray-900" : "hover:brightness-125"}`;
 const btn = "border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700";
+// Two cards side by side on a wide screen (the gallery page is as wide as the screen, Avira 2026-12-10).
+const pair = "grid gap-5 2xl:grid-cols-2 items-start";
 
 function Progress({ done, total, children, testId }) {
   const pct = Math.round((done / Math.max(1, total)) * 100);
@@ -88,6 +91,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
   };
   // A new set typed in the bottom bar: made and filled with the selected photos in one step.
   const [dockSet, setDockSet] = useState(null);
+  // The photo open big (a double click on the grid), by key: it stays the same photo while the list changes.
+  const [viewKey, setViewKey] = useState(null);
   // "Hide photos already in a set": what's left to sort stays in view (remembered on this computer). On unless
   // turned off (Avira, 2026-10-31, the owner's request: a photo put in a set leaves its folder); a new key, so an
   // old "off" doesn't carry over.
@@ -274,6 +279,10 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
       return !i.hidden && i.set === view;
     });
   }, [data, view, favs, insta, hideSorted]);
+  // The photo open big left the photos on screen (another view was chosen): the big view closes.
+  useEffect(() => {
+    if (viewKey && !shown.some((p) => p.key === viewKey)) setViewKey(null);
+  }, [viewKey, shown]);
 
   // Photos the system uploaded to Drive for this gallery that are not in it (2026-11-07: Google was still catching up
   // when the upload's end loaded the folder, and the gallery stayed empty): that folder, loaded with one click.
@@ -457,6 +466,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
   };
 
   keyHandler.current = (e) => {
+    // The big view has its own keys (arrows, Esc): no set is assigned behind it.
+    if (viewKey) return;
     if (selected.size === 0 || e.metaKey || e.ctrlKey || e.altKey || isConfirmOpen(e)) return;
     const el = e.target;
     if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
@@ -537,57 +548,133 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
 
   return (
     <div className="space-y-5">
-      <section className={card}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold text-white">התמונות ({count("all").toLocaleString("he-IL")})</h2>
-          <span className={favs.size ? "text-green-300 text-sm" : "text-gray-400 text-sm"} data-testid="fav-summary">
-            ♥ הזוג סימן {favs.size}
-            {byPerson.length > 0 && <span className="text-gray-500"> ({byPerson.map(([w, n]) => `${w || "ללא שם"} ${n}`).join(" · ")})</span>}
-          </span>
-        </div>
-        {folderRow("טעינה מחדש")}
-        <p className="text-xs text-gray-500">
-          טעינה מחדש מוסיפה תמונות חדשות ושומרת את הסטים, תמונת השער והתמונות המוסתרות.{" "}
-          <button type="button" onClick={() => setMoreToDrive((v) => !v)} className="text-brand-300 hover:underline" data-testid="drive-more">
-            {moreToDrive ? "סגירת ההעלאה" : "העלאת תמונות נוספות לדרייב (למשל של הצלם השני)"}
-          </button>
-        </p>
-        {moreToDrive && drivePanel}
-        {error && (
-          <p className="text-red-400 text-sm" data-testid="photos-error">
-            {error}
+      <div className={pair}>
+        <section className={card}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold text-white">התמונות ({count("all").toLocaleString("he-IL")})</h2>
+            <span className={favs.size ? "text-green-300 text-sm" : "text-gray-400 text-sm"} data-testid="fav-summary">
+              ♥ הזוג סימן {favs.size}
+              {byPerson.length > 0 && <span className="text-gray-500"> ({byPerson.map(([w, n]) => `${w || "ללא שם"} ${n}`).join(" · ")})</span>}
+            </span>
+          </div>
+          {folderRow("טעינה מחדש")}
+          <p className="text-xs text-gray-500">
+            טעינה מחדש מוסיפה תמונות חדשות ושומרת את הסטים, תמונת השער והתמונות המוסתרות.{" "}
+            <button type="button" onClick={() => setMoreToDrive((v) => !v)} className="text-brand-300 hover:underline" data-testid="drive-more">
+              {moreToDrive ? "סגירת ההעלאה" : "העלאת תמונות נוספות לדרייב (למשל של הצלם השני)"}
+            </button>
           </p>
-        )}
-        {warning && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-amber-300" data-testid="photos-warning">
-            <span>{warning}</span>
-            <Button type="button" size="sm" variant="outline" className={btn} disabled={!folder || busy === "load"} onClick={() => load()}>
-              טען מחדש
-            </Button>
+          {moreToDrive && drivePanel}
+          {error && (
+            <p className="text-red-400 text-sm" data-testid="photos-error">
+              {error}
+            </p>
+          )}
+          {warning && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-amber-300" data-testid="photos-warning">
+              <span>{warning}</span>
+              <Button type="button" size="sm" variant="outline" className={btn} disabled={!folder || busy === "load"} onClick={() => load()}>
+                טען מחדש
+              </Button>
+            </div>
+          )}
+          {!dating && (noTime > 0 || (data.timesV !== 2 && data.items.every((i) => i.label !== undefined))) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm text-gray-400" data-testid="no-time">
+              {noTime > 0 && <span>{noTime.toLocaleString("he-IL")} תמונות בלי שעת צילום (מוצגות אחרי התמונה שלפניהן לפי שם)</span>}
+              <Button type="button" size="sm" variant="outline" className={btn} onClick={() => readTimes(data, { again: true })} data-testid="reread-times">
+                קריאת זמנים מחדש
+              </Button>
+            </div>
+          )}
+          {dating && (
+            <Progress done={dating.done} total={dating.total} testId="dating">
+              מסדר את התמונות לפי שעת הצילום
+            </Progress>
+          )}
+          {scan && (
+            <Progress done={scan.done} total={scan.total} testId="scan">
+              סורק תמונות
+            </Progress>
+          )}
+          {(scan || dating) && <p className="text-[11px] text-gray-500">ממשיך ברקע גם כשעוברים לדף אחר (פס למטה במסך).</p>}
+          {work?.phase === "error" && <p className="text-sm text-red-400">העיבוד נעצר: {work.error}</p>}
+          {askWhose && <LoadedWhoseMaterials eventId={eventId} count={data.items.length} onClose={() => setAskWhose(false)} />}
+        </section>
+        <section className={card} data-testid="photo-options">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-1 w-4 h-4 accent-current"
+              checked={data.timeOrder !== false}
+              onChange={(e) => {
+                const on = e.target.checked;
+                setData({ ...data, timeOrder: on });
+                save({ timeOrder: on });
+              }}
+              data-testid="time-order"
+            />
+            <span className="text-sm text-gray-300">
+              <b className="text-white">סידור לפי שעת צילום</b> · התמונות של כל הצלמים על ציר זמן אחד. כבוי: לפי תיקייה ושם קובץ.
+            </span>
+          </label>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" className="mt-1 w-4 h-4" checked={labelsOn} onChange={(e) => toggleLabels(e.target.checked)} data-testid="labels-on" />
+            <span className="text-sm text-gray-300">
+              <b className="text-white">שיוך לסטים לפי צבע מלייטרום</b> · תמונה שסומנה בצבע בלייטרום נכנסת לסט של הצבע, ותמונה בלי צבע לסט של "בלי צבע" (רק תמונות שעוד אין להן סט, ולא תיקיות הטופ).
+            </span>
+          </label>
+          {/* Which colour goes to which set, shown always (Avira, 2026-11-02, the owner's request); changed under "שינוי הצבעים". */}
+          <div className="flex flex-wrap gap-2 pr-7" data-testid="label-legend">
+            {LABELS.map((c) => (
+              <span key={c} className="inline-flex items-center gap-1.5 rounded-full border border-gray-700 px-2.5 py-0.5 text-xs text-gray-300">
+                <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
+                {LABEL_NAMES[c]} ← {labelMap[c] || "בלי סט"}
+              </span>
+            ))}
           </div>
-        )}
-        {!dating && (noTime > 0 || (data.timesV !== 2 && data.items.every((i) => i.label !== undefined))) && (
-          <div className="flex flex-wrap items-center gap-2 text-sm text-gray-400" data-testid="no-time">
-            {noTime > 0 && <span>{noTime.toLocaleString("he-IL")} תמונות בלי שעת צילום (מוצגות אחרי התמונה שלפניהן לפי שם)</span>}
-            <Button type="button" size="sm" variant="outline" className={btn} onClick={() => readTimes(data, { again: true })} data-testid="reread-times">
-              קריאת זמנים מחדש
-            </Button>
-          </div>
-        )}
-        {dating && (
-          <Progress done={dating.done} total={dating.total} testId="dating">
-            מסדר את התמונות לפי שעת הצילום
-          </Progress>
-        )}
-        {scan && (
-          <Progress done={scan.done} total={scan.total} testId="scan">
-            סורק תמונות
-          </Progress>
-        )}
-        {(scan || dating) && <p className="text-[11px] text-gray-500">ממשיך ברקע גם כשעוברים לדף אחר (פס למטה במסך).</p>}
-        {work?.phase === "error" && <p className="text-sm text-red-400">העיבוד נעצר: {work.error}</p>}
-        {askWhose && <LoadedWhoseMaterials eventId={eventId} count={data.items.length} onClose={() => setAskWhose(false)} />}
-      </section>
+          {labelsOn && (
+            <div className="space-y-2" data-testid="label-map">
+              <div className="flex flex-wrap items-center gap-2">
+                {LABELS.map((c) => (
+                  <span key={c} className="inline-flex items-center gap-1.5 rounded-full border border-gray-700 px-3 py-1 text-xs text-gray-300">
+                    <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
+                    {LABEL_NAMES[c]}: {labelMap[c] || "בלי סט"} <span className="text-gray-500">{labelCounts[c] || 0}</span>
+                  </span>
+                ))}
+                <Button type="button" size="sm" variant="outline" className={btn} onClick={() => setShowLabelMap((v) => !v)}>
+                  {showLabelMap ? "סגירה" : "שינוי הצבעים"}
+                </Button>
+                <Button type="button" size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" onClick={() => applyLabels(data)} data-testid="labels-apply">
+                  החלה עכשיו
+                </Button>
+              </div>
+              {labeled === 0 && data.items.every((i) => i.label !== undefined) && (
+                <p className="text-xs text-gray-500">לא נמצאו צבעים בקבצים. בייצוא מלייטרום, תחת Metadata, בחרו "All Metadata" (או "All Except Camera Raw Info") כדי שהצבע יישמר בקובץ.</p>
+              )}
+              {showLabelMap && (
+                <div className="flex flex-wrap gap-3">
+                  {LABELS.map((c) => (
+                    <label key={c} className="flex flex-col gap-1 text-xs text-gray-400 min-w-[140px]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
+                        {LABEL_NAMES[c]}
+                      </span>
+                      <select value={labelMap[c] || ""} onChange={(e) => saveLabelMap({ ...labelMap, [c]: e.target.value })} className="rounded-md bg-gray-800 border border-gray-700 text-white px-2 py-1.5" data-testid={`label-${c}`}>
+                        <option value="">בלי סט</option>
+                        {data.sets.map((x) => (
+                          <option key={x.id} value={x.name}>
+                            {x.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
 
       {!topDone && topFolders.length > 0 && (
         <section className={`${card} border-brand-400/50`} data-testid="top-ask">
@@ -610,143 +697,70 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
         </section>
       )}
 
-      <section className={card} data-testid="photo-options">
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            className="mt-1 w-4 h-4 accent-current"
-            checked={data.timeOrder !== false}
-            onChange={(e) => {
-              const on = e.target.checked;
-              setData({ ...data, timeOrder: on });
-              save({ timeOrder: on });
-            }}
-            data-testid="time-order"
-          />
-          <span className="text-sm text-gray-300">
-            <b className="text-white">סידור לפי שעת צילום</b> · התמונות של כל הצלמים על ציר זמן אחד. כבוי: לפי תיקייה ושם קובץ.
-          </span>
-        </label>
-        <label className="flex items-start gap-3 cursor-pointer">
-          <input type="checkbox" className="mt-1 w-4 h-4" checked={labelsOn} onChange={(e) => toggleLabels(e.target.checked)} data-testid="labels-on" />
-          <span className="text-sm text-gray-300">
-            <b className="text-white">שיוך לסטים לפי צבע מלייטרום</b> · תמונה שסומנה בצבע בלייטרום נכנסת לסט של הצבע, ותמונה בלי צבע לסט של "בלי צבע" (רק תמונות שעוד אין להן סט, ולא תיקיות הטופ).
-          </span>
-        </label>
-        {/* Which colour goes to which set, shown always (Avira, 2026-11-02, the owner's request); changed under "שינוי הצבעים". */}
-        <div className="flex flex-wrap gap-2 pr-7" data-testid="label-legend">
-          {LABELS.map((c) => (
-            <span key={c} className="inline-flex items-center gap-1.5 rounded-full border border-gray-700 px-2.5 py-0.5 text-xs text-gray-300">
-              <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
-              {LABEL_NAMES[c]} ← {labelMap[c] || "בלי סט"}
-            </span>
-          ))}
-        </div>
-        {labelsOn && (
-          <div className="space-y-2" data-testid="label-map">
-            <div className="flex flex-wrap items-center gap-2">
-              {LABELS.map((c) => (
-                <span key={c} className="inline-flex items-center gap-1.5 rounded-full border border-gray-700 px-3 py-1 text-xs text-gray-300">
-                  <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
-                  {LABEL_NAMES[c]}: {labelMap[c] || "בלי סט"} <span className="text-gray-500">{labelCounts[c] || 0}</span>
-                </span>
-              ))}
-              <Button type="button" size="sm" variant="outline" className={btn} onClick={() => setShowLabelMap((v) => !v)}>
-                {showLabelMap ? "סגירה" : "שינוי הצבעים"}
-              </Button>
-              <Button type="button" size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" onClick={() => applyLabels(data)} data-testid="labels-apply">
-                החלה עכשיו
-              </Button>
-            </div>
-            {labeled === 0 && data.items.every((i) => i.label !== undefined) && (
-              <p className="text-xs text-gray-500">לא נמצאו צבעים בקבצים. בייצוא מלייטרום, תחת Metadata, בחרו "All Metadata" (או "All Except Camera Raw Info") כדי שהצבע יישמר בקובץ.</p>
-            )}
-            {showLabelMap && (
-              <div className="flex flex-wrap gap-3">
-                {LABELS.map((c) => (
-                  <label key={c} className="flex flex-col gap-1 text-xs text-gray-400 min-w-[140px]">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className={`w-2.5 h-2.5 rounded-full ${LABEL_DOT[c]}`} />
-                      {LABEL_NAMES[c]}
-                    </span>
-                    <select value={labelMap[c] || ""} onChange={(e) => saveLabelMap({ ...labelMap, [c]: e.target.value })} className="rounded-md bg-gray-800 border border-gray-700 text-white px-2 py-1.5" data-testid={`label-${c}`}>
-                      <option value="">בלי סט</option>
-                      {data.sets.map((x) => (
-                        <option key={x.id} value={x.name}>
-                          {x.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
+      <div className={pair}>
+        {coverItem && <CoverPreview src={thumb(coverItem.key, "l")} pos={data.coverPos || { x: 50, y: 50 }} coupleName={coupleName} onChange={(p) => save({ coverPos: p })} />}
+
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-white">סטים</h2>
+          <div className="flex flex-wrap gap-2" data-testid="sets">
+            {data.sets.map((s, i) => (
+              <span key={s.id} className="inline-flex items-center gap-1 rounded-full border border-brand-400/40 bg-brand-400/5 py-1 pr-3 pl-1 text-sm text-white">
+                <b className="font-medium">{s.name}</b>
+                <span className="text-xs text-gray-500 font-mono">{count(s.id)}</span>
+                <SetButton title="הזזה ימינה" onClick={() => moveSet(i, -1)}>›</SetButton>
+                <SetButton title="הזזה שמאלה" onClick={() => moveSet(i, 1)}>‹</SetButton>
+                <SetButton title="שינוי שם" onClick={() => renameSet(s)}>✎</SetButton>
+                <SetButton title="מחיקה" onClick={() => deleteSet(s)}>×</SetButton>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {PRESET_SETS.filter((p) => !data.sets.some((s) => s.name === p)).map((p) => (
+              <button key={p} type="button" className={chip(false)} onClick={() => addSet(p)} data-testid={`preset-${p}`}>
+                + {p}
+              </button>
+            ))}
+            <Input value={newSet} onChange={(e) => setNewSet(e.target.value)} placeholder="שם לסט חדש" maxLength={40} className="bg-gray-800 border-gray-700 text-white w-44" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSet(newSet))} data-testid="new-set-name" />
+            <Button type="button" size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" disabled={!newSet.trim()} onClick={() => addSet(newSet)} data-testid="new-set-add">
+              + הוספת סט
+            </Button>
+          </div>
+          <p className="text-xs text-gray-500">טיפ: אפשר גם לבחור תמונות וללחוץ "+ סט חדש" בפס שלמטה, והן ייכנסו לסט החדש מיד.</p>
+          {guestUrl && data.sets.length > 0 && (
+            <div className="space-y-2 border-t border-gray-800 pt-3" data-testid="guest-sets">
+              <p className="text-sm text-gray-200">
+                סטים שהאורחים לא רואים <span className="text-xs text-gray-500">— הזוג רואה הכל; בקישור לאורחים הסטים המסומנים לא מופיעים בכלל.</span>
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {data.sets.map((s) => {
+                  const off = guestOff.includes(s.id);
+                  return (
+                    <label key={s.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm cursor-pointer ${off ? "border-amber-400 bg-amber-400/15 text-amber-300" : "border-gray-700 text-gray-300 hover:text-white"}`}>
+                      <input type="checkbox" checked={off} onChange={() => toggleGuestSet(s.id)} data-testid="guest-set" data-set={s.id} />
+                      {s.name}
+                    </label>
+                  );
+                })}
               </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {coverItem && <CoverPreview src={thumb(coverItem.key, "l")} pos={data.coverPos || { x: 50, y: 50 }} coupleName={coupleName} onChange={(p) => save({ coverPos: p })} />}
-
-      <section className={card}>
-        <h2 className="text-lg font-semibold text-white">סטים</h2>
-        <div className="flex flex-wrap gap-2" data-testid="sets">
-          {data.sets.map((s, i) => (
-            <span key={s.id} className="inline-flex items-center gap-1 rounded-full border border-brand-400/40 bg-brand-400/5 py-1 pr-3 pl-1 text-sm text-white">
-              <b className="font-medium">{s.name}</b>
-              <span className="text-xs text-gray-500 font-mono">{count(s.id)}</span>
-              <SetButton title="הזזה ימינה" onClick={() => moveSet(i, -1)}>›</SetButton>
-              <SetButton title="הזזה שמאלה" onClick={() => moveSet(i, 1)}>‹</SetButton>
-              <SetButton title="שינוי שם" onClick={() => renameSet(s)}>✎</SetButton>
-              <SetButton title="מחיקה" onClick={() => deleteSet(s)}>×</SetButton>
-            </span>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {PRESET_SETS.filter((p) => !data.sets.some((s) => s.name === p)).map((p) => (
-            <button key={p} type="button" className={chip(false)} onClick={() => addSet(p)} data-testid={`preset-${p}`}>
-              + {p}
-            </button>
-          ))}
-          <Input value={newSet} onChange={(e) => setNewSet(e.target.value)} placeholder="שם לסט חדש" maxLength={40} className="bg-gray-800 border-gray-700 text-white w-44" onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addSet(newSet))} data-testid="new-set-name" />
-          <Button type="button" size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" disabled={!newSet.trim()} onClick={() => addSet(newSet)} data-testid="new-set-add">
-            + הוספת סט
-          </Button>
-        </div>
-        <p className="text-xs text-gray-500">טיפ: אפשר גם לבחור תמונות וללחוץ "+ סט חדש" בפס שלמטה, והן ייכנסו לסט החדש מיד.</p>
-        {guestUrl && data.sets.length > 0 && (
-          <div className="space-y-2 border-t border-gray-800 pt-3" data-testid="guest-sets">
-            <p className="text-sm text-gray-200">
-              סטים שהאורחים לא רואים <span className="text-xs text-gray-500">— הזוג רואה הכל; בקישור לאורחים הסטים המסומנים לא מופיעים בכלל.</span>
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {data.sets.map((s) => {
-                const off = guestOff.includes(s.id);
-                return (
-                  <label key={s.id} className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm cursor-pointer ${off ? "border-amber-400 bg-amber-400/15 text-amber-300" : "border-gray-700 text-gray-300 hover:text-white"}`}>
-                    <input type="checkbox" checked={off} onChange={() => toggleGuestSet(s.id)} data-testid="guest-set" data-set={s.id} />
-                    {s.name}
-                  </label>
-                );
-              })}
             </div>
-          </div>
-        )}
-        {data.studioAlbum?.configured && (
-          <div className="space-y-1 border-t border-gray-800 pt-3" data-testid="studio-album">
-            {data.studioAlbum.own ? (
-              <p className="text-sm text-gray-300">בגלריה הזו יש תיקיית מחירון משלה, ולכן "בחירת אלבום" מציג אותה ולא את התיקייה הקבועה מההגדרות.</p>
-            ) : (
-              <label className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
-                <input type="checkbox" checked={!data.studioSetOff} onChange={(e) => toggleStudioAlbum(e.target.checked)} data-testid="studio-album-on" />
-                להציג את המחירון הקבוע מההגדרות בסט "בחירת אלבום"
-                <span className="text-xs text-gray-500">
-                  ({data.items.filter((i) => i.studio).length || "אין"} תמונות, בהגדרות גלריות ← "בחירת אלבום — תיקייה אחת לכל הגלריות")
-                </span>
-              </label>
-            )}
-          </div>
-        )}
-      </section>
+          )}
+          {data.studioAlbum?.configured && (
+            <div className="space-y-1 border-t border-gray-800 pt-3" data-testid="studio-album">
+              {data.studioAlbum.own ? (
+                <p className="text-sm text-gray-300">בגלריה הזו יש תיקיית מחירון משלה, ולכן "בחירת אלבום" מציג אותה ולא את התיקייה הקבועה מההגדרות.</p>
+              ) : (
+                <label className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
+                  <input type="checkbox" checked={!data.studioSetOff} onChange={(e) => toggleStudioAlbum(e.target.checked)} data-testid="studio-album-on" />
+                  להציג את המחירון הקבוע מההגדרות בסט "בחירת אלבום"
+                  <span className="text-xs text-gray-500">
+                    ({data.items.filter((i) => i.studio).length || "אין"} תמונות, בהגדרות גלריות ← "בחירת אלבום — תיקייה אחת לכל הגלריות")
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
 
       <section className={card}>
         <div className="flex flex-wrap gap-1.5" data-testid="photo-views">
@@ -809,7 +823,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
           </label>
           {selected.size === 0 ? (
             <>
-              <span className="text-gray-400">לחיצה בוחרת תמונה. Shift+לחיצה בוחרת טווח, למשל כל ההתארגנות מהתמונה הראשונה עד האחרונה.</span>
+              <span className="text-gray-400">לחיצה בוחרת תמונה. Shift+לחיצה בוחרת טווח, למשל כל ההתארגנות מהתמונה הראשונה עד האחרונה. לחיצה כפולה פותחת את התמונה בגדול.</span>
               {shown.length > 0 && (
                 <Button type="button" size="sm" variant="outline" className={btn} onClick={() => setSelected(new Set(shown.map((i) => i.key)))} data-testid="select-all">
                   בחירת כל {shown.length.toLocaleString("he-IL")}
@@ -835,6 +849,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               key={p.key}
               className={`relative aspect-square overflow-hidden rounded-md border-2 bg-black ${selected.has(p.key) ? "border-brand-400" : "border-transparent"}`}
               onClick={(e) => click(p.key, e)}
+              // Two clicks select and unselect: the selection stays as it was, and the photo opens big.
+              onDoubleClick={() => setViewKey(p.key)}
               title={p.name}
               data-testid="admin-photo"
               data-key={p.key}
@@ -855,24 +871,48 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
         </div>
       </section>
 
-      <AlbumCard
-        galleryId={galleryId}
-        albumUrl={coupleUrl && data.previewToken ? `${coupleUrl}/album?pt=${encodeURIComponent(data.previewToken)}` : ""}
-        printUrl={coupleUrl && data.previewToken ? `${coupleUrl}/print?pt=${encodeURIComponent(data.previewToken)}` : ""}
-      />
+      <div className={pair}>
+        <AlbumCard
+          galleryId={galleryId}
+          albumUrl={coupleUrl && data.previewToken ? `${coupleUrl}/album?pt=${encodeURIComponent(data.previewToken)}` : ""}
+          printUrl={coupleUrl && data.previewToken ? `${coupleUrl}/print?pt=${encodeURIComponent(data.previewToken)}` : ""}
+        />
 
-      <FaceCard
-        galleryId={galleryId}
-        on={data.faceSearch === true}
-        total={data.items.filter((i) => !i.hidden).length}
-        scanUrl={coupleUrl && data.previewToken ? `${coupleUrl}/faces?pt=${encodeURIComponent(data.previewToken)}` : ""}
-        guestUrl={guestUrl}
-        coupleName={coupleName}
-        onToggle={async (on) => {
-          setData({ ...data, faceSearch: on });
-          return save({ faceSearch: on });
-        }}
-      />
+        <FaceCard
+          galleryId={galleryId}
+          on={data.faceSearch === true}
+          total={data.items.filter((i) => !i.hidden).length}
+          scanUrl={coupleUrl && data.previewToken ? `${coupleUrl}/faces?pt=${encodeURIComponent(data.previewToken)}` : ""}
+          guestUrl={guestUrl}
+          coupleName={coupleName}
+          onToggle={async (on) => {
+            setData({ ...data, faceSearch: on });
+            return save({ faceSearch: on });
+          }}
+        />
+      </div>
+
+      {viewKey && (
+        <PhotoViewer
+          items={shown}
+          index={shown.findIndex((p) => p.key === viewKey)}
+          bigUrl={(key) => thumb(key, "l")}
+          smallUrl={(key) => thumb(key)}
+          cover={data.cover}
+          describe={(p) =>
+            [p.name, p.folder && `תיקייה: ${p.folder}`, p.set && `סט: ${setName(p.set)}`, p.hidden && "מוסתרת מהזוג", favs.has(p.key) && "♥ הזוג סימן"]
+              .filter(Boolean)
+              .join(" · ")
+          }
+          onMove={(i) => setViewKey(shown[i].key)}
+          onClose={() => setViewKey(null)}
+          onCover={async (key) => {
+            const d = await save({ cover: key });
+            if (d?.cover === key) toast.success("נקבעה תמונת שער");
+            else toast.error("תמונת השער לא נשמרה. נסו שוב.");
+          }}
+        />
+      )}
 
       {selected.size > 0 && (
         <>

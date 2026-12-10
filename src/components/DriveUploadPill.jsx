@@ -106,7 +106,7 @@ export function DriveJobButtons({ job }) {
   );
 }
 
-const WORK_PHASE = { waiting: "ממתין לעיבוד", measure: "סורק תמונות", dates: "מסדר לפי שעת צילום", done: "התמונות מוכנות", error: "העיבוד נעצר" };
+const WORK_PHASE = { waiting: "ממתין לעיבוד", measure: "סורק תמונות", dates: "קורא שעות צילום", done: "התמונות מוכנות", error: "העיבוד נעצר" };
 
 /** The photos of a gallery being measured and read in the background (photoProcessing.js): one line. */
 function ProcessingLine({ job }) {

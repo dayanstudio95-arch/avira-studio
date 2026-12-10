@@ -419,7 +419,8 @@ export default function FilmsGalleryForm() {
           onChanged={(fields) => setGallery((prev) => ({ ...prev, ...fields }))}
         />
       )}
-      <form className="max-w-4xl mx-auto space-y-5" onSubmit={save}>
+      {/* As wide as the screen, the sections two by two on a wide one (Avira, 2026-12-10, the owner's request). */}
+      <form className="space-y-5" onSubmit={save}>
         <Link to={galleryHome(kind)} className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white" data-testid="back-to-galleries">
           <ArrowRight className="w-4 h-4" />
           חזרה לגלריות
@@ -483,233 +484,235 @@ export default function FilmsGalleryForm() {
           </p>
         )}
 
-        <Section title="פרטי הזוג">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {canEvents && (
-              <div className="md:col-span-2">
-                <Field
-                  label="האירוע של הזוג"
-                  hint='בחירת האירוע ממלאת את השמות, התאריך והאולם. דרכו "שליחה לזוג" שולח את הקישור בוואטסאפ, כמו בסטטוס עבודה, והשורה שם מתעדכנת. גם אלבום שהזוג מעצב מצטרף להזמנה של האירוע.'
-                >
-                  <EventPicker eventId={eventId} label={eventLabel} onPick={pickEvent} />
-                </Field>
+        <div className="grid gap-5 2xl:grid-cols-2 items-start">
+          <Section title="פרטי הזוג">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {canEvents && (
+                <div className="md:col-span-2">
+                  <Field
+                    label="האירוע של הזוג"
+                    hint='בחירת האירוע ממלאת את השמות, התאריך והאולם. דרכו "שליחה לזוג" שולח את הקישור בוואטסאפ, כמו בסטטוס עבודה, והשורה שם מתעדכנת. גם אלבום שהזוג מעצב מצטרף להזמנה של האירוע.'
+                  >
+                    <EventPicker eventId={eventId} label={eventLabel} onPick={pickEvent} />
+                  </Field>
+                </div>
+              )}
+              <Field label="שמות הזוג (כפי שיופיע על השער)">
+                <Input value={coupleName} onChange={(e) => setCoupleName(e.target.value)} placeholder="נועה & תומר" required className={inputCls} />
+                {ampSuggestion && (
+                  <p className="text-xs text-gray-400" data-testid="amp-suggestion">
+                    להציג כ־<b className="text-gray-200">{ampSuggestion}</b>?{" "}
+                    <button type="button" className="text-brand-400 hover:underline" onClick={() => setCoupleName(ampSuggestion)} data-testid="amp-accept">
+                      כן
+                    </button>
+                    {" · "}
+                    <button type="button" className="text-gray-400 hover:underline" onClick={() => setAmpDeclined(coupleName)} data-testid="amp-decline">
+                      להשאיר כך
+                    </button>
+                  </p>
+                )}
+              </Field>
+              <Field label="צלם (צלם 1 מהאירוע, אפשר לשנות)" hint="מוצג ברשימת הגלריות, ואפשר לחפש לפיו.">
+                <Input value={photographer} onChange={(e) => setPhotographer(e.target.value)} placeholder="יריב" maxLength={80} className={inputCls} data-testid="gallery-photographer" />
+              </Field>
+              <Field label="אולם / מקום (מוצג מתחת לתאריך)">
+                <Input value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="חוות אלבני" className={inputCls} />
+                <ShowOnPage checked={!hideVenue} onChange={(on) => setHideVenue(!on)} testId="show-venue" />
+              </Field>
+              <Field label="תאריך החתונה">
+                <Input
+                  type="date"
+                  value={date}
+                  onChange={(e) => {
+                    setDate(e.target.value);
+                    setDateTouched(true);
+                  }}
+                  className={inputCls}
+                />
+                <ShowOnPage checked={!hideDate} onChange={(on) => setHideDate(!on)} testId="show-date" />
+              </Field>
+              <Field label="ימי גישה" hint={`${gallery ? `נסגרת ב־${formatDateShort(gallery.expiresAt)} · ` : ""}נספרים מחדש מהיום שנשלחת לזוג ב"שלח לזוג"`}>
+                <Input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={days}
+                  onChange={(e) => {
+                    setDays(Number(e.target.value));
+                    setDaysTouched(true);
+                  }}
+                  className={inputCls}
+                  data-testid="gallery-days"
+                />
+              </Field>
+              <Field label="שם סטודיו אחר לזוג הזה (לא חובה)" hint={`ריק = שם הסטודיו מפרטי הסטודיו (${defaultStudio}).`}>
+                <Input value={studioName} onChange={(e) => setStudioName(e.target.value)} placeholder={defaultStudio} className={inputCls} />
+              </Field>
+            </div>
+          </Section>
+
+          {kind === "films" && (
+            <>
+          <Section title="תמונת שער (לא חובה)">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                className="aspect-video rounded-lg border border-dashed border-gray-700 bg-gray-800/50 bg-cover bg-center text-gray-500 text-sm"
+                style={{ backgroundImage: coverPreview || cover ? `url(${coverPreview || cover})` : undefined }}
+              >
+                {!(coverPreview || cover) && "אין תמונה: יוצג ההייליטס רץ"}
+              </button>
+              <div className="space-y-3">
+                <p className="text-sm text-gray-400">
+                  בלי תמונה, מסך הפתיחה מציג את ההייליטס רץ מהשנייה הראשונה. תמונה מוצגת רק לרגע עד שהסרטון נטען, ומומלצת לאינטרנט איטי.
+                </p>
+                <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => pickCover(e.target.files?.[0])} />
+                <Button type="button" variant="outline" onClick={() => fileInput.current?.click()} className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
+                  בחירת תמונה מהמחשב
+                </Button>
               </div>
+            </div>
+          </Section>
+
+          <Section title="הסרטים">
+            <Field
+              label="קישור לתיקייה של הזוג: דרופבוקס, גוגל דרייב, pCloud או MyAirBridge"
+              hint={
+                folderUrl.trim() && !folderLink
+                  ? "הקישור לא מזוהה. אפשר להדביק קישור מדרופבוקס, מגוגל דרייב, מ-pCloud או מ-MyAirBridge."
+                  : 'הקישור משמש גם לכפתור "הורדת הכל" אצל הזוג. טעינת הסרטים מחליפה את הרשימה למטה.'
+              }
+            >
+              <div className="flex flex-wrap gap-2 items-center">
+                <Input
+                  className={`${inputCls} flex-1 min-w-[240px]`}
+                  value={folderUrl}
+                  onChange={(e) => setFolderUrl(e.target.value)}
+                  placeholder="https://www.dropbox.com/scl/fo/…"
+                  dir="ltr"
+                />
+                {folderLink && <span className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">{PROVIDER_NAMES[folderLink.provider]}</span>}
+                <Button type="button" disabled={!folderUrl || busy === "folder"} onClick={loadFolder} className="bg-brand-400 hover:bg-brand-500 text-brand-fg">
+                  {busy === "folder" ? <Loader2 className="w-4 h-4 animate-spin" /> : "טעינת סרטים מהתיקייה"}
+                </Button>
+              </div>
+            </Field>
+            <p className="text-xs text-gray-500">
+              טיפ: אם בתיקייה יש את אותו סרט גם ב-1080p (למשל "היילייטס 4K.mp4" ו"היילייטס 1080p.mp4"), הזוג יוכל לבחור איכות והפתיחה תרוץ חלק יותר.
+            </p>
+            {folderLink?.provider === "gdrive" && (
+              <p className="text-xs text-amber-400">בגוגל דרייב: התיקייה חייבת להיות משותפת ל"כל מי שיש לו את הקישור", אחרת הזוג לא יוכל לצפות.</p>
             )}
-            <Field label="שמות הזוג (כפי שיופיע על השער)">
-              <Input value={coupleName} onChange={(e) => setCoupleName(e.target.value)} placeholder="נועה & תומר" required className={inputCls} />
-              {ampSuggestion && (
-                <p className="text-xs text-gray-400" data-testid="amp-suggestion">
-                  להציג כ־<b className="text-gray-200">{ampSuggestion}</b>?{" "}
-                  <button type="button" className="text-brand-400 hover:underline" onClick={() => setCoupleName(ampSuggestion)} data-testid="amp-accept">
-                    כן
+
+            <FilmsEditor films={films} onChange={setFilms} withChapters />
+
+            <Field label="או הוספת סרט בודד לפי קישור לקובץ">
+              <div className="flex flex-wrap gap-2 items-center">
+                <Input
+                  className={`${inputCls} flex-1 min-w-[240px]`}
+                  value={singleUrl}
+                  onChange={(e) => setSingleUrl(e.target.value)}
+                  placeholder="https://www.dropbox.com/scl/fi/…"
+                  dir="ltr"
+                />
+                {singleLink && <span className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">{PROVIDER_NAMES[singleLink.provider]}</span>}
+                <Button type="button" variant="outline" disabled={!singleUrl || busy === "single"} onClick={addSingle} className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
+                  {busy === "single" ? <Loader2 className="w-4 h-4 animate-spin" /> : "בדיקה והוספה"}
+                </Button>
+              </div>
+            </Field>
+          </Section>
+            </>
+          )}
+
+          {kind === "photos" && isNew && (
+            <Section title="התמונות">
+              <div className="flex gap-1.5 text-sm">
+                {[["drive", "העלאה מהמחשב לגוגל דרייב"], ["link", "יש לי כבר קישור"]].map(([sid, label]) => (
+                  <button key={sid} type="button" onClick={() => setPhotoSource(sid)} className={`rounded-md border px-3 py-1 ${photoSource === sid ? "border-brand-400 bg-brand-400/15 text-white" : "border-gray-700 text-gray-300 hover:border-gray-500"}`} data-testid={`new-photo-source-${sid}`}>
+                    {label}
                   </button>
-                  {" · "}
-                  <button type="button" className="text-gray-400 hover:underline" onClick={() => setAmpDeclined(coupleName)} data-testid="amp-decline">
-                    להשאיר כך
-                  </button>
+                ))}
+              </div>
+              {photoSource === "drive" ? (
+                <DriveUploadPanel coupleName={coupleName} date={date} eventId={(canEvents && eventId) || null} onReady={setDrivePick} />
+              ) : (
+                <Field label="קישור לתיקייה עם התמונות: דרופבוקס, גוגל דרייב או pCloud (אפשר גם אחרי היצירה)" hint={'תיקיות בשם של סט ("02 התארגנות") ממלאות את הסט הזה. MyAirBridge נתמך רק לסרטים.'}>
+                  <Input className={inputCls} value={photoFolder} onChange={(e) => setPhotoFolder(e.target.value)} placeholder="https://www.dropbox.com/scl/fo/…" dir="ltr" data-testid="new-photo-folder" />
+                </Field>
+              )}
+            </Section>
+          )}
+
+          <Section title="גישה">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {seesSecrets ? (
+                <>
+                  <Field label="סיסמה לגלריה (לא חובה)" hint="מי שנכנס צריך להקליד אותה. סיסמה חדשה מנתקת את כל מי שכבר נכנס.">
+                    <Input value={password} onChange={(e) => setPassword(e.target.value)} maxLength={40} autoComplete="off" className={inputCls} data-testid="gallery-password-field" />
+                  </Field>
+                  <Field
+                    label="קוד הורדה (לא חובה, לפחות 6 תווים)"
+                    hint="צפייה פתוחה, והקוד נדרש להורדה באיכות מלאה. בסרטים הקוד מסתיר את כפתור ההורדה בלבד (סרט בכמה גדלים מתנגן בלי הקוד רק בגודל הקטן). למשל: עד שהזוג משלם."
+                  >
+                    <Input value={downloadPin} onChange={(e) => setDownloadPin(e.target.value)} maxLength={40} autoComplete="off" className={inputCls} data-testid="download-pin-field" />
+                  </Field>
+                </>
+              ) : (
+                <p className="text-sm text-gray-400 md:col-span-2" data-testid="gallery-secrets-hidden">
+                  {gallery?.hasPassword ? "לגלריה יש סיסמה." : "לגלריה אין סיסמה."} {gallery?.hasDownloadPin ? "יש קוד הורדה." : "אין קוד הורדה."} רק הבעלים או מנהל מערכת רואים ומשנים סיסמה וקוד הורדה.
                 </p>
               )}
-            </Field>
-            <Field label="צלם (צלם 1 מהאירוע, אפשר לשנות)" hint="מוצג ברשימת הגלריות, ואפשר לחפש לפיו.">
-              <Input value={photographer} onChange={(e) => setPhotographer(e.target.value)} placeholder="יריב" maxLength={80} className={inputCls} data-testid="gallery-photographer" />
-            </Field>
-            <Field label="אולם / מקום (מוצג מתחת לתאריך)">
-              <Input value={venue} onChange={(e) => setVenue(e.target.value)} placeholder="חוות אלבני" className={inputCls} />
-              <ShowOnPage checked={!hideVenue} onChange={(on) => setHideVenue(!on)} testId="show-venue" />
-            </Field>
-            <Field label="תאריך החתונה">
-              <Input
-                type="date"
-                value={date}
-                onChange={(e) => {
-                  setDate(e.target.value);
-                  setDateTouched(true);
-                }}
-                className={inputCls}
-              />
-              <ShowOnPage checked={!hideDate} onChange={(on) => setHideDate(!on)} testId="show-date" />
-            </Field>
-            <Field label="ימי גישה" hint={`${gallery ? `נסגרת ב־${formatDateShort(gallery.expiresAt)} · ` : ""}נספרים מחדש מהיום שנשלחת לזוג ב"שלח לזוג"`}>
-              <Input
-                type="number"
-                min={1}
-                max={3650}
-                value={days}
-                onChange={(e) => {
-                  setDays(Number(e.target.value));
-                  setDaysTouched(true);
-                }}
-                className={inputCls}
-                data-testid="gallery-days"
-              />
-            </Field>
-            <Field label="שם סטודיו אחר לזוג הזה (לא חובה)" hint={`ריק = שם הסטודיו מפרטי הסטודיו (${defaultStudio}).`}>
-              <Input value={studioName} onChange={(e) => setStudioName(e.target.value)} placeholder={defaultStudio} className={inputCls} />
-            </Field>
-          </div>
-        </Section>
-
-        {kind === "films" && (
-          <>
-        <Section title="תמונת שער (לא חובה)">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-center">
-            <button
-              type="button"
-              onClick={() => fileInput.current?.click()}
-              className="aspect-video rounded-lg border border-dashed border-gray-700 bg-gray-800/50 bg-cover bg-center text-gray-500 text-sm"
-              style={{ backgroundImage: coverPreview || cover ? `url(${coverPreview || cover})` : undefined }}
-            >
-              {!(coverPreview || cover) && "אין תמונה: יוצג ההייליטס רץ"}
-            </button>
-            <div className="space-y-3">
-              <p className="text-sm text-gray-400">
-                בלי תמונה, מסך הפתיחה מציג את ההייליטס רץ מהשנייה הראשונה. תמונה מוצגת רק לרגע עד שהסרטון נטען, ומומלצת לאינטרנט איטי.
-              </p>
-              <input ref={fileInput} type="file" accept="image/*" className="hidden" onChange={(e) => pickCover(e.target.files?.[0])} />
-              <Button type="button" variant="outline" onClick={() => fileInput.current?.click()} className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
-                בחירת תמונה מהמחשב
-              </Button>
             </div>
-          </div>
-        </Section>
-
-        <Section title="הסרטים">
-          <Field
-            label="קישור לתיקייה של הזוג: דרופבוקס, גוגל דרייב, pCloud או MyAirBridge"
-            hint={
-              folderUrl.trim() && !folderLink
-                ? "הקישור לא מזוהה. אפשר להדביק קישור מדרופבוקס, מגוגל דרייב, מ-pCloud או מ-MyAirBridge."
-                : 'הקישור משמש גם לכפתור "הורדת הכל" אצל הזוג. טעינת הסרטים מחליפה את הרשימה למטה.'
-            }
-          >
-            <div className="flex flex-wrap gap-2 items-center">
-              <Input
-                className={`${inputCls} flex-1 min-w-[240px]`}
-                value={folderUrl}
-                onChange={(e) => setFolderUrl(e.target.value)}
-                placeholder="https://www.dropbox.com/scl/fo/…"
-                dir="ltr"
-              />
-              {folderLink && <span className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">{PROVIDER_NAMES[folderLink.provider]}</span>}
-              <Button type="button" disabled={!folderUrl || busy === "folder"} onClick={loadFolder} className="bg-brand-400 hover:bg-brand-500 text-brand-fg">
-                {busy === "folder" ? <Loader2 className="w-4 h-4 animate-spin" /> : "טעינת סרטים מהתיקייה"}
-              </Button>
-            </div>
-          </Field>
-          <p className="text-xs text-gray-500">
-            טיפ: אם בתיקייה יש את אותו סרט גם ב-1080p (למשל "היילייטס 4K.mp4" ו"היילייטס 1080p.mp4"), הזוג יוכל לבחור איכות והפתיחה תרוץ חלק יותר.
-          </p>
-          {folderLink?.provider === "gdrive" && (
-            <p className="text-xs text-amber-400">בגוגל דרייב: התיקייה חייבת להיות משותפת ל"כל מי שיש לו את הקישור", אחרת הזוג לא יוכל לצפות.</p>
-          )}
-
-          <FilmsEditor films={films} onChange={setFilms} withChapters />
-
-          <Field label="או הוספת סרט בודד לפי קישור לקובץ">
-            <div className="flex flex-wrap gap-2 items-center">
-              <Input
-                className={`${inputCls} flex-1 min-w-[240px]`}
-                value={singleUrl}
-                onChange={(e) => setSingleUrl(e.target.value)}
-                placeholder="https://www.dropbox.com/scl/fi/…"
-                dir="ltr"
-              />
-              {singleLink && <span className="rounded bg-gray-800 px-2 py-1 text-xs text-gray-300">{PROVIDER_NAMES[singleLink.provider]}</span>}
-              <Button type="button" variant="outline" disabled={!singleUrl || busy === "single"} onClick={addSingle} className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
-                {busy === "single" ? <Loader2 className="w-4 h-4 animate-spin" /> : "בדיקה והוספה"}
-              </Button>
-            </div>
-          </Field>
-        </Section>
-          </>
-        )}
-
-        {kind === "photos" && isNew && (
-          <Section title="התמונות">
-            <div className="flex gap-1.5 text-sm">
-              {[["drive", "העלאה מהמחשב לגוגל דרייב"], ["link", "יש לי כבר קישור"]].map(([sid, label]) => (
-                <button key={sid} type="button" onClick={() => setPhotoSource(sid)} className={`rounded-md border px-3 py-1 ${photoSource === sid ? "border-brand-400 bg-brand-400/15 text-white" : "border-gray-700 text-gray-300 hover:border-gray-500"}`} data-testid={`new-photo-source-${sid}`}>
-                  {label}
-                </button>
-              ))}
-            </div>
-            {photoSource === "drive" ? (
-              <DriveUploadPanel coupleName={coupleName} date={date} eventId={(canEvents && eventId) || null} onReady={setDrivePick} />
-            ) : (
-              <Field label="קישור לתיקייה עם התמונות: דרופבוקס, גוגל דרייב או pCloud (אפשר גם אחרי היצירה)" hint={'תיקיות בשם של סט ("02 התארגנות") ממלאות את הסט הזה. MyAirBridge נתמך רק לסרטים.'}>
-                <Input className={inputCls} value={photoFolder} onChange={(e) => setPhotoFolder(e.target.value)} placeholder="https://www.dropbox.com/scl/fo/…" dir="ltr" data-testid="new-photo-folder" />
-              </Field>
-            )}
-          </Section>
-        )}
-
-        <Section title="גישה">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {seesSecrets ? (
-              <>
-                <Field label="סיסמה לגלריה (לא חובה)" hint="מי שנכנס צריך להקליד אותה. סיסמה חדשה מנתקת את כל מי שכבר נכנס.">
-                  <Input value={password} onChange={(e) => setPassword(e.target.value)} maxLength={40} autoComplete="off" className={inputCls} data-testid="gallery-password-field" />
-                </Field>
-                <Field
-                  label="קוד הורדה (לא חובה, לפחות 6 תווים)"
-                  hint="צפייה פתוחה, והקוד נדרש להורדה באיכות מלאה. בסרטים הקוד מסתיר את כפתור ההורדה בלבד (סרט בכמה גדלים מתנגן בלי הקוד רק בגודל הקטן). למשל: עד שהזוג משלם."
-                >
-                  <Input value={downloadPin} onChange={(e) => setDownloadPin(e.target.value)} maxLength={40} autoComplete="off" className={inputCls} data-testid="download-pin-field" />
-                </Field>
-              </>
-            ) : (
-              <p className="text-sm text-gray-400 md:col-span-2" data-testid="gallery-secrets-hidden">
-                {gallery?.hasPassword ? "לגלריה יש סיסמה." : "לגלריה אין סיסמה."} {gallery?.hasDownloadPin ? "יש קוד הורדה." : "אין קוד הורדה."} רק הבעלים או מנהל מערכת רואים ומשנים סיסמה וקוד הורדה.
-              </p>
-            )}
-          </div>
-          {guestLink && (
-            <div className="space-y-1.5" data-testid="guest-link">
-              <Label className="text-gray-300">הקישור לאורחים (צפייה והורדה בלבד, בלי הלבבות והבחירות של הזוג)</Label>
-              <div className="flex flex-wrap gap-2 items-center">
-                <div className="flex-1 min-w-[240px] rounded-lg border border-gray-800 bg-gray-950 px-3 py-2 text-sm text-gray-300" dir="ltr">
-                  {guestLink}
+            {guestLink && (
+              <div className="space-y-1.5" data-testid="guest-link">
+                <Label className="text-gray-300">הקישור לאורחים (צפייה והורדה בלבד, בלי הלבבות והבחירות של הזוג)</Label>
+                <div className="flex flex-wrap gap-2 items-center">
+                  <div className="flex-1 min-w-[240px] rounded-lg border border-gray-800 bg-gray-950 px-3 py-2 text-sm text-gray-300" dir="ltr">
+                    {guestLink}
+                  </div>
+                  <Button type="button" variant="outline" className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700" onClick={() => copyText(guestLink).then((ok) => ok && toast.success("הקישור לאורחים הועתק"))}>
+                    <Copy className="w-4 h-4 ml-2" />
+                    העתקה
+                  </Button>
+                  <Button asChild variant="outline" className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
+                    <a href={`https://wa.me/?text=${encodeURIComponent(`התמונות מהחתונה של ${coupleName}: ${guestLink}`)}`} target="_blank" rel="noopener noreferrer">
+                      שליחה בוואטסאפ
+                    </a>
+                  </Button>
                 </div>
-                <Button type="button" variant="outline" className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700" onClick={() => copyText(guestLink).then((ok) => ok && toast.success("הקישור לאורחים הועתק"))}>
-                  <Copy className="w-4 h-4 ml-2" />
-                  העתקה
-                </Button>
-                <Button asChild variant="outline" className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
-                  <a href={`https://wa.me/?text=${encodeURIComponent(`התמונות מהחתונה של ${coupleName}: ${guestLink}`)}`} target="_blank" rel="noopener noreferrer">
-                    שליחה בוואטסאפ
-                  </a>
-                </Button>
+                <p className="text-xs text-gray-500">הזוג רואה גם כפתור "שתפו עם האורחים" בגלריה שלו. הסיסמה, אם יש, חלה גם על הקישור הזה.</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button type="button" size="sm" variant="outline" className="border-red-900 bg-gray-900 text-red-300 hover:bg-red-950" onClick={rotateGuest} disabled={busy === "guest"} data-testid="rotate-guest">
+                    {busy === "guest" ? <Loader2 className="w-4 h-4 animate-spin" /> : "קישור חדש לאורחים"}
+                  </Button>
+                  <span className="text-xs text-gray-500">אם הקישור לאורחים הגיע למי שלא צריך: הקישור הישן יפסיק לעבוד מיד. אפשר להוסיף גם סיסמה לגלריה.</span>
+                </div>
               </div>
-              <p className="text-xs text-gray-500">הזוג רואה גם כפתור "שתפו עם האורחים" בגלריה שלו. הסיסמה, אם יש, חלה גם על הקישור הזה.</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" variant="outline" className="border-red-900 bg-gray-900 text-red-300 hover:bg-red-950" onClick={rotateGuest} disabled={busy === "guest"} data-testid="rotate-guest">
-                  {busy === "guest" ? <Loader2 className="w-4 h-4 animate-spin" /> : "קישור חדש לאורחים"}
-                </Button>
-                <span className="text-xs text-gray-500">אם הקישור לאורחים הגיע למי שלא צריך: הקישור הישן יפסיק לעבוד מיד. אפשר להוסיף גם סיסמה לגלריה.</span>
-              </div>
-            </div>
+            )}
+          </Section>
+
+          {kind === "photos" && songs.list.length > 0 && (
+            <Section title="שיר למצגת">
+              <select value={music} onChange={(e) => setMusic(e.target.value)} className="w-full md:w-96 rounded-md bg-gray-800 border border-gray-700 text-white px-3 py-2" data-testid="gallery-music">
+                <option value="">ברירת המחדל של הסטודיו ({songs.list.find((t) => t.id === songs.defaultId)?.name || "ללא"})</option>
+                {songs.list.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+                <option value="none">מצגת בלי שיר</option>
+              </select>
+            </Section>
           )}
-        </Section>
 
-        {kind === "photos" && songs.list.length > 0 && (
-          <Section title="שיר למצגת">
-            <select value={music} onChange={(e) => setMusic(e.target.value)} className="w-full md:w-96 rounded-md bg-gray-800 border border-gray-700 text-white px-3 py-2" data-testid="gallery-music">
-              <option value="">ברירת המחדל של הסטודיו ({songs.list.find((t) => t.id === songs.defaultId)?.name || "ללא"})</option>
-              {songs.list.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-              <option value="none">מצגת בלי שיר</option>
-            </select>
-          </Section>
-        )}
-
-        {gallery && (
-          <Section title={kind === "photos" ? "הסרטים של הזוג" : "התמונות של הזוג"}>
-            <LinkPicker gallery={gallery} others={others} onLinked={(linkedId) => setGallery((g) => ({ ...g, linkedId }))} />
-          </Section>
-        )}
+          {gallery && (
+            <Section title={kind === "photos" ? "הסרטים של הזוג" : "התמונות של הזוג"}>
+              <LinkPicker gallery={gallery} others={others} onLinked={(linkedId) => setGallery((g) => ({ ...g, linkedId }))} />
+            </Section>
+          )}
+        </div>
 
         {error && <p className="text-red-400 text-sm">{error}</p>}
         <div className="flex flex-wrap items-center gap-3">
@@ -720,12 +723,12 @@ export default function FilmsGalleryForm() {
         </div>
       </form>
       {gallery && kind === "photos" && (
-        <div className="max-w-4xl mx-auto mt-5">
+        <div className="mt-5">
           <PhotosEditor galleryId={gallery.id} initialFolder={gallery.folderUrl || ""} coupleName={coupleName} coupleUrl={link} guestUrl={guestLink} guestHiddenSets={gallery.guestHiddenSets || []} eventId={gallery.eventId || null} date={date} />
         </div>
       )}
       {gallery && kind === "photos" && (
-        <div className="max-w-6xl mx-auto mt-5">
+        <div className="mt-5">
           <DesignEditor galleryId={gallery.id} coupleUrl={link} coupleName={coupleName} />
         </div>
       )}

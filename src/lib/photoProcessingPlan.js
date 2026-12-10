@@ -21,6 +21,14 @@ export function processingTodo(data, { again = false } = {}) {
   };
 }
 
+/**
+ * A list nothing was read for yet — a new gallery: no order chosen, and no photo has its capture time and colour
+ * (`label`). A new gallery starts in folder and file-name order (Avira, 2026-12-10, the owner's request: he turned
+ * "סידור לפי שעת צילום" off by hand in 16 of 27 galleries); the galleries made before keep their order.
+ */
+export const isFreshList = (data) =>
+  Array.isArray(data?.items) && data.items.length > 0 && data.timeOrder === undefined && data.items.every((i) => i.label === undefined);
+
 export const hasWork = (data) => {
   const t = processingTodo(data);
   return t.measure.length + t.dates.length > 0;

@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { supabase } from "@/api/supabaseClient";
 import { filmsApi, photoUrl } from "@/lib/filmsApi";
 import { readPhotoDates } from "@/lib/photoDates";
-import { datePatches, labelSetPatches, processingTodo } from "@/lib/photoProcessingPlan";
+import { datePatches, isFreshList, labelSetPatches, processingTodo } from "@/lib/photoProcessingPlan";
 
 const KEY = "avira_photo_processing"; // [{ galleryId, coupleName }] — the galleries not finished in this browser
 const OPEN = ["waiting", "measure", "dates"];
@@ -170,6 +170,8 @@ async function run(job) {
       return;
     }
     const settings = await filmsApi("GET", "/api/admin/settings").catch(() => null);
+    // A new gallery: by folder and file name, before the capture times are read (the studio may turn it on).
+    if (isFreshList(job.data)) await save(job, { timeOrder: false });
     await measure(job);
     await readTimes(job, settings);
     patch(job, { phase: "done", finishedAt: Date.now() });

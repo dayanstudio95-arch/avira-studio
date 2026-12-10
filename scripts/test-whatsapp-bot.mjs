@@ -5084,5 +5084,31 @@ console.log('\n— PART 75: album group messages + list order —');
   check('"נשלחו להדפסה" holds in_print / delivered / completed only', ['in_print', 'delivered', 'completed', 'paid', 'awaiting_payment', 'in_review', undefined].map((w) => pd.isSentToPrint({ workflowStatus: w })), [true, true, true, false, false, false, false]);
 }
 
+{
+  section('gallery editor: as wide as the screen, new galleries by file name, a photo big (2026-12-10)');
+  const pp = await loadModule('src/lib/photoProcessingPlan.js', 'pp_fresh');
+  const { readFileSync } = await import('node:fs');
+  const read = (f) => readFileSync(resolve(repoRoot, f), 'utf8');
+  check('a new list (nothing read, no order chosen) starts by file name; a list read before, or with an order, is left as is', [
+    pp.isFreshList({ items: [{ key: 'a' }, { key: 'b', ar: 1.5 }] }),
+    pp.isFreshList({ items: [{ key: 'a' }, { key: 'b', label: '' }] }),
+    pp.isFreshList({ timeOrder: true, items: [{ key: 'a' }] }),
+    pp.isFreshList({ timeOrder: false, items: [{ key: 'a' }] }),
+    pp.isFreshList({ items: [] }), pp.isFreshList(null),
+  ], [true, false, false, false, false, false]);
+  const proc = read('src/lib/photoProcessing.js');
+  check('the background job saves "by file name" before it measures and reads the capture times', [
+    /if \(isFreshList\(job\.data\)\) await save\(job, \{ timeOrder: false \}\);\s*await measure\(job\);/.test(proc),
+  ], [true]);
+  const ed = read('src/components/films/PhotosEditor.jsx');
+  const form = read('src/pages/films/FilmsGalleryForm.jsx');
+  check('a double click opens the photo big; the set keys wait while it is open; the form and the editor have no width cap', [
+    /onDoubleClick=\{\(\) => setViewKey\(p\.key\)\}/.test(ed),
+    /keyHandler\.current = \(e\) => \{[^}]*if \(viewKey\) return;/.test(ed),
+    /<PhotoViewer[\s\S]*onCover=\{async \(key\) => \{\s*const d = await save\(\{ cover: key \}\);/.test(ed),
+    /max-w-(4xl|6xl)/.test(form),
+  ], [true, true, true, false]);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);
