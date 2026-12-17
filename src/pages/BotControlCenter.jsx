@@ -567,7 +567,10 @@ export default function BotControlCenter() {
 
       {/* Sticky save bar */}
       {/* Bottom-left, away from the AI assistant's bottom-right button. */}
-      <div className="fixed bottom-4 left-4 md:bottom-6 md:left-6 z-30">
+      {/* 2026-12-17: the round "+" quick-actions button (QuickActionsFab, bottom-6 left-6, z-50)
+          sat on top of this bar's save button — the owner could not find "שמור". Beside it on a
+          computer, above it on a phone. */}
+      <div className="fixed bottom-24 left-4 md:bottom-6 md:left-28 z-30">
         <div>
           <div className="rounded-xl border border-gray-700 bg-gray-900/95 backdrop-blur p-3 flex items-center gap-4 shadow-xl">
             <p className="text-xs text-gray-400 flex items-center gap-1">
