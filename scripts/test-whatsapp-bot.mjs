@@ -573,13 +573,41 @@ check('empty greeting → nothing', composeSends('greeting', { text: '  ' }), []
 check('question → one text', composeSends('question', { text: 'מתי?' }), [{ type: 'text', text: 'מתי?' }]);
 check('short price list with image → file only',
   composeSends('pricelist', { pricelistUrl: 'https://x/p.jpg', pricelistText: 'קצר' }),
-  [{ type: 'file', url: 'https://x/p.jpg', caption: 'קצר' }]);
+  [{ type: 'file', url: 'https://x/p.jpg', caption: 'קצר', fileName: 'pricelist.jpg' }]);
 check('long price list with image → file + text',
   composeSends('pricelist', { pricelistUrl: 'https://x/p.jpg', pricelistText: 'א'.repeat(1100) }).map((i) => i.type),
   ['file', 'text']);
 check('price list without image → text only',
   composeSends('pricelist', { pricelistUrl: '', pricelistText: 'טקסט' }),
   [{ type: 'text', text: 'טקסט' }]);
+
+// 2026-12-17: the price list may be a PDF. Green API picks image vs document by the file
+// name's extension, so a PDF must never go out as 'pricelist.jpg'.
+section('price list as a PDF — a file, then the text as its own message');
+{
+  const bs = await loadModule('supabase/functions/_shared/whatsappBotSend.ts', 'botsendpdf');
+  const pdf = 'https://x.supabase.co/storage/v1/object/public/media-uploads/1-abc.pdf';
+  check('a PDF never carries the text as its caption (short text too)', bs.planPricelistSend(pdf, 'קצר'),
+    { imageUrl: pdf, caption: null, followUpText: 'קצר' });
+  check('a PDF with a long text → the same: file, then the whole text', bs.planPricelistSend(pdf, 'א'.repeat(1100)).followUpText.length, 1100);
+  check('a PDF and no text → the file alone', bs.planPricelistSend(pdf, ''), { imageUrl: pdf, caption: null, followUpText: null });
+  check('an image is unchanged (text rides as the caption)', bs.planPricelistSend('https://x/p.jpg', 'קצר').caption, 'קצר');
+  check('.PDF and ?query → still a PDF', [bs.isPdfUrl('https://x/A.PDF'), bs.isPdfUrl(pdf + '?t=1'), bs.isPdfUrl('https://x/p.jpg'), bs.isPdfUrl('')], [true, true, false, false]);
+  check('the name the owner chose', bs.pricelistFileName(pdf, 'מחירון אווירה סטודיו'), 'מחירון אווירה סטודיו.pdf');
+  check('typed with .pdf → not twice', bs.pricelistFileName(pdf, 'מחירון.pdf'), 'מחירון.pdf');
+  check('empty → "מחירון.pdf"', bs.pricelistFileName(pdf, '  '), 'מחירון.pdf');
+  check('characters a file name may not hold are removed', bs.pricelistFileName(pdf, 'אווירה / AVIRA: "2027"'), 'אווירה AVIRA 2027.pdf');
+  check('at most 60 characters before .pdf', bs.pricelistFileName(pdf, 'א'.repeat(80)).length, 64);
+  check('an image keeps its old name', bs.pricelistFileName('https://x/p.jpg', 'מחירון אווירה סטודיו'), 'pricelist.jpg');
+  check('deferred row: file (named) + text', bs.composeSends('pricelist', { pricelistUrl: pdf, pricelistText: 'טקסט', pricelistFileName: 'מחירון אווירה סטודיו' }),
+    [{ type: 'file', url: pdf, caption: null, fileName: 'מחירון אווירה סטודיו.pdf' }, { type: 'text', text: 'טקסט' }]);
+  check('what the chat shows for the file message', [bs.pricelistPlaceholder(pdf), bs.pricelistPlaceholder('https://x/p.jpg')], ['[מחירון — PDF]', '[מחירון — תמונה]']);
+  const manual = bs.planManualBotSend('pricelist', { greetingText: '', greetingTextAd: '', pricelistUrl: pdf, pricelistText: 'המחירון', pricelistFileName: 'מחירון אווירה סטודיו' }, { state: 'NEW' });
+  check('the chat\'s 🤖 button: same two messages, same name', manual.sends.map((x) => x.type + ':' + (x.fileName || x.text)).join('|') + '|' + manual.nextState,
+    'file:מחירון אווירה סטודיו.pdf|text:המחירון|PRICELIST_SENT');
+  const set = await bs.loadBotSettings(fakeDb({ settingsRows: [{ key: 'whatsapp_pricelist_file_name', value: ' מחירון אווירה סטודיו ' }] }), 't1');
+  check('the setting is read (trimmed)', set.pricelistFileName, 'מחירון אווירה סטודיו');
+}
 
 section('new settings — ad greeting, nudge text, digest hour');
 {

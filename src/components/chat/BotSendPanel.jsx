@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Bot, ClipboardList, Loader2, Receipt, X } from "lucide-react";
+import { Bot, ClipboardList, FileText, Loader2, Receipt, X } from "lucide-react";
 import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 
@@ -9,7 +9,7 @@ import { base44 } from "@/api/base44Client";
 // message, so the bot carries on from there (whatsapp-send-bot-message).
 const KINDS = [
   { key: "greeting", label: "בקשת פרטים", icon: ClipboardList, hint: "ההודעה הראשונה של הבוט — מבקשת שמות, תאריך, אולם ומוזמנים. אחריה הבוט ממשיך לאסוף את הפרטים לבד." },
-  { key: "pricelist", label: "מחירון", icon: Receipt, hint: "התמונה והטקסט של המחירון, כמו שהבוט שולח. השיחה עוברת ל\"נשלח מחירון\"." },
+  { key: "pricelist", label: "מחירון", icon: Receipt, hint: "קובץ המחירון (תמונה או PDF) והטקסט שלו, כמו שהבוט שולח. השיחה עוברת ל\"נשלח מחירון\"." },
 ];
 
 export default function BotSendPanel({ conversation, onClose, onSent }) {
@@ -73,7 +73,14 @@ export default function BotSendPanel({ conversation, onClose, onSent }) {
           <div className="max-h-[45vh] space-y-2 overflow-y-auto rounded-xl bg-gray-800/60 p-2">
             {preview.map((p, i) => (
               <div key={i} className="space-y-1">
-                {p.type === "file" && <img src={p.url} alt="המחירון" className="max-h-48 w-full rounded-lg object-contain" />}
+                {p.type === "file" && (/\.pdf$/i.test(String(p.url || "").split("?")[0]) ? (
+                  <a href={p.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 rounded-lg bg-gray-900/70 px-3 py-2 text-sm text-gray-100 underline-offset-2 hover:underline">
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span dir="auto">{p.fileName || "מחירון.pdf"}</span>
+                  </a>
+                ) : (
+                  <img src={p.url} alt="המחירון" className="max-h-48 w-full rounded-lg object-contain" />
+                ))}
                 {(p.caption || p.text) && <div className="whitespace-pre-wrap text-sm leading-relaxed text-gray-100">{p.caption || p.text}</div>}
               </div>
             ))}

@@ -69,26 +69,30 @@ export default function BotControlCenter() {
   }, []);
 
   const [isUploading, setIsUploading] = useState(false);
+  const pricelistIsPdf = /\.pdf$/i.test(String(values.whatsapp_pricelist_url || "").split("?")[0]);
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      toast.error("צריך לבחור קובץ תמונה");
+    // 2026-12-17: a PDF too (the owner designed one). It goes out as a file, the text right after it.
+    const pdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name || "");
+    if (!pdf && !file.type.startsWith("image/")) {
+      toast.error("צריך לבחור תמונה או קובץ PDF");
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("התמונה גדולה מדי (מעל 5MB). נסה לייצא אותה קטנה יותר.");
+    const maxMb = pdf ? 10 : 5;
+    if (file.size > maxMb * 1024 * 1024) {
+      toast.error(`הקובץ גדול מדי (מעל ${maxMb}MB). נסה לייצא אותו קטן יותר.`);
       return;
     }
     setIsUploading(true);
     try {
       const { file_url } = await uploadFile({ file });
       setValue("whatsapp_pricelist_url", file_url);
-      toast.success("התמונה הועלתה. עכשיו צריך ללחוץ על שמור.");
+      toast.success(pdf ? "קובץ ה-PDF הועלה. עכשיו צריך ללחוץ על שמור." : "התמונה הועלתה. עכשיו צריך ללחוץ על שמור.");
     } catch (err) {
-      console.error("Error uploading price list image:", err);
-      toast.error(`העלאת התמונה נכשלה: ${err?.message || "שגיאה לא ידועה"}`);
+      console.error("Error uploading price list file:", err);
+      toast.error(`העלאת הקובץ נכשלה: ${err?.message || "שגיאה לא ידועה"}`);
     }
     setIsUploading(false);
   };
@@ -405,7 +409,7 @@ export default function BotControlCenter() {
             title="המחירון"
             icon={FileText}
             summary={<p>נשלח פעם אחת, כשכל הפרטים הנדרשים ידועים. השיחה עוברת ל"נשלח מחירון" ונכנסת לתור הפולו-אפ.</p>}
-            fixed="נוסח ארוך מ-1024 תווים נשלח כהודעה נפרדת אחרי התמונה. כשאין נוסח וגם אין תמונה — השיחה עוברת אליך."
+            fixed="עם תמונה: נוסח ארוך מ-1024 תווים נשלח כהודעה נפרדת אחרי התמונה. עם PDF: הקובץ נשלח, והנוסח מיד אחריו כהודעה נפרדת. כשאין נוסח וגם אין קובץ — השיחה עוברת אליך."
           >
             <div>
               <Label className="text-gray-300">נוסח המחירון</Label>
@@ -413,23 +417,49 @@ export default function BotControlCenter() {
               <Textarea value={values.whatsapp_pricelist_text} onChange={(e) => setValue("whatsapp_pricelist_text", e.target.value)} rows={8} className={inputCls} />
             </div>
             <div>
-              <Label className="text-gray-300">תמונת המחירון</Label>
-              {help("נשלחת יחד עם הנוסח. JPG או PNG, עד 5MB.")}
+              <Label className="text-gray-300">קובץ המחירון (תמונה או PDF)</Label>
+              {help("תמונה (JPG או PNG, עד 5MB) נשלחת יחד עם הנוסח. PDF (עד 10MB) נשלח כקובץ, והנוסח מיד אחריו.")}
               {values.whatsapp_pricelist_url ? (
-                <div className="flex items-center gap-3 rounded-lg border border-gray-700 bg-gray-800/50 p-3">
-                  <img src={values.whatsapp_pricelist_url} alt="תצוגה מקדימה של המחירון" className="h-20 w-20 rounded object-cover border border-gray-700" />
+                <div className="flex items-center gap-3 rounded-lg border border-gray-700 bg-gray-800/50 p-3" data-testid="pricelist-file">
+                  {pricelistIsPdf ? (
+                    <div className="h-20 w-20 shrink-0 rounded border border-gray-700 bg-gray-900 flex flex-col items-center justify-center text-gray-300">
+                      <FileText className="w-7 h-7" />
+                      <span className="text-[11px] mt-1">PDF</span>
+                    </div>
+                  ) : (
+                    <img src={values.whatsapp_pricelist_url} alt="תצוגה מקדימה של המחירון" className="h-20 w-20 rounded object-cover border border-gray-700" />
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p className="text-emerald-400 text-sm flex items-center gap-1"><ImageIcon className="w-3.5 h-3.5" /> התמונה מוכנה לשליחה</p>
-                    <p className="text-gray-500 text-xs mt-1 break-all" dir="ltr">{values.whatsapp_pricelist_url}</p>
+                    <p className="text-emerald-400 text-sm flex items-center gap-1">
+                      {pricelistIsPdf ? <><FileText className="w-3.5 h-3.5" /> קובץ ה-PDF מוכן לשליחה</> : <><ImageIcon className="w-3.5 h-3.5" /> התמונה מוכנה לשליחה</>}
+                    </p>
+                    <a href={values.whatsapp_pricelist_url} target="_blank" rel="noopener noreferrer" className="text-yellow-300 text-xs mt-1 inline-block underline hover:text-yellow-200">פתיחת הקובץ</a>
                   </div>
                   <button type="button" onClick={() => setValue("whatsapp_pricelist_url", "")} className="text-xs text-red-400 hover:text-red-300 underline shrink-0">הסר</button>
                 </div>
               ) : (
                 <label className={`flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-700 bg-gray-800/30 p-5 text-center ${isUploading ? "opacity-60" : "cursor-pointer hover:border-gray-600"}`}>
                   <Upload className="w-5 h-5 text-gray-400" />
-                  <span className="text-sm text-gray-300">{isUploading ? "מעלה..." : "לחץ כדי להעלות את תמונת המחירון"}</span>
-                  <input type="file" accept="image/*" className="hidden" disabled={isUploading} onChange={handleUpload} />
+                  <span className="text-sm text-gray-300">{isUploading ? "מעלה..." : "לחץ כדי להעלות תמונה או PDF של המחירון"}</span>
+                  <input type="file" accept="image/*,application/pdf,.pdf" className="hidden" disabled={isUploading} onChange={handleUpload} data-testid="pricelist-upload" />
                 </label>
+              )}
+              {pricelistIsPdf && (
+                <div className="mt-3">
+                  <Label className="text-gray-300">השם שהזוג רואה על הקובץ</Label>
+                  {help("כך הקובץ יופיע בוואטסאפ, למשל \"מחירון אווירה סטודיו\". ריק = \"מחירון\". בלי .pdf — הוא נוסף לבד.")}
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={values.whatsapp_pricelist_file_name}
+                      onChange={(e) => setValue("whatsapp_pricelist_file_name", e.target.value)}
+                      placeholder="מחירון"
+                      maxLength={60}
+                      className={inputCls}
+                      data-testid="pricelist-file-name"
+                    />
+                    <span className="text-gray-500 text-sm shrink-0" dir="ltr">.pdf</span>
+                  </div>
+                </div>
               )}
             </div>
           </BotStepCard>

@@ -819,7 +819,7 @@ Deno.serve(async (req: Request) => {
     // question here. "300 מוזמנים" contains no service word and never will, so
     // re-requiring intent would silence every real answer the bot ever gets. Who we are
     // talking to, and whether we should be talking at all, is unchanged.
-    let pricelistFor: { url: string; text: string } | null = null;
+    let pricelistFor: { url: string; text: string; fileName: string } | null = null;
     let followUpQuestion: string | null = null;
 
     if (isInbound && !isInboundReaction && !decision?.wouldReply) {
@@ -931,11 +931,12 @@ Deno.serve(async (req: Request) => {
                     expectedState: 'PRICELIST_SENT',
                     payload: composeSends('pricelist', {
                       pricelistUrl: flowSettings.pricelistUrl, pricelistText: flowSettings.pricelistText,
+                      pricelistFileName: flowSettings.pricelistFileName,
                     }),
                   };
                   deferredSendAfter = quietEnd;
                 } else {
-                  pricelistFor = { url: flowSettings.pricelistUrl, text: flowSettings.pricelistText };
+                  pricelistFor = { url: flowSettings.pricelistUrl, text: flowSettings.pricelistText, fileName: flowSettings.pricelistFileName };
                   updates.last_bot_message_at = nowIso;
                 }
               } else {
@@ -1135,6 +1136,7 @@ Deno.serve(async (req: Request) => {
                 phone,
                 pricelistUrl: pricelist.url,
                 pricelistText: pricelist.text,
+                pricelistFileName: pricelist.fileName,
               });
             }
           } catch (sendErr: any) {

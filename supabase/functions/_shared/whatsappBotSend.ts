@@ -27,6 +27,10 @@ export interface BotSettings {
   // outcome of the whole flow.
   pricelistUrl: string;
   pricelistText: string;
+  // 2026-12-17. The price list may be a PDF (the owner designed one). The name the couple
+  // sees on the file in WhatsApp ("מחירון אווירה סטודיו") — without ".pdf"; empty = "מחירון".
+  // An image keeps going out as pricelist.jpg, as before.
+  pricelistFileName: string;
   // 2026-09-15. Optional greeting for people who arrive through a Facebook/Instagram
   // ad (whatsapp_conversations.source = 'facebook_ad'); empty means "use the regular
   // greeting". Lets the opener acknowledge the promotion they tapped.
@@ -63,6 +67,7 @@ export const BOT_SETTING_KEYS = [
   'whatsapp_max_bot_messages_per_hour',
   'whatsapp_pricelist_url',
   'whatsapp_pricelist_text',
+  'whatsapp_pricelist_file_name',
   'whatsapp_greeting_text_ad',
   'whatsapp_flow_nudge_text',
   'whatsapp_digest_hour',
@@ -190,6 +195,7 @@ export async function loadBotSettings(supabase: any, tenantId: string): Promise<
     ),
     pricelistUrl: String(get('whatsapp_pricelist_url') ?? '').trim(),
     pricelistText: String(get('whatsapp_pricelist_text') ?? '').trim(),
+    pricelistFileName: String(get('whatsapp_pricelist_file_name') ?? '').trim(),
     greetingTextAd: String(get('whatsapp_greeting_text_ad') ?? '').trim(),
     flowNudgeText: String(get('whatsapp_flow_nudge_text') ?? '').trim() || DEFAULT_FLOW_NUDGE_TEXT,
     digestHour: parseIntInRange(get('whatsapp_digest_hour'), DEFAULTS.digestHour, 0, 23),
@@ -372,9 +378,10 @@ export async function sendPricelist(
     phone,
     pricelistUrl,
     pricelistText,
+    pricelistFileName: fileNameSetting = '',
   }: {
     tenantId: string; conversationId: string; phone: string;
-    pricelistUrl: string; pricelistText: string;
+    pricelistUrl: string; pricelistText: string; pricelistFileName?: string;
   }
 ): Promise<BotSendOutcome> {
   const plan = planPricelistSend(pricelistUrl, pricelistText);
@@ -385,7 +392,7 @@ export async function sendPricelist(
 
   if (plan.imageUrl) {
     const fileResult = await sendWhatsAppFileByUrl(
-      supabase, phone, plan.imageUrl, 'pricelist.jpg', plan.caption ?? undefined, tenantId
+      supabase, phone, plan.imageUrl, pricelistFileName(plan.imageUrl, fileNameSetting), plan.caption ?? undefined, tenantId
     );
     if (!fileResult.success) {
       console.error('[whatsappBotSend] price list image failed:', fileResult.error);
@@ -395,8 +402,8 @@ export async function sendPricelist(
     await recordBotMessage(supabase, {
       tenantId, conversationId,
       idMessage: (fileResult.raw as any)?.idMessage,
-      text: plan.caption || '[מחירון — תמונה]',
-      typeMessage: 'imageMessage',
+      text: plan.caption || pricelistPlaceholder(plan.imageUrl),
+      typeMessage: isPdfUrl(plan.imageUrl) ? 'documentMessage' : 'imageMessage',
       mediaUrl: plan.imageUrl,
       kind: 'pricelist',
     });
@@ -408,9 +415,7 @@ export async function sendPricelist(
       console.error('[whatsappBotSend] price list text failed:', textResult.error);
       await notifyFailure(
         supabase, tenantId, phone,
-        plan.imageUrl
-          ? 'תמונת המחירון נשלחה אבל הטקסט עם הקישורים לא — כדאי לשלוח אותו ידנית'
-          : 'שליחת המחירון נכשלה'
+        plan.imageUrl ? textAfterFileFailed(plan.imageUrl) : 'שליחת המחירון נכשלה'
       );
       // Image already delivered: report success so the state advances and the customer
       // is not sent the image again.
@@ -448,6 +453,12 @@ export function sleep(seconds: number): Promise<void> {
 // links off the end, so a long one goes out as the image with a short caption first,
 // immediately followed by the full text as its own message.
 //
+// A PDF (2026-12-17) goes out as a file, and the text always as its own message right
+// after it: Green API's docs contradict themselves on whether a document keeps its caption
+// ("Caption added to video, images, documents" vs "Description is only added to images and
+// video"), and a caption that silently disappears would lose the links. `imageUrl` is the
+// file's address, an image or a PDF.
+//
 // Pure and exported so the decision is testable without sending anything.
 export function planPricelistSend(
   pricelistUrl: string,
@@ -461,6 +472,8 @@ export function planPricelistSend(
   // plain text message is far above anything a price list will reach, so no split.
   if (!url) return { imageUrl: null, caption: null, followUpText: text || null };
 
+  if (isPdfUrl(url)) return { imageUrl: url, caption: null, followUpText: text || null };
+
   // Short enough to ride along with the image as one clean message.
   if (text.length <= WHATSAPP_CAPTION_MAX) {
     return { imageUrl: url, caption: text || null, followUpText: null };
@@ -469,6 +482,39 @@ export function planPricelistSend(
   // Too long: image + placeholder caption, then the real text. Never truncated — the
   // links live at the end, which is exactly what a naive slice() would remove.
   return { imageUrl: url, caption: shortCaption, followUpText: text };
+}
+
+// A PDF price list: by the file's address (uploads keep their extension, src/api/uploadFile.js).
+export function isPdfUrl(url: string | null | undefined): boolean {
+  return /\.pdf$/i.test(String(url || '').split('#')[0].split('?')[0]);
+}
+
+// The name the file goes out under. Green API decides image vs document by this name's
+// extension ("Outgoing file type and send method is determined by the file extension"), so a
+// PDF must end in .pdf — the old fixed 'pricelist.jpg' would have sent it as a broken image.
+// The couple sees it on the file in WhatsApp. Characters a file name may not hold are removed.
+export function pricelistFileName(url: string, name?: string | null): string {
+  if (!isPdfUrl(url)) return 'pricelist.jpg';
+  const clean = String(name || '')
+    .trim()
+    .replace(/\.pdf$/i, '')
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return `${clean || 'מחירון'}.pdf`;
+}
+
+// What the chat shows for the bot's file message when it has no caption.
+export function pricelistPlaceholder(url: string): string {
+  return isPdfUrl(url) ? '[מחירון — PDF]' : '[מחירון — תמונה]';
+}
+
+function textAfterFileFailed(url: string): string {
+  return isPdfUrl(url)
+    ? 'קובץ המחירון נשלח אבל הטקסט עם הקישורים לא — כדאי לשלוח אותו ידנית'
+    : 'תמונת המחירון נשלחה אבל הטקסט עם הקישורים לא — כדאי לשלוח אותו ידנית';
 }
 
 // ---------------------------------------------------------------------------------
@@ -483,16 +529,18 @@ export function planPricelistSend(
 
 export type DeferredSendItem =
   | { type: 'text'; text: string }
-  | { type: 'file'; url: string; caption: string | null };
+  | { type: 'file'; url: string; caption: string | null; fileName?: string };
 
 export function composeSends(
   kind: BotSendKind,
-  opts: { text?: string; pricelistUrl?: string; pricelistText?: string }
+  opts: { text?: string; pricelistUrl?: string; pricelistText?: string; pricelistFileName?: string }
 ): DeferredSendItem[] {
   if (kind === 'pricelist') {
     const plan = planPricelistSend(opts.pricelistUrl || '', opts.pricelistText || '');
     const items: DeferredSendItem[] = [];
-    if (plan.imageUrl) items.push({ type: 'file', url: plan.imageUrl, caption: plan.caption });
+    if (plan.imageUrl) {
+      items.push({ type: 'file', url: plan.imageUrl, caption: plan.caption, fileName: pricelistFileName(plan.imageUrl, opts.pricelistFileName) });
+    }
     if (plan.followUpText) items.push({ type: 'text', text: plan.followUpText });
     return items;
   }
@@ -513,14 +561,15 @@ export async function executeSends(
   let delivered = false;
   for (const item of sends) {
     if (item.type === 'file') {
-      const r = await sendWhatsAppFileByUrl(supabase, phone, item.url, 'pricelist.jpg', item.caption ?? undefined, tenantId);
+      // Items queued before 2026-12-17 have no fileName: named by their address.
+      const r = await sendWhatsAppFileByUrl(supabase, phone, item.url, item.fileName || pricelistFileName(item.url), item.caption ?? undefined, tenantId);
       if (!r.success) {
         await notifyFailure(supabase, tenantId, phone, `שליחת המחירון${tag} נכשלה`);
         return { sent: delivered, error: r.error };
       }
       await recordBotMessage(supabase, {
         tenantId, conversationId, idMessage: (r.raw as any)?.idMessage,
-        text: item.caption || '[מחירון — תמונה]', typeMessage: 'imageMessage', mediaUrl: item.url, kind,
+        text: item.caption || pricelistPlaceholder(item.url), typeMessage: isPdfUrl(item.url) ? 'documentMessage' : 'imageMessage', mediaUrl: item.url, kind,
       });
       delivered = true;
     } else {
@@ -529,7 +578,7 @@ export async function executeSends(
         await notifyFailure(
           supabase, tenantId, phone,
           delivered
-            ? 'תמונת המחירון נשלחה אבל הטקסט עם הקישורים לא — כדאי לשלוח אותו ידנית'
+            ? textAfterFileFailed(sends.find((x) => x.type === 'file')?.url || '')
             : `לא הצלחנו לשלוח הודעה אוטומטית${tag}`
         );
         return { sent: delivered, error: r.error };
@@ -587,7 +636,7 @@ export async function enqueueDeferredSend(
 export type ManualBotKind = 'greeting' | 'pricelist';
 export function planManualBotSend(
   kind: ManualBotKind,
-  settings: Pick<BotSettings, 'greetingText' | 'greetingTextAd' | 'pricelistUrl' | 'pricelistText'>,
+  settings: Pick<BotSettings, 'greetingText' | 'greetingTextAd' | 'pricelistUrl' | 'pricelistText'> & { pricelistFileName?: string },
   conversation: { state?: string | null; source?: string | null },
 ): { sends: DeferredSendItem[]; nextState: string | null; error: string | null } {
   if (kind === 'greeting') {
@@ -598,7 +647,9 @@ export function planManualBotSend(
     // greeting keeps its state.
     return { sends, nextState: !conversation.state || conversation.state === 'NEW' ? 'AWAITING_DETAILS' : null, error: null };
   }
-  const sends = composeSends('pricelist', { pricelistUrl: settings.pricelistUrl, pricelistText: settings.pricelistText });
+  const sends = composeSends('pricelist', {
+    pricelistUrl: settings.pricelistUrl, pricelistText: settings.pricelistText, pricelistFileName: settings.pricelistFileName,
+  });
   if (!sends.length) return { sends, nextState: null, error: 'אין מחירון בהגדרות הבוט' };
   return { sends, nextState: 'PRICELIST_SENT', error: null };
 }

@@ -36,6 +36,8 @@ const FIELDS = {
   whatsapp_greeting_text_ad: { def: "", kind: "text" },
   whatsapp_pricelist_text: { def: "", kind: "text" },
   whatsapp_pricelist_url: { def: "", kind: "text" },
+  // 2026-12-17: the name the couple sees on a PDF price list ("מחירון אווירה סטודיו"), without ".pdf".
+  whatsapp_pricelist_file_name: { def: "", kind: "text" },
   whatsapp_reply_delay_seconds: { def: "45", kind: "text" },
   whatsapp_max_bot_messages_per_hour: { def: "10", kind: "text" },
   whatsapp_flow_nudge_text: { def: "", kind: "text" },
