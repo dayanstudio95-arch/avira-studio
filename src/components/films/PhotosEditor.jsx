@@ -16,6 +16,7 @@ import { hasWork, isUnmarked, labelSetPatches } from "@/lib/photoProcessingPlan"
 import DriveUploadPanel from "@/components/films/DriveUploadPanel";
 import LoadedWhoseMaterials from "@/components/films/LoadedWhoseMaterials";
 import PhotoViewer from "@/components/films/PhotoViewer";
+import { setColor } from "@/components/films/setColors";
 import { usePhotoDrag } from "@/components/films/usePhotoDrag";
 
 // The studio organizes a photo gallery: read the folder, sets, cover, hidden photos, and sees the
@@ -39,6 +40,7 @@ const FOLDER_TONE = {
 };
 const folderChip = (on, tone) => `rounded-full border px-3 py-1 text-sm transition-colors ${FOLDER_TONE[tone]} ${on ? "ring-2 ring-white/80 ring-offset-1 ring-offset-gray-900" : "hover:brightness-125"}`;
 const btn = "border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700";
+const SetDot = ({ name }) => <span className="ml-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: setColor(name).frame }} aria-hidden="true" />;
 // Two cards side by side on a wide screen (the gallery page is as wide as the screen, Avira 2026-12-10).
 const pair = "grid gap-5 2xl:grid-cols-2 items-start";
 
@@ -840,6 +842,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               }}
               data-testid={`view-${v}`}
             >
+              {data.sets.some((s) => s.id === v) && <SetDot name={label} />}
               {label} <span className="opacity-70">{count(v)}</span>
             </button>
           ))}
@@ -886,21 +889,22 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               {hideSorted && mixedView && <b data-testid="left-to-sort"> · נשארו {shown.length.toLocaleString("he-IL")}</b>}
             </span>
           </label>
-          {selected.size === 0 ? (
-            <>
+          {/* Both lines keep their place, one of them unseen: a bar that got shorter with the first selected photo moved
+              all the photos up, and the second click of a double click fell beside the photo (2026-12-24). */}
+          <div className="grid items-center">
+            <div className={`col-start-1 row-start-1 flex flex-wrap items-center gap-3 ${anySelected ? "invisible" : ""}`}>
               <span className="text-gray-400">לחיצה בוחרת תמונה. Shift+לחיצה בוחרת טווח, למשל כל ההתארגנות מהתמונה הראשונה עד האחרונה. לחיצה כפולה פותחת את התמונה בגדול.{canArrange && " גרירה מזיזה תמונה למקום אחר בסדר, ואם בחרתם כמה, כולן זזות יחד."}</span>
               {shown.length > 0 && (
                 <Button type="button" size="sm" variant="outline" className={btn} onClick={() => setSelected(new Set(shown.map((i) => i.key)))} data-testid="select-all">
                   בחירת כל {shown.length.toLocaleString("he-IL")}
                 </Button>
               )}
-            </>
-          ) : (
-            <>
+            </div>
+            <div className={`col-start-1 row-start-1 flex flex-wrap items-center gap-3 ${anySelected ? "" : "invisible"}`}>
               <b className="text-white">נבחרו {selected.size.toLocaleString("he-IL")}</b>
               <span className="text-gray-400">השיוך בפס שבתחתית המסך. אפשר להמשיך לגלול ולבחור.{canArrange && " גרירה של אחת מהן מזיזה את כולן יחד."}</span>
-            </>
-          )}
+            </div>
+          </div>
           {byHandNow && (
             <span className="inline-flex flex-wrap items-center gap-2" data-testid="by-hand">
               <span className="text-brand-300">{group === null ? "התמונות האלה מסודרות בסדר שלכם" : "הסט מסודר בסדר שלכם"} · {savingOrder > 0 ? "שומר…" : "נשמר ✓"}</span>
@@ -921,7 +925,10 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
             <button
               type="button"
               key={p.key}
-              className={`relative aspect-square overflow-hidden rounded-md border-2 bg-black ${selected.has(p.key) ? "border-brand-400" : "border-transparent"} ${drag.moving?.has(p.key) ? "opacity-40" : ""}`}
+              // Already in a set, among photos of other sets: a frame in the set's colour (Avira, 2026-12-24; it was grey
+              // before). A selected photo has a white line around it, which no set has.
+              className={`relative aspect-square overflow-hidden rounded-md bg-black ${p.set && mixedView ? "border-[5px]" : "border-2 border-transparent"} ${selected.has(p.key) ? "outline outline-[3px] outline-white" : ""} ${drag.moving?.has(p.key) ? "opacity-40" : ""}`}
+              style={p.set && mixedView ? { borderColor: setColor(setName(p.set)).frame } : undefined}
               {...drag.cell(p.key)}
               onClick={(e) => click(p.key, e)}
               // Two clicks select and unselect: the selection stays as it was, and the photo opens big.
@@ -930,8 +937,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               data-testid="admin-photo"
               data-key={p.key}
             >
-              {/* Shown although already in a set (the switch is off): grey, with the set's name. */}
-              <img src={thumb(p.key)} alt="" loading="lazy" draggable={false} className={`w-full h-full object-cover ${p.hidden ? "opacity-30" : p.set && mixedView ? "opacity-50 grayscale" : ""}`} />
+              <img src={thumb(p.key)} alt="" loading="lazy" draggable={false} className={`w-full h-full object-cover ${p.hidden ? "opacity-30" : ""}`} />
               {selected.has(p.key) && <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-brand-400 text-brand-fg text-xs grid place-items-center font-bold">✓</span>}
               {data.cover === p.key && <span className="absolute top-1 left-1 text-brand-300 drop-shadow">★</span>}
               {favs.has(p.key) && <span className="absolute bottom-1 left-1.5 text-pink-400 drop-shadow">♥</span>}
@@ -940,7 +946,11 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
                   📷
                 </span>
               )}
-              {p.set && mixedView && <span className="absolute bottom-1 right-1 max-w-[calc(100%-1.6rem)] truncate rounded-full bg-black/65 px-1.5 text-[10px] text-gray-100">{setName(p.set)}</span>}
+              {p.set && mixedView && (
+                <span className="absolute bottom-0 right-0 max-w-[calc(100%-1.6rem)] truncate rounded-tl-md px-1.5 text-[10px] font-semibold" style={{ background: setColor(setName(p.set)).frame, color: setColor(setName(p.set)).text }}>
+                  {setName(p.set)}
+                </span>
+              )}
             </button>
           ))}
           {/* Where the dragged photos go in (placed by usePhotoDrag). */}
@@ -1032,6 +1042,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
                 {data.sets.map((st, i) => (
                   <button key={st.id} type="button" className={chip(false)} onClick={() => patchSelected({ set: st.id })} data-testid="assign-chip" data-set={st.id}>
                     {i < 9 && <kbd className="ml-1 rounded bg-gray-800 px-1 text-xs">{i + 1}</kbd>}
+                    <SetDot name={st.name} />
                     {st.name} <span className="opacity-60">{count(st.id)}</span>
                   </button>
                 ))}
