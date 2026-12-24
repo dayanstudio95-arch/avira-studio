@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { PRESET_SETS, isTopFolder } from "@films-shared/photosets";
+import { isByHand, movePhotos } from "@films-shared/photoOrder";
 import { copyText, filmsApi, photoUrl } from "@/lib/filmsApi";
 import { formatDateShort } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { hasWork, isUnmarked, labelSetPatches } from "@/lib/photoProcessingPlan"
 import DriveUploadPanel from "@/components/films/DriveUploadPanel";
 import LoadedWhoseMaterials from "@/components/films/LoadedWhoseMaterials";
 import PhotoViewer from "@/components/films/PhotoViewer";
+import { usePhotoDrag } from "@/components/films/usePhotoDrag";
 
 // The studio organizes a photo gallery: read the folder, sets, cover, hidden photos, and sees the
 // couple's hearts and Instagram marks. Ported from the Avira films app's admin (PhotosEditor.tsx,
@@ -124,6 +126,18 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
   const keyHandler = useRef(/** @type {(e: any) => void} */ (() => {}));
   // The selection dock is fixed at the bottom: the Layout floats its "המשך הקמה" pill above it.
   const selDockRef = useBottomBar();
+  // The dock opens under the mouse when the photo is low on the screen: the second click of a double click fell on a
+  // set there and moved the photo to it (2026-12-24). For half a second clicks go through it, to the photo.
+  const [dockLive, setDockLive] = useState(false);
+  const anySelected = selected.size > 0;
+  useEffect(() => {
+    if (!anySelected) return;
+    const t = setTimeout(() => setDockLive(true), 500);
+    return () => {
+      clearTimeout(t);
+      setDockLive(false);
+    };
+  }, [anySelected]);
 
   const thumb = (key, size = "m") => photoUrl(galleryId, key, size, data?.previewToken, data?.gen);
 
@@ -149,11 +163,15 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
   // save): the answer of an older save can't replace a newer one on screen, and the server never has
   // two edits of this list racing each other (fix plan P60).
   const saveQueue = useRef(Promise.resolve());
+  // Drags shown on screen and still being saved: an answer to an earlier save doesn't take them back.
+  const pendingMoves = useRef([]);
+  const showSaved = (d) => setData(d && pendingMoves.current.length ? { ...d, items: pendingMoves.current.reduce(movePhotos, d.items) } : d);
   const save = (patch) => {
     const run = saveQueue.current.then(async () => {
       try {
         const next = await filmsApi("PUT", `/api/admin/galleries/${galleryId}/photos`, patch);
-        setData(next);
+        if (patch.move) pendingMoves.current = pendingMoves.current.filter((m) => m !== patch.move);
+        showSaved(next);
         if (next?.warning) setWarning(next.warning);
         return next;
       } catch (e) {
@@ -246,7 +264,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
     saveQueue.current = saveQueue.current.then(async () => {
       try {
         const d = await filmsApi("GET", `/api/admin/galleries/${galleryId}/photos`);
-        if (d) setData(d);
+        if (d) showSaved(d);
       } catch {
         /* the next save brings it */
       }
@@ -283,6 +301,41 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
   useEffect(() => {
     if (viewKey && !shown.some((p) => p.key === viewKey)) setViewKey(null);
   }, [viewKey, shown]);
+
+  // The set whose photos can be put in another order by dragging (Avira, 2026-12-24): the set on screen, or the photos in
+  // no set (null) — also in "הכל" while it shows only those. undefined = photos of several sets, or of one folder.
+  const group = useMemo(() => {
+    if (!data || shown.some((i) => i.studio)) return undefined;
+    if (data.sets.some((s) => s.id === view)) return view;
+    return view === "unsorted" || (view === "all" && shown.every((i) => !i.set)) ? null : undefined;
+  }, [data, shown, view]);
+  const canArrange = group !== undefined && shown.length > 1;
+  const byHandNow = useMemo(() => group !== undefined && isByHand(data?.items || [], group), [data, group]);
+  const shownKeys = useMemo(() => shown.map((i) => i.key), [shown]);
+  const [savingOrder, setSavingOrder] = useState(0);
+  /** Puts photos before another one of the set (null = at the end): shown at once, saved behind. */
+  const movePhotosTo = async (keys, before) => {
+    const move = { set: group, keys, before };
+    const was = data.items;
+    const items = movePhotos(was, move);
+    if (items === was) return;
+    pendingMoves.current.push(move);
+    setData({ ...data, items });
+    if (keys.some((k) => selected.has(k))) setSelected(new Set());
+    setSavingOrder((n) => n + 1);
+    const saved = await save({ move });
+    setSavingOrder((n) => n - 1);
+    // (Saved is said in the line over the photos: a message over them would be in the way of the next drag.)
+    if (saved && !saved.warning) return;
+    toast.error(saved?.warning || "הסדר לא נשמר. נסו שוב.", { id: "photo-order" });
+    if (saved) return;
+    pendingMoves.current = pendingMoves.current.filter((m) => m !== move);
+    // What is really saved (the save may have failed for good, or a colleague saved in between).
+    const real = await filmsApi("GET", `/api/admin/galleries/${galleryId}/photos`).catch(() => null);
+    if (real) showSaved(real);
+    else setData((d) => ({ ...d, items: was }));
+  };
+  const drag = usePhotoDrag({ enabled: canArrange, keys: shownKeys, selected, onMove: movePhotosTo, bottom: selected.size ? 150 : 0 });
 
   // Photos the system uploaded to Drive for this gallery that are not in it (2026-11-07: Google was still catching up
   // when the upload's end loaded the folder, and the gallery stayed empty): that folder, loaded with one click.
@@ -390,7 +443,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
             : v.startsWith("folder:")
               ? data.items.filter((i) => i.folder === v.slice(7)).length
               : data.items.filter((i) => !i.hidden && i.set === v).length;
-  const folders = [...new Set(data.items.map((i) => i.folder).filter(Boolean))];
+  // By name: in the photos' order the folders would change places with every drag.
+  const folders = [...new Set(data.items.map((i) => i.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b, "he", { numeric: true }));
   const folderState = (f) => {
     const inFolder = data.items.filter((i) => i.folder === f);
     const done = inFolder.filter((i) => i.set || i.hidden).length;
@@ -459,6 +513,17 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
     if (!(await confirmDialog(`למחוק את הסט "${s.name}"? התמונות שלו לא נמחקות, הן רק יוצאות מהסט.`))) return;
     await save({ sets: data.sets.filter((x) => x.id !== s.id) });
     if (view === s.id) setView("all");
+  };
+  const backToAuto = async () => {
+    const how = data.timeOrder !== false ? "לפי שעת הצילום" : "לפי תיקייה ושם קובץ";
+    if (!(await confirmDialog(`להחזיר את התמונות כאן לסדר הרגיל (${how})? הסדר שקבעתם בגרירה יימחק.`))) return;
+    if (await save({ autoOrder: { set: group } })) toast.success("התמונות חזרו לסדר הרגיל");
+  };
+  /** The selected photos to the start of the set (or its end): a long way to drag in a set of hundreds. */
+  const moveSelected = (toStart) => {
+    const inGroup = data.items.filter((i) => (i.set || null) === group);
+    const moved = inGroup.filter((i) => selected.has(i.key)).map((i) => i.key);
+    movePhotosTo(moved, toStart ? (inGroup.find((i) => !selected.has(i.key))?.key ?? null) : null);
   };
   const copyNames = (keys) => {
     const names = data.items.filter((i) => keys.has(i.key)).map((i) => i.name.replace(/\.[^.]+$/, ""));
@@ -614,7 +679,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               data-testid="time-order"
             />
             <span className="text-sm text-gray-300">
-              <b className="text-white">סידור לפי שעת צילום</b> · התמונות של כל הצלמים על ציר זמן אחד. כבוי: לפי תיקייה ושם קובץ.
+              <b className="text-white">סידור לפי שעת צילום</b> · התמונות של כל הצלמים על ציר זמן אחד. כבוי: לפי תיקייה ושם קובץ. סט שסידרתם בגרירה נשאר בסדר שלכם.
             </span>
           </label>
           <label className="flex items-start gap-3 cursor-pointer">
@@ -823,7 +888,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
           </label>
           {selected.size === 0 ? (
             <>
-              <span className="text-gray-400">לחיצה בוחרת תמונה. Shift+לחיצה בוחרת טווח, למשל כל ההתארגנות מהתמונה הראשונה עד האחרונה. לחיצה כפולה פותחת את התמונה בגדול.</span>
+              <span className="text-gray-400">לחיצה בוחרת תמונה. Shift+לחיצה בוחרת טווח, למשל כל ההתארגנות מהתמונה הראשונה עד האחרונה. לחיצה כפולה פותחת את התמונה בגדול.{canArrange && " גרירה מזיזה תמונה למקום אחר בסדר, ואם בחרתם כמה, כולן זזות יחד."}</span>
               {shown.length > 0 && (
                 <Button type="button" size="sm" variant="outline" className={btn} onClick={() => setSelected(new Set(shown.map((i) => i.key)))} data-testid="select-all">
                   בחירת כל {shown.length.toLocaleString("he-IL")}
@@ -833,21 +898,31 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
           ) : (
             <>
               <b className="text-white">נבחרו {selected.size.toLocaleString("he-IL")}</b>
-              <span className="text-gray-400">השיוך בפס שבתחתית המסך. אפשר להמשיך לגלול ולבחור.</span>
+              <span className="text-gray-400">השיוך בפס שבתחתית המסך. אפשר להמשיך לגלול ולבחור.{canArrange && " גרירה של אחת מהן מזיזה את כולן יחד."}</span>
             </>
           )}
+          {byHandNow && (
+            <span className="inline-flex flex-wrap items-center gap-2" data-testid="by-hand">
+              <span className="text-brand-300">{group === null ? "התמונות האלה מסודרות בסדר שלכם" : "הסט מסודר בסדר שלכם"} · {savingOrder > 0 ? "שומר…" : "נשמר ✓"}</span>
+              <Button type="button" size="sm" variant="outline" className={btn} onClick={backToAuto} data-testid="auto-order">
+                חזרה לסדר הרגיל
+              </Button>
+            </span>
+          )}
+          {group === undefined && mixedView && shown.length > 1 && <span className="text-gray-500">כדי לסדר תמונות בגרירה, פותחים סט מהשורה למעלה.</span>}
         </div>
         {hideSorted && mixedView && shown.length === 0 && count(view) > 0 && (
           <p className="py-6 text-center text-sm text-gray-400" data-testid="all-sorted">
             כל התמונות כאן כבר שויכו לסטים (או הוסתרו מהזוג). כדי לראות אותן: לחיצה על סט למעלה, או ביטול הסימון "הסתרת תמונות שכבר שויכו לסט".
           </p>
         )}
-        <div className="grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))" }} data-testid="admin-photos">
+        <div ref={drag.gridRef} className="relative grid gap-1.5" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(118px, 1fr))" }} data-testid="admin-photos">
           {shown.map((p) => (
             <button
               type="button"
               key={p.key}
-              className={`relative aspect-square overflow-hidden rounded-md border-2 bg-black ${selected.has(p.key) ? "border-brand-400" : "border-transparent"}`}
+              className={`relative aspect-square overflow-hidden rounded-md border-2 bg-black ${selected.has(p.key) ? "border-brand-400" : "border-transparent"} ${drag.moving?.has(p.key) ? "opacity-40" : ""}`}
+              {...drag.cell(p.key)}
               onClick={(e) => click(p.key, e)}
               // Two clicks select and unselect: the selection stays as it was, and the photo opens big.
               onDoubleClick={() => setViewKey(p.key)}
@@ -856,7 +931,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               data-key={p.key}
             >
               {/* Shown although already in a set (the switch is off): grey, with the set's name. */}
-              <img src={thumb(p.key)} alt="" loading="lazy" className={`w-full h-full object-cover ${p.hidden ? "opacity-30" : p.set && mixedView ? "opacity-50 grayscale" : ""}`} />
+              <img src={thumb(p.key)} alt="" loading="lazy" draggable={false} className={`w-full h-full object-cover ${p.hidden ? "opacity-30" : p.set && mixedView ? "opacity-50 grayscale" : ""}`} />
               {selected.has(p.key) && <span className="absolute top-1 right-1 w-5 h-5 rounded-full bg-brand-400 text-brand-fg text-xs grid place-items-center font-bold">✓</span>}
               {data.cover === p.key && <span className="absolute top-1 left-1 text-brand-300 drop-shadow">★</span>}
               {favs.has(p.key) && <span className="absolute bottom-1 left-1.5 text-pink-400 drop-shadow">♥</span>}
@@ -868,6 +943,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
               {p.set && mixedView && <span className="absolute bottom-1 right-1 max-w-[calc(100%-1.6rem)] truncate rounded-full bg-black/65 px-1.5 text-[10px] text-gray-100">{setName(p.set)}</span>}
             </button>
           ))}
+          {/* Where the dragged photos go in (placed by usePhotoDrag). */}
+          <div ref={drag.lineRef} className="pointer-events-none absolute z-10 w-1 rounded-full bg-brand-400 shadow-[0_0_0_2px_rgba(0,0,0,0.6)]" style={{ display: "none" }} data-testid="drop-line" />
         </div>
       </section>
 
@@ -917,11 +994,21 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
       {selected.size > 0 && (
         <>
           <div style={{ height: 150 }} aria-hidden="true" />
-          <div ref={selDockRef} className="fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-950/95 backdrop-blur p-3" data-testid="sel-dock">
+          <div ref={selDockRef} className={`fixed bottom-0 inset-x-0 z-40 border-t border-gray-700 bg-gray-950/95 backdrop-blur p-3 ${dockLive ? "" : "pointer-events-none"}`} data-testid="sel-dock">
             <div className="max-w-5xl mx-auto space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-white">נבחרו {selected.size.toLocaleString("he-IL")} תמונות · שיוך לסט:</b>
                 <div className="flex flex-wrap gap-1.5">
+                  {canArrange && selected.size < shown.length && (
+                    <>
+                      <Button type="button" size="sm" variant="outline" className={btn} onClick={() => moveSelected(true)} data-testid="move-start">
+                        העברה להתחלה
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" className={btn} onClick={() => moveSelected(false)} data-testid="move-end">
+                        העברה לסוף
+                      </Button>
+                    </>
+                  )}
                   {view === "hidden" ? (
                     <Button type="button" size="sm" variant="outline" className={btn} onClick={() => patchSelected({ hidden: false })} data-testid="show-selected">
                       הצגה לזוג

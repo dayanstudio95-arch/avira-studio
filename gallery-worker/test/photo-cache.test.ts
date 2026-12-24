@@ -238,6 +238,29 @@ describe('an edit writes only what changed', () => {
     expect(row.photo_count).toBe(4999);
   });
 
+  // Avira, 2026-12-24: the studio's own order in a set (shared/photoOrder.ts).
+  it('dragging a photo saves the order in the database, and hiding or loading after it keeps the order', async () => {
+    const order = async () => (await sql<{ data: PhotoData }>(`select data from films_photos where gallery_id = $1`, [BIG])).rows[0].data.items;
+    const put = (body: object) => call('PUT', `/api/admin/galleries/${BIG}/photos`, body, OWNER);
+    const was = await order();
+    const set = { id: 's1', name: 'טיזר' };
+    const mine = was.slice(100, 180).map((i) => i.key);
+    expect((await put({ sets: [set], items: Object.fromEntries(mine.map((k) => [k, { set: 's1' }])) })).status).toBe(200);
+    const seen = await visible(BIG);
+    const r = await counted(() => put({ move: { set: 's1', keys: [mine[79], mine[40]], before: mine[0] } }));
+    expect(r.res.status).toBe(200);
+    expect(r.sent.filter((s) => /^(PATCH|POST) .*\/films_photos\b/.test(s.what)).map((s) => s.what), 'no whole-list write').toEqual([]);
+    const want = [mine[40], mine[79], ...mine.filter((_, n) => n !== 40 && n !== 79)];
+    expect((await order()).filter((i) => i.set === 's1').map((i) => i.key)).toEqual(want);
+    expect((await order()).filter((i) => !i.set), 'the other photos did not move').toEqual(was.filter((i) => !mine.includes(i.key)));
+    expect(await visible(BIG), 'an order hides nothing: the cached photos stay good').toBe(seen);
+    expect((await hide(BIG, mine[5], true)).status).toBe(200);
+    expect((await order()).filter((i) => i.set === 's1').map((i) => i.key)).toEqual(want);
+    expect((await put({ autoOrder: { set: 's1' } })).status).toBe(200);
+    expect((await order()).filter((i) => i.set === 's1').map((i) => i.key)).toEqual(mine);
+    expect((await order()).some((i) => i.pos !== undefined)).toBe(false);
+  });
+
   it('an edit keeps what was saved meanwhile: the list this Worker holds is used only for its own version', async () => {
     forgetPhotoDocs();
     // This Worker holds the list at its version; someone else saves meanwhile.

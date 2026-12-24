@@ -297,6 +297,8 @@ export interface PhotoItem {
   v?: string;
   /** From the studio's album-choice folder in the settings, not the gallery's own folder (Avira, albumSet.ts). */
   studio?: true;
+  /** Its place in its set (0 = first) when the studio arranged that set by dragging (Avira, shared/photoOrder.ts). */
+  pos?: number;
 }
 
 /** A photo gallery's list (films_photos.data). */

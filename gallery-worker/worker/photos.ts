@@ -8,6 +8,7 @@ import { detectLink } from '../shared/providers';
 import { cleanDesign } from '../shared/design';
 import { exifTakenAt } from '../shared/exif';
 import { PRESET_SETS, presetForFolder } from '../shared/photosets';
+import { byHand, forgetOrder, movePhotos } from '../shared/photoOrder';
 import { photoBase } from '../shared/photoUrl';
 import { accessToken, api, apiArg, call, dropboxError, forgetAccessToken, locateOwnFolder, retryBusy, type Entry, type Session } from './providers/dropbox';
 import { pcloudFile, pcloudThumb, pcloudTree, type PcloudItem } from './providers/pcloud';
@@ -156,6 +157,14 @@ export function sortByTime(items: PhotoItem[], timeOrder = true): PhotoItem[] {
   return out;
 }
 
+/**
+ * The gallery's order with the sets the studio arranged by hand (Avira, shared/photoOrder.ts). The automatic order
+ * under them starts from the file names, so photos of the same second don't keep a place that was given by hand.
+ */
+function inOrder(items: PhotoItem[], timeOrder: boolean): PhotoItem[] {
+  return items.some((i) => i.pos !== undefined) ? byHand(sortByTime(sortByName(items), timeOrder)) : sortByTime(items, timeOrder);
+}
+
 const withoutAlt = ({ alt: _alt, ...it }: PhotoItem): PhotoItem => it;
 
 /**
@@ -231,9 +240,11 @@ export function mergePhotoData(fresh: PhotoData, old: PhotoData | null): PhotoDa
     const prev = match.get(n);
     if (!prev) return { ...i, set: fromFolder };
     const set = prev.set && kept.has(prev.set) ? prev.set : fromFolder;
+    // Its place in the set the studio arranged by hand, while it is still in that set (Avira, 2026-12-24).
+    const pos = prev.pos !== undefined && prev.set === set ? { pos: prev.pos } : {};
     // Another version of the file: its shape, time and label are measured again (the photo screen does).
-    if (prev.v && i.v && prev.v !== i.v) return { ...i, set, hidden: prev.hidden };
-    return { ...i, set, ar: prev.ar, hidden: prev.hidden, t: prev.t, ...(prev.label !== undefined ? { label: prev.label } : {}) };
+    if (prev.v && i.v && prev.v !== i.v) return { ...i, set, hidden: prev.hidden, ...pos };
+    return { ...i, set, ar: prev.ar, hidden: prev.hidden, ...pos, t: prev.t, ...(prev.label !== undefined ? { label: prev.label } : {}) };
   });
   // Under a new shared link no photo gets a key the old list used (its hearts, lists or face data).
   if (relinked) for (const o of old.items) taken.add(o.key);
@@ -242,7 +253,7 @@ export function mergePhotoData(fresh: PhotoData, old: PhotoData | null): PhotoDa
   return {
     ...fresh,
     sets,
-    items: sortByTime(items, old.timeOrder !== false),
+    items: inOrder(items, old.timeOrder !== false),
     cover,
     timeOrder: old.timeOrder,
     coverPos: old.coverPos,
@@ -563,11 +574,12 @@ export async function listPhotos(env: Env, settings: Settings, url: string, orig
  * ignored. A key two photos share (a list saved before P64) is not edited — which of the two was
  * meant can't be known; it is added to `notes.ambiguous`, and loading the folder again parts them.
  * `t: null` removes a time (one that was not read from the file); `timesV: 2` marks times read the
- * P64 way (every time in the list came from the file itself).
+ * P64 way (every time in the list came from the file itself). `move`: photos dragged to another place in
+ * their set (PhotoMove); `autoOrder: { set }`: that set back in the automatic order (Avira, 2026-12-24).
  */
 export function applyPhotoEdits(
   data: PhotoData,
-  input: { sets?: unknown; items?: unknown; cover?: unknown; timeOrder?: unknown; coverPos?: unknown; faceSearch?: unknown; design?: unknown; timesV?: unknown },
+  input: { sets?: unknown; items?: unknown; cover?: unknown; timeOrder?: unknown; coverPos?: unknown; faceSearch?: unknown; design?: unknown; timesV?: unknown; move?: unknown; autoOrder?: unknown },
   notes: { ambiguous: string[] } = { ambiguous: [] },
 ): PhotoData {
   const next: PhotoData = { ...data, items: data.items.map((i) => ({ ...i })) };
@@ -584,7 +596,7 @@ export function applyPhotoEdits(
   else if (input.design !== undefined) next.design = cleanDesign(input.design);
   if (typeof input.timeOrder === 'boolean') {
     next.timeOrder = input.timeOrder;
-    next.items = sortByTime(next.items, input.timeOrder);
+    next.items = inOrder(next.items, input.timeOrder);
   }
   if (input.coverPos && typeof input.coverPos === 'object') {
     const c = input.coverPos as { x?: unknown; y?: unknown };
@@ -598,7 +610,11 @@ export function applyPhotoEdits(
       .map((s, i) => ({ id: String((s as PhotoSet)?.id || `s${Date.now()}${i}`).slice(0, 40), name: String((s as PhotoSet)?.name ?? '').trim().slice(0, 40) }))
       .filter((s) => s.name);
     const valid = new Set(next.sets.map((s) => s.id));
-    for (const it of next.items) if (it.set && !valid.has(it.set)) it.set = undefined;
+    for (const it of next.items)
+      if (it.set && !valid.has(it.set)) {
+        it.set = undefined;
+        delete it.pos;
+      }
   }
   if (input.items && typeof input.items === 'object') {
     const byKey = new Map(next.items.map((i) => [i.key, i]));
@@ -610,7 +626,12 @@ export function applyPhotoEdits(
         refuse(key);
         continue;
       }
-      if ('set' in patch) it.set = patch.set && valid.has(patch.set) ? patch.set : undefined;
+      if ('set' in patch) {
+        const set = patch.set && valid.has(patch.set) ? patch.set : undefined;
+        // Its place was in the set it leaves.
+        if (set !== it.set) delete it.pos;
+        it.set = set;
+      }
       if ('hidden' in patch) it.hidden = Boolean(patch.hidden) || undefined;
       if ('ar' in patch) {
         const ar = Number(patch.ar);
@@ -624,7 +645,19 @@ export function applyPhotoEdits(
       }
       if ('label' in patch) it.label = String(patch.label ?? '').slice(0, 30);
     }
-    next.items = sortByTime(next.items, next.timeOrder !== false);
+    next.items = inOrder(next.items, next.timeOrder !== false);
+  }
+  const setId = (v: unknown): v is string | null => v === null || typeof v === 'string';
+  if (input.autoOrder && typeof input.autoOrder === 'object') {
+    const { set } = input.autoOrder as { set?: unknown };
+    if (setId(set)) next.items = inOrder(sortByName(forgetOrder(next.items, set)), next.timeOrder !== false);
+  }
+  if (input.move && typeof input.move === 'object') {
+    const { set, keys, before } = input.move as { set?: unknown; keys?: unknown; before?: unknown };
+    const moved = Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : [];
+    const same = moved.filter((k) => shared.has(k));
+    if (same.length) same.forEach(refuse);
+    else if (setId(set) && setId(before)) next.items = movePhotos(next.items, { set, keys: moved, before });
   }
   if (typeof input.cover === 'string' && shared.has(input.cover)) refuse(input.cover);
   else if (typeof input.cover === 'string' && next.items.some((i) => i.key === input.cover)) next.cover = input.cover;
