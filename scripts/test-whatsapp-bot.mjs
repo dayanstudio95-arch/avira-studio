@@ -4348,7 +4348,7 @@ console.log('\n— PART 75: album group messages + list order —');
     gm.missingGalleries(events, galleries, '2026-11-06').map((r) => r.id),
   ], [['e9', 'e8', 'e1', 'e10', 'e7'], 'גל & מאיה', 4, [['יריב', false], ['יונתן', false]], 0, 'היום', 'אתמול', 'לפני יומיים', 'לפני 3 ימים', [], '2026-11-01', ['e9', 'e8', 'e1', 'e10']]);
   check('the row of Michelle & Eden as on the page', gm.missingGalleries([events[0]], [], '2026-11-07'), [
-    { id: 'e1', date: '2026-11-04', names: 'מישל & עדן', venue: 'אולם', daysAgo: 3, uploads: { all: false, items: [{ label: 'צלם 1', name: 'יריב', done: true }, { label: 'צלם 2', name: 'יונתן', done: false }] } },
+    { id: 'e1', date: '2026-11-04', names: 'מישל & עדן', venue: 'אולם', daysAgo: 3, uploads: { all: false, items: [{ label: 'צלם 1', name: 'יריב', done: true }, { label: 'צלם 2', name: 'יונתן', done: false }] }, photographer: 'יריב' },
   ]);
 }
 
@@ -5136,6 +5136,70 @@ console.log('\n— PART 75: album group messages + list order —');
     /<PhotoViewer[\s\S]*onCover=\{async \(key\) => \{\s*const d = await save\(\{ cover: key \}\);/.test(ed),
     /max-w-(4xl|6xl)/.test(form),
   ], [true, true, true, false]);
+}
+
+{
+  section('the photographers\' upload page: what may go up, where, and the studio\'s side (2026-12-24)');
+  const pp = await loadModule('supabase/functions/_shared/photographerPortal.ts', 'pp122');
+  const ef = await loadModule('supabase/functions/_shared/eventFolder.ts', 'ef122');
+  const nm = await loadModule('gallery-worker/shared/names.ts', 'nm122');
+  const team = [{ role: 'photographer1', staffMemberName: 'יריב' }, { role: 'photographer2', staffMemberName: 'איילון ' }, { role: 'editor', staffMemberName: 'דרור' }];
+  check('whose event: a photographer of it by name (spaces aside), nobody else — not its editor', [
+    pp.shooterRole(team, 'יריב'), pp.shooterRole(team, 'איילון'), pp.shooterRole(team, 'דרור'), pp.shooterRole(team, ''), pp.shooterRole(null, 'יריב'),
+  ], ['photographer1', 'photographer2', null, null, null]);
+  check('a photo: an image by its ending (the type is ours), a real size, a plain name', [
+    pp.cleanPhoto({ name: 'A.JPG', dir: ['חופה'], size: 5 }), pp.cleanPhoto({ name: 'a.exe', size: 5 }), pp.cleanPhoto({ name: '../a.jpg', size: 5 }), pp.cleanPhoto({ name: 'a.jpg', size: 0 }),
+    pp.cleanPhoto({ name: 'a.jpg', size: pp.MAX_PHOTO_BYTES + 1 }), pp.cleanPhoto({ name: '.a.jpg', size: 5 }), pp.cleanPhoto(null),
+  ], [{ name: 'A.JPG', dir: ['חופה'], size: 5, type: 'image/jpeg' }, null, null, null, null, null, null]);
+  check('a folder: two levels at most, no slashes, no dots', [
+    pp.cleanDir(['א', 'ב']), pp.cleanDir(undefined), pp.cleanDir(['א', 'ב', 'ג']), pp.cleanDir(['א/ב']), pp.cleanDir(['..']), pp.cleanDir(['']), pp.cleanDir('א'),
+  ], [['א', 'ב'], [], null, null, null, null, null]);
+  const names = ['ויקה ואיליה', 'דניאל וסבינה', 'רונית ודניאל וייס', 'דן ובר', 'שירה & רון', 'משפחת וקנין', '  דנה   ורון ', ''];
+  const plan = await loadModule('src/lib/driveUploadPlan.js', 'du122');
+  check('the event\'s folder has the very name the gallery page gives it', names.map((n) => ef.eventFolderName(n, '2026-11-01')), names.map((n) => plan.galleryFolderName(nm.withAmpersand(n), '2026-11-01')));
+  const seen = pp.portalEvent({ id: 'e', date: '2027-01-06', couple_names: 'דן ובר', venue: 'סרה', phone_number: '0521234567', total_amount_gross: 12000, team, photographer1_done: true }, 'photographer1', null);
+  check('what he sees of an event: no phone, no price, no team', [Object.keys(seen), seen.state, pp.portalEvent({ team }, 'photographer1', { photo_count: 0 }).state, pp.portalEvent({ team }, 'photographer1', { photo_count: 9, finished_at: 'x' }).state], [
+    ['id', 'date', 'coupleNames', 'venue', 'state', 'count', 'finishedAt'], 'received', 'started', 'uploaded']);
+  const al = { name: 'יריב', couple: 'דן ובר', date: '2027-01-06', count: 1300, added: 1300, first: true, waitingFor: 'אני (דניאל)', gallery: 'none' };
+  check('the alert: who, how many, whose, who is still missing; photos added to a gallery that exists', [pp.finishAlert(al), pp.finishAlert({ ...al, first: false, added: 1, waitingFor: '', gallery: 'same' })], [
+    { title: '📸 יריב סיים להעלות 1,300 תמונות של דן ובר', body: '6.1 · דניאל עוד לא העלה · אפשר ליצור גלריה בעמוד הגלריות' },
+    { title: '📸 יריב הוסיף תמונה אחת של דן ובר', body: '6.1 · יש כבר גלריה: פותחים אותה ולוחצים "טעינה מחדש"' },
+  ]);
+  check('which gallery the event has: none / from this folder / empty / from another link (its "טעינה מחדש" would not bring them)', [
+    pp.galleryState(null, 'FID'), pp.galleryState({ folder_url: 'https://drive.google.com/drive/folders/FID', photo_count: 9 }, 'FID'), pp.galleryState({ folder_url: null, photo_count: 0 }, 'FID'),
+    pp.galleryState({ folder_url: 'https://www.dropbox.com/x', photo_count: 9 }, 'FID'), pp.finishAlert({ ...al, gallery: 'other' }).body.includes('לא בתוכה'), pp.finishAlert({ ...al, gallery: 'empty' }).body.includes('לפח'),
+  ], ['none', 'same', 'empty', 'other', true, true]);
+  const half = { photo_count: 9, finished_at: '2027-01-08T10:00:00.5+00:00', last_upload_at: '2027-01-08T12:00:00+00:00' };
+  check('photos added after he finished, stopped half way: "לא הסתיימה" again', [pp.portalEvent({ team }, 'photographer1', half).state, pp.portalEvent({ team }, 'photographer1', { ...half, last_upload_at: half.finished_at }).state], ['started', 'uploaded']);
+  const pl = await loadModule('src/lib/photographerPlan.js', 'pl122');
+  check('a deep folder fits: two levels in his folder (three with it, as the gallery reads)', [pl.fitDir(['א', 'ב', 'ג', 'ד']), pl.fitDir(['א']), pl.fitDir([]), pl.MAX_DIRS === pp.MAX_DIRS, pl.MAX_PHOTO_BYTES === pp.MAX_PHOTO_BYTES, pp.MAX_DIRS + 1 === plan.READ_DEPTH], [['א', 'ב - ג - ד'], ['א'], [], true, true, true]);
+  const f = (path, size = 10) => ({ path, size });
+  const ps = pl.planShooter([f('ח/a.jpg'), f('ח/b.jpg', 0), f('ח/c.CR3'), f('ח/d.nef'), f('ח/note.txt')]);
+  check('RAW, empty and other files stay out, in words', [ps.count, ps.raw, ps.bad, pl.leftOutText(ps), pl.leftOutText(pl.planShooter([f('a.jpg')])), pl.leftOutText(null)], [1, 2, 1, '2 קובצי RAW לא יעלו, רק תמונות מוכנות (JPG) · 2 קבצים שאינם תמונות לא יעלו', '', '']);
+  const placed = pl.placeFiles(pl.planShooter([f('ח/a.jpg', 10), f('ח/b.jpg', 20), f('ח/c.jpg', 30), f('a.jpg', 10)]).files, [{ d: 'ח', n: 'a.jpg', s: 10 }, { d: 'ח', n: 'B.jpg', s: 99 }, { d: 'ח', n: 'c.jpg', s: 1 }, { d: 'ח', n: 'c (2).jpg', s: 30 }]);
+  check('going on: the same name and size is there already; the same name with another size is another photo', placed.map((x) => `${x.dir.join('/')}/${x.name}:${x.there}`), ['ח/a.jpg:true', 'ח/b (2).jpg:false', 'ח/c (2).jpg:true', '/a.jpg:false']);
+  const up = await loadModule('src/lib/galleryUploads.js', 'gu122');
+  const gm = await loadModule('src/lib/galleryMissing.js', 'gm122');
+  const u = (done1, done2) => up.uploadsOf({ team, photographer1_done: done1, photographer2_done: done2 }, 'photos');
+  const row = (role, name, n, fin) => ({ role, photographer_name: name, photo_count: n, total_bytes: n * 10, finished_at: fin, event_folder_id: 'F' });
+  const one = gm.shooterUploads(u(true, false), [row('photographer1', 'יריב', 1300, 'x')]);
+  const two = gm.shooterUploads(u(true, true), [row('photographer1', 'יריב', 1300, 'x'), row('photographer2', 'איילון', 900, 'y')]);
+  check('the red row: each photographer\'s count, who is missing, and when a gallery can be made', [
+    one.people.map(gm.shooterText), one.missing, one.ready, two.missing, two.ready, gm.shooterUploads(u(false, false), []),
+    gm.shooterUploads(u(false, false), [row('photographer2', 'איילון', 0, null)]).ready, gm.shooterUploads(u(true, true), [row('photographer2', 'איילון', 5, 'x')]).people.map(gm.shooterText),
+  ], [['1,300 תמונות', 'עוד לא העלה'], ['איילון'], { count: 1300, bytes: 13000, folderId: 'F' }, [], { count: 2200, bytes: 22000, folderId: 'F' }, null, null, ['החומרים אצלך', '5 תמונות']]);
+  const more = gm.shooterUploads(u(true, true), [{ ...row('photographer1', 'יריב', 1300, half.finished_at), last_upload_at: half.last_upload_at }, row('photographer2', 'איילון', 900, half.finished_at)]);
+  check('and on the red row: "מוסיף עוד", asked before a gallery is made without the rest', [more.people.map(gm.shooterText), more.missing, more.ready.count], [['1,300 תמונות, מוסיף עוד', '900 תמונות'], ['יריב'], 2200]);
+  const odd = pl.planShooter([f('ח/ a\\b.jpg'), f('ח/c\u0007.jpg')]).files;
+  check('a name the server would refuse is mended before it goes', [odd.map((x) => x.name).sort(), odd.every((x) => pp.cleanPhoto(x))], [['a-b.jpg', 'c-.jpg'], true]);
+  const nc = await loadModule('src/lib/notificationCategories.js', 'nc122');
+  check('the alerts lead to the galleries, in the staff tab', ['staff_photos_uploaded', 'staff_photos_problem'].map((x) => [nc.navRouteForNotification(x), nc.notificationTab(x), nc.notificationEmoji(x)]), [['/photos', 'staff', '📸'], ['/photos', 'staff', '⚠️']]);
+  const { readFileSync } = await import('node:fs');
+  const fn = readFileSync(resolve(repoRoot, 'supabase/functions/photographer-portal/index.ts'), 'utf8');
+  const sql = readFileSync(resolve(repoRoot, 'supabase/migrations/0122_photographer_uploads.sql'), 'utf8');
+  check('the Drive token is never in an answer, nothing is deleted, and the new table grants explicitly', [
+    /jsonResponse\([^)]*(token|access)\b/i.test(fn), /'DELETE'|trashed: true/.test(fn), /grant select, insert, update, delete on public\.photographer_uploads to service_role/.test(sql), /grant select on public\.photographer_uploads to authenticated/.test(sql),
+  ], [false, false, true, true]);
 }
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);

@@ -657,7 +657,7 @@ export default function Settings() {
                             </select>
                           </div>
                         </div>
-                        {editStaffData.role === "editor" && editStaffData.id && <EditorPortalAccess staff={editStaffData} />}
+                        {["editor", "photographer"].includes(editStaffData.role) && editStaffData.id && <EditorPortalAccess staff={editStaffData} />}
                         <div className="space-y-2 border-t border-gray-800 pt-4">
                           <Label>תיקון תעריף רטרואקטיבי (אופציונלי)</Label>
                           <p className="text-xs text-gray-500">

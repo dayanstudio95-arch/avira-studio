@@ -142,6 +142,10 @@ const FUNCTION_MAP = {
   // The video editor's own page (2026-11-06): public /editor (phone + password → a hashed session token, every
   // request re-checked server-side) and the studio's admin_* actions (set his password, sign him out).
   editorPortal: 'editor-portal',
+
+  // The photographers' upload page (2026-12-24): public /photographer, the same sign-in (editorPortal login / logout);
+  // the wedding's photos go from the browser straight to the studio's Google Drive.
+  photographerPortal: 'photographer-portal',
 };
 
 // Names that intentionally have NO Edge Function port yet — either confirmed dead

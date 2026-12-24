@@ -33,6 +33,7 @@ const StaffScheduling = lazy(() => import('./pages/StaffScheduling'));
 const ProgressStatus = lazy(() => import('./pages/ProgressStatus'));
 const VideoEditing = lazy(() => import('./pages/VideoEditing'));
 const EditorPortal = lazy(() => import('./pages/EditorPortal'));
+const PhotographerPortal = lazy(() => import('./pages/PhotographerPortal'));
 const Reports = lazy(() => import('./pages/Reports'));
 const Payments = lazy(() => import('./pages/Payments'));
 const AllInvoicesPage = lazy(() => import('./pages/AllInvoicesPage'));
@@ -347,6 +348,9 @@ function App() {
               {/* The video editor's own page (2026-11-06) -- public, phone + password; every request is checked
                   server-side by the editor-portal Edge Function against a hashed session token. */}
               <Route path="/editor" element={<EditorPortal />} />
+              {/* The photographers' upload page (2026-12-24) -- public, the same phone + password sign-in; the photos go to
+                  the studio's Google Drive through the photographer-portal Edge Function. */}
+              <Route path="/photographer" element={<PhotographerPortal />} />
 
               {/* Album Guide Page -- separate, generic (identical per couple) informational
                   page, sent as a companion link alongside the gallery link. Public,

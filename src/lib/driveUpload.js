@@ -246,8 +246,10 @@ async function sendPhoto(job, item, parentId, onBytes) {
  * roles = the work-status roles whose materials these are ("photographer1"…), `people` their teamPhotographers rows
  * (names), `later` = the roles with more materials to come (not marked at the end); folderId = the gallery's own Drive
  * folder when it already has one the system made (more photos into it), else a new one in "גלריות אווירה".
+ * `ready` = { count, bytes }: nothing to send — the photographers uploaded the photos themselves (their own page,
+ * 2026-12-24) and folderId is the event's folder: it is shared, filed and loaded into the new gallery, as after an upload.
  */
-export function startUpload({ galleryId, galleryKind = "photos", coupleName, date, eventId = null, roles = [], people = [], later = [], plan, folderId = null }) {
+export function startUpload({ galleryId, galleryKind = "photos", coupleName, date, eventId = null, roles = [], people = [], later = [], plan, folderId = null, ready = null }) {
   const old = jobFor(galleryId);
   if (old && isOpen(old)) throw new Error("כבר יש העלאה לגלריה הזו");
   const items = plan.files.map((f) => ({ ...f, set: f.dir[0] || "", dirKey: f.dir.join("/") }));
@@ -265,16 +267,17 @@ export function startUpload({ galleryId, galleryKind = "photos", coupleName, dat
     later: later.filter((r) => roles.includes(r)),
     folderId,
     // More photos into the gallery's own folder (it has photos): its page has "טעינה מחדש".
-    hadFolder: Boolean(folderId),
+    hadFolder: Boolean(folderId) && !ready,
+    ready,
     shared: false,
     folderUrl: "",
     items,
     // What was dropped, by its top folder ('' = photos dropped by themselves).
     sets: plan.groups.map((g) => ({ name: g.name, total: g.count, done: 0 })),
-    total: items.length,
+    total: items.length + (ready?.count || 0),
     done: 0,
     failed: [],
-    bytesTotal: plan.bytes,
+    bytesTotal: plan.bytes + (ready?.bytes || 0),
     bytesDone: 0,
     speed: 0,
     phase: "queued",
@@ -376,8 +379,8 @@ async function run(job) {
 }
 
 function recount(job) {
-  job.done = job.items.filter((it) => it.state === "done").length;
-  job.bytesDone = job.items.filter((it) => it.state === "done").reduce((s, it) => s + (Number(it.size) || 0), 0);
+  job.done = (job.ready?.count || 0) + job.items.filter((it) => it.state === "done").length;
+  job.bytesDone = (job.ready?.bytes || 0) + job.items.filter((it) => it.state === "done").reduce((s, it) => s + (Number(it.size) || 0), 0);
   for (const s of job.sets) s.done = job.items.filter((it) => it.set === s.name && it.state === "done").length;
 }
 
@@ -507,6 +510,10 @@ async function finish(job) {
   }
   await colorFolder(job.folderId, sentAlready);
   patch(job, { phase: "done", loaded, marked, laterLeft: later, finishedAt: Date.now() });
+  if (job.ready) {
+    if (loaded) toast.success(`הגלריה של ${job.coupleName} נוצרה: ${job.total.toLocaleString("he-IL")} תמונות שהצלמים העלו`);
+    return;
+  }
   toast.success(`הגלריה של ${job.coupleName} עלתה לדרייב: ${job.total.toLocaleString("he-IL")} תמונות${marked.length ? ` · ${peopleText(marked)} ${marked.length > 1 ? "סומנו" : "סומן"} בסטטוס עבודה` : ""}`);
 }
 
@@ -596,29 +603,3 @@ if (typeof window !== "undefined") {
   });
 }
 
-// ---- dropped folders ---------------------------------------------------------------------------------------------
-
-/** The files of a drop, with their folder paths ("חתונה/02 התארגנות/x.jpg"): folders are walked. */
-export async function filesFromDrop(dataTransfer) {
-  const entries = [...(dataTransfer?.items || [])].map((i) => i.webkitGetAsEntry?.()).filter(Boolean);
-  if (!entries.length) return [...(dataTransfer?.files || [])].map((f) => ({ path: f.name, size: f.size, file: f }));
-  const out = [];
-  const walk = async (entry, prefix) => {
-    if (entry.isFile) {
-      const file = await new Promise((res, rej) => entry.file(res, rej));
-      out.push({ path: `${prefix}${file.name}`, size: file.size, file });
-      return;
-    }
-    const reader = entry.createReader();
-    for (;;) {
-      const batch = await new Promise((res, rej) => reader.readEntries(res, rej));
-      if (!batch.length) break;
-      for (const e of batch) await walk(e, `${prefix}${entry.name}/`);
-    }
-  };
-  for (const e of entries) await walk(e, "");
-  return out;
-}
-
-/** The files of a folder picked with the file dialog (webkitdirectory). */
-export const filesFromInput = (fileList) => [...(fileList || [])].map((f) => ({ path: f.webkitRelativePath || f.name, size: f.size, file: f }));

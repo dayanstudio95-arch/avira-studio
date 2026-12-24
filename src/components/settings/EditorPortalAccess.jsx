@@ -11,11 +11,18 @@ import { dayMonth } from "@/lib/videoEditing";
 // "כניסה לדף העורך" in an editor's card (2026-11-06, the owner's request: "אני יגדיר לו את הסיסמה"). He signs in at
 // /editor with his phone above and this password; a new password signs out every device he was signed in on.
 // The password is hashed by the editor-portal Edge Function and never read back.
+// 2026-12-24: the same card for a photographer — his page is /photographer (uploading a wedding's photos).
+const PAGES = {
+  editor: { path: "/editor", label: "כניסה לדף העורך", what: "הוא רואה רק את האירועים שלו, ומדביק את הלינק של הסרט." },
+  photographer: { path: "/photographer", label: "כניסה לדף העלאת התמונות", what: "הוא רואה רק את האירועים שהוא מצלם, ומעלה את התמונות ישר לגוגל דרייב שלך. בלי מחירים ובלי טלפונים של זוגות." },
+};
+
 export default function EditorPortalAccess({ staff }) {
+  const page = PAGES[staff?.role] || PAGES.editor;
   const [status, setStatus] = useState(null);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const link = `${window.location.origin}/editor`;
+  const link = `${window.location.origin}${page.path}`;
 
   const run = async (action, extra = {}) => {
     const res = await base44.functions.invoke("editorPortal", { action, staffMemberId: staff.id, ...extra });
@@ -58,7 +65,7 @@ export default function EditorPortalAccess({ staff }) {
     <div className="space-y-2 border-t border-gray-800 pt-4" data-testid="editor-portal-access">
       <Label className="flex items-center gap-1.5">
         <KeyRound className="w-4 h-4 text-amber-400" />
-        כניסה לדף העורך
+        {page.label}
       </Label>
       <p className="text-xs text-gray-500">
         {staff.name} נכנס ל-
@@ -66,7 +73,7 @@ export default function EditorPortalAccess({ staff }) {
         <button type="button" onClick={() => navigator.clipboard?.writeText(link).then(() => toast.success("הקישור הועתק"), () => {})} className="mx-1 inline-flex rounded p-0.5 align-middle hover:bg-white/10" aria-label="העתקת הקישור">
           <Copy className="w-3 h-3" />
         </button>
-        עם מספר הטלפון שבכרטיס וסיסמה שאתה קובע. הוא רואה רק את האירועים שלו, ומדביק את הלינק של הסרט.
+        עם מספר הטלפון שבכרטיס וסיסמה שאתה קובע. {page.what}
       </p>
       {status === null ? (
         <Loader2 className="w-4 h-4 animate-spin text-gray-500" />

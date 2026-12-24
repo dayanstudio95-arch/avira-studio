@@ -3,7 +3,8 @@ import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
 import { Camera, FolderDown, FolderPlus, Loader2, PlugZap, Upload, X } from "lucide-react";
 import { supabase } from "@/api/supabaseClient";
-import { appFolderOf, connectDrive, dismissUpload, driveQuota, driveStatus, filesFromDrop, filesFromInput, isOpen, jobFor, startUpload, subscribe } from "@/lib/driveUpload";
+import { appFolderOf, connectDrive, dismissUpload, driveQuota, driveStatus, isOpen, jobFor, startUpload, subscribe } from "@/lib/driveUpload";
+import { filesFromDrop, filesFromInput } from "@/lib/droppedFiles";
 import { addPicked, defaultUploadRoles, drivePath, galleryFolderName, photosText, planUpload, READ_DEPTH, sizeText, teamPhotographers, withoutFolder } from "@/lib/driveUploadPlan";
 import { DriveJobButtons, DriveJobProgress } from "@/components/DriveUploadPill";
 

@@ -30,6 +30,8 @@ export const NAV_ROUTE_BY_NOTIFICATION_TYPE = {
   staff_availability_response: "/StaffScheduling",
   staff_film_ready: "/VideoEditing", // editor-portal: the editor pasted a film's link (2026-11-06)
   staff_film_fix: "/VideoEditing", // editor-portal: "עשיתי תיקונים" — a corrected film to send (2026-11-06)
+  staff_photos_uploaded: "/photos", // photographer-portal: a photographer finished uploading a wedding (2026-12-24)
+  staff_photos_problem: "/photos", // photographer-portal: a full / disconnected Drive stops the photographers' uploads
   meeting_reminder: "/Meetings",
   whatsapp_return_reminder: "/chat",
 };
@@ -79,7 +81,8 @@ export function notificationTab(type) {
 // A small emoji per notification, so the kind reads at a glance.
 export function notificationEmoji(type) {
   const t = String(type || "");
-  if (t.endsWith("_failed")) return "⚠️";
+  if (t.endsWith("_failed") || t === "staff_photos_problem") return "⚠️";
+  if (t === "staff_photos_uploaded") return "📸";
   if (t === "whatsapp_hot_lead") return "🔥";
   if (t === "contract_viewed") return "👁";
   if (t === "whatsapp_opt_out") return "🚫";
