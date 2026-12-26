@@ -5202,5 +5202,43 @@ console.log('\n— PART 75: album group messages + list order —');
   ], [false, false, true, true]);
 }
 
+{
+  section('the price list text goes without the link card; every other bot message keeps it (2026-12-26)');
+  const bs = await loadModule('supabase/functions/_shared/whatsappBotSend.ts', 'botsendcard');
+  const rows = {
+    app_settings: [{ key: 'whatsapp_gateway_url', value: 'https://green.test' }, { key: 'whatsapp_instance_id', value: '1' }],
+    tenant_secrets: [{ key: 'whatsapp_api_key', value: 'k' }],
+  };
+  const db = { from: (table) => {
+    const q = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (ok) => ok({ data: rows[table] ?? [], error: null }) : () => q) });
+    return q;
+  } };
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    sent.push({ method: String(url).match(/waInstance1\/(\w+)\//)?.[1], body: JSON.parse(opts.body) });
+    return new Response(JSON.stringify({ idMessage: `m${sent.length}` }), { status: 200 });
+  };
+  const text = 'מחירון 2027\nhttps://www.instagram.com/avira_weddings/';
+  const who = { tenantId: 't', conversationId: 'c', phone: '0500000000' };
+  const run = async (fn) => {
+    sent.length = 0;
+    const r = await fn();
+    return [r.sent, sent.map((x) => [x.method, x.body.linkPreview, x.body.message ?? x.body.fileName])];
+  };
+  try {
+    const list = { pricelistUrl: 'https://x.test/list.pdf', pricelistText: text, pricelistFileName: 'מחירון' };
+    const expected = [true, [['sendFileByUrl', undefined, 'מחירון.pdf'], ['sendMessage', false, text]]];
+    check('the live answer: the PDF, then the same text with no card', await run(() => bs.sendPricelist(db, { ...who, ...list })), expected);
+    check('the same when it waited for the morning, or was sent from the chat button', await run(() => bs.executeSends(db, { ...who, kind: 'pricelist', sends: bs.composeSends('pricelist', list) })), expected);
+    check('a greeting and a question keep the card', [
+      await run(() => bs.sendBotMessage(db, { ...who, kind: 'greeting', text: 'שלום' })),
+      await run(() => bs.executeSends(db, { ...who, kind: 'question', sends: bs.composeSends('question', { text: 'מתי?' }) })),
+    ], [[true, [['sendMessage', true, 'שלום']]], [true, [['sendMessage', true, 'מתי?']]]]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

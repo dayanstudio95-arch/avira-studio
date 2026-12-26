@@ -361,6 +361,10 @@ export async function sendBotMessage(
   return { sent: true };
 }
 
+// The price list text goes without WhatsApp's link card (2026-12-26, the owner's request): the card is built from the
+// text's first link, Instagram, which answers with its login page ("Login • Instagram"). The links still work.
+export const linkCardFor = (kind: BotSendKind) => ({ linkPreview: kind !== 'pricelist' });
+
 // Sends the price list: image-with-caption, plain text, or image plus a follow-up
 // message, whichever planPricelistSend decided.
 //
@@ -410,7 +414,7 @@ export async function sendPricelist(
   }
 
   if (plan.followUpText) {
-    const textResult = await sendWhatsApp(supabase, phone, plan.followUpText, tenantId);
+    const textResult = await sendWhatsApp(supabase, phone, plan.followUpText, tenantId, linkCardFor('pricelist'));
     if (!textResult.success) {
       console.error('[whatsappBotSend] price list text failed:', textResult.error);
       await notifyFailure(
@@ -573,7 +577,7 @@ export async function executeSends(
       });
       delivered = true;
     } else {
-      const r = await sendWhatsApp(supabase, phone, item.text, tenantId);
+      const r = await sendWhatsApp(supabase, phone, item.text, tenantId, linkCardFor(kind));
       if (!r.success) {
         await notifyFailure(
           supabase, tenantId, phone,
