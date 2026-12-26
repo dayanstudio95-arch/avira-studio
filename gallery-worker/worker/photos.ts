@@ -838,6 +838,8 @@ export function publicPhotos(viewId: string, data: PhotoData, offSets: readonly 
   return {
     sets: data.sets.filter((s) => used.has(s.id)),
     items: shown.map((i) => ({ key: i.key, name: i.name, set: i.set ?? '', ar: i.ar ?? 1.5 })),
+    // All of them together (0 = some size isn't known): the download window says how much it is.
+    bytes: shown.every((i) => i.size) ? shown.reduce((n, i) => n + i.size!, 0) : 0,
     cover: data.cover && shown.some((i) => i.key === data.cover) ? data.cover : (shown[0]?.key ?? ''),
     coverPos: data.coverPos ?? { x: 50, y: 50 },
     base: photoBase(viewId, data.gen),
@@ -1026,8 +1028,10 @@ export async function photoResponse(env: Env, settings: Settings | (() => Promis
     const noPreview = upstream.status === 415;
     const message = noPreview ? 'לתמונה הזו אין תצוגה מקדימה (HEIC או קובץ גדול מ-20MB). אפשר להוריד אותה באיכות מלאה.' : 'התמונה לא זמינה כרגע. נסו שוב בעוד כמה דקות.';
     // A saved download: the route answers with a page and a way back (downloadFailedPage).
-    if (download) throw new HttpError(noPreview ? 415 : 502, message);
-    return failure(noPreview ? 415 : 502, message);
+    // 404: the file left the folder. The couple's download goes on without it instead of trying again (§12קעג).
+    const status = noPreview ? 415 : upstream.status === 404 ? 404 : 502;
+    if (download) throw new HttpError(status, message);
+    return failure(status, message);
   }
   const headers = new Headers();
   for (const h of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges']) {
@@ -1118,6 +1122,20 @@ export function driveDownload(id: string): string {
   return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
 }
 
+/**
+ * A public Drive picture's original from Google's picture server (`=d`: the file itself, not a copy made for the
+ * screen), or null when it does not send it. The size is checked against the list's: never a smaller copy.
+ */
+async function driveOriginal(id: string, size: number | undefined, range: Record<string, string>): Promise<Response | null> {
+  const res = await fetch(`https://lh3.googleusercontent.com/d/${encodeURIComponent(id)}=d`, { headers: range, redirect: 'follow' }).catch(() => null);
+  if (!res) return null;
+  const total = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? res.headers.get('Content-Length'));
+  const type = (res.headers.get('Content-Type') ?? '').toLowerCase();
+  if (res.ok && !/^text\/|json|html/.test(type) && !(size && total && total !== size)) return res;
+  await res.body?.cancel().catch(() => {});
+  return null;
+}
+
 /** The first bytes of a photo's original, from any cloud (for capture time and colour label). */
 export function fetchOriginalStart(env: Env, settings: Settings, data: PhotoData, item: PhotoItem, origin: string, bytes = 65536): Promise<Response> {
   return fetchImage(env, settings, data, item, 'full', new Request(`${origin}/`, { headers: { Range: `bytes=0-${bytes - 1}` } }));
@@ -1146,10 +1164,20 @@ async function fetchImage(env: Env, settingsOrLoader: Settings | (() => Promise<
     if (!/^[A-Za-z0-9_-]{10,}$/.test(where)) return new Response('', { status: 404 });
     if (size === 'full') {
       const range: Record<string, string> = request.headers.get('Range') ? { Range: request.headers.get('Range')! } : {};
+      const direct = () => driveOriginal(where, item.size, range);
       const googleApiKey = typeof settingsOrLoader === 'function' ? (env.GOOGLE_API_KEY ?? '') : settingsOrLoader.googleApiKey;
       if (!googleApiKey) return fetch(driveDownload(where), { headers: range, redirect: 'follow' });
+      // Google stops answering the files API after many originals in a row (a whole wedding is ~2,500): its picture
+      // server still sends the same file (Avira, §12קעג). Without that, the photo was missing from the couple's ZIP.
       const u = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(where)}?alt=media&key=${encodeURIComponent(googleApiKey)}`;
-      return fetch(u, { headers: { Referer: `${new URL(request.url).origin}/`, ...range } });
+      const res = await fetch(u, { headers: { Referer: `${new URL(request.url).origin}/`, ...range } }).catch(() => null);
+      if (res && (res.ok || res.status === 404 || res.status === 416)) return res;
+      const other = await direct();
+      if (other) {
+        await res?.body?.cancel().catch(() => {});
+        return other;
+      }
+      return res ?? new Response('', { status: 502 });
     }
     return fetch(`https://drive.google.com/thumbnail?id=${encodeURIComponent(where)}&sz=${SIZES[size].drive}`, { redirect: 'follow' });
   }

@@ -691,7 +691,7 @@ const GALLERY_WRITABLE: (keyof GalleryFields)[] = [
   'coupleName', 'studioName', 'date', 'venue', 'days', 'expiresAt', 'hasCover', 'folderUrl', 'folderProvider', 'films',
   'photoCount', 'linkedId', 'music', 'guestId', 'password', 'downloadPin', 'printToken', 'printTokenAt', 'deletedAt', 'coverKey', 'hasThumb',
   'coverVersion', 'eventId', 'hideDate', 'hideVenue', 'guestHiddenSets', 'choiceDoneAt', 'choiceDoneCount', 'choiceToken', 'choiceGroupSentAt',
-  'photographer', 'studioFavorite',
+  'photographer', 'studioFavorite', 'driveButtonOff',
 ];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

@@ -252,9 +252,9 @@ describe('sources', () => {
     const data = { folderUrl: 'x', provider: 'mock' as const, sets: [], items: [] };
     const req = new Request('https://x/api/photos/g/k');
     const res = await photoResponse({} as never, {} as never, data, { key: 'k', name: 'a.jpg', ref: 'm:/demo/photos/01.jpg' }, 'full', req, false, 'g');
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(404);
     const odd = await photoResponse({} as never, {} as never, data, { key: 'k', name: 'a.jpg', ref: 'z:whatever' }, 'full', req, false, 'g');
-    expect(odd.status).toBe(502);
+    expect(odd.status).toBe(404);
   });
 });
 

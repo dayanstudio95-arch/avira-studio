@@ -1048,6 +1048,7 @@ function toGallery(r: Row): Gallery {
     ...(r.photographer ? { photographer: String(r.photographer) } : {}),
     ...(r.studio_favorite === true ? { studioFavorite: true } : {}),
     ...(r.sample === true ? { sample: true } : {}),
+    ...(r.drive_button_off === true ? { driveButtonOff: true } : {}),
     ...(r.drive_prev_parent ? { drivePrevParent: String(r.drive_prev_parent) } : {}),
     ...(r.event_id ? { eventId: String(r.event_id) } : {}),
     days: Number(r.days ?? 0),
@@ -1128,6 +1129,7 @@ const GALLERY_COLUMNS: Record<keyof GalleryFields, [string, (v: never) => unknow
   choiceGroupSentAt: ['choice_group_sent_at', (v?: string) => v ?? null],
   photographer: ['photographer', (v?: string) => v ?? null],
   studioFavorite: ['studio_favorite', (v?: boolean) => v === true],
+  driveButtonOff: ['drive_button_off', (v?: boolean) => v === true],
 };
 
 /** Written only when it has a value: a copy read before the column existed never clears it. */

@@ -98,6 +98,8 @@ export default function FilmsGalleryForm() {
   const [music, setMusic] = useState("");
   const [password, setPassword] = useState("");
   const [downloadPin, setDownloadPin] = useState("");
+  // The couple's "הורדה מגוגל דרייב" button (Avira, 0124): on unless turned off for this gallery.
+  const [driveButton, setDriveButton] = useState(true);
   const [songs, setSongs] = useState({ list: [], defaultId: "" });
   const [others, setOthers] = useState([]);
 
@@ -178,6 +180,7 @@ export default function FilmsGalleryForm() {
         setCover(g.hasCover ? coverUrl(g.id, Date.now(), g.previewToken) : "");
         setKind(g.kind === "photos" ? "photos" : "films");
         setMusic(g.music || "");
+        setDriveButton(g.driveButtonOff !== true);
         setEventId(g.eventId || "");
         if (g.eventId) {
           supabase
@@ -316,7 +319,7 @@ export default function FilmsGalleryForm() {
         ...(canEvents && eventTouched ? { eventId } : {}),
       };
       // A photo gallery's folder and photos are saved by the photo tools, not here.
-      const body = kind === "photos" ? { ...details, music } : { ...details, folderUrl, films };
+      const body = kind === "photos" ? { ...details, music, driveButtonOff: !driveButton } : { ...details, folderUrl, films };
       const madeBefore = created.current;
       const existing = id || madeBefore;
       const g = existing ? await filmsApi("PUT", `/api/admin/galleries/${existing}`, body) : await filmsApi("POST", "/api/admin/galleries", { ...body, kind });
@@ -681,6 +684,18 @@ export default function FilmsGalleryForm() {
                 </p>
               )}
             </div>
+            {/* A new gallery's photos go to Google Drive unless a link to another cloud is given. */}
+            {kind === "photos" && (isNew || !gallery?.folderProvider || gallery.folderProvider === "gdrive") && (
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                  <input type="checkbox" checked={driveButton} onChange={(e) => setDriveButton(e.target.checked)} data-testid="drive-button" />
+                  כפתור "הורדה מגוגל דרייב" אצל הזוג
+                </label>
+                <p className="text-xs text-gray-500">
+                  פותח לזוג את התיקייה עצמה בדרייב, והיא נשארת פתוחה למי שיש לו את הקישור גם אחרי שהגלריה נסגרת. לא מופיע בקישור לאורחים, לפני הקלדת קוד ההורדה, או כשיש בגלריה תמונות מוסתרות.
+                </p>
+              </div>
+            )}
             {guestLink && (
               <div className="space-y-1.5" data-testid="guest-link">
                 <Label className="text-gray-300">הקישור לאורחים (צפייה והורדה בלבד, בלי הלבבות והבחירות של הזוג)</Label>

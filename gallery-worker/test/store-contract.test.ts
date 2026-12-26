@@ -149,6 +149,13 @@ async function scenario(s: Store): Promise<Step[]> {
     const b = await s.getGallery(G.films);
     return [a?.photographer, a?.studioFavorite === true, listed?.photographer, listed?.studioFavorite === true, b?.photographer ?? null, b?.studioFavorite === true];
   });
+  // Avira 0124: the couple's Google Drive button, turned off for one gallery and on again.
+  await step('the Google Drive button off, then on', async () => {
+    const a = await s.patchGallery(T1, G.films, { driveButtonOff: true });
+    const read = await s.getGallery(G.films);
+    await s.patchGallery(T1, G.films, { driveButtonOff: undefined });
+    return [a?.driveButtonOff === true, read?.driveButtonOff === true, (await s.getGallery(G.films))?.driveButtonOff === true];
+  });
   // Avira 0101: the Drive helper's tasks — written, a pending one cancelled once, and the galleries reading a folder.
   await step('drive tasks: written, cancelled once; the readers of a folder', async () => {
     await s.queueDriveTasks([{ tenantId: T1, galleryId: G.films, coupleName: 'Renamed', folderId: 'folderAbcdef12345', kind: 'to_favorites' }]);

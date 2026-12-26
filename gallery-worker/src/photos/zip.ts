@@ -3,6 +3,7 @@
 // even a whole wedding fits. Elsewhere (Safari, phones) it's made in memory in parts of up to
 // 500MB, each saved as it's ready ("…-part-1.zip").
 import { downloadZip } from 'client-zip';
+import { fetchPhoto, GONE, STALL_AFTER } from './fetchPhoto';
 
 export interface ZipProgress {
   done: number;
@@ -11,6 +12,10 @@ export interface ZipProgress {
   /** Bytes written so far. */
   bytes: number;
   failed: number;
+  /** At the end: the keys of the photos that did not come, so only they are downloaded next (§12קעג). */
+  missing?: string[];
+  /** Photos that were in the folder already (folder.ts). */
+  already?: number;
 }
 
 export interface ZipItem {
@@ -81,33 +86,36 @@ export async function downloadPhotosZip(opts: {
   /** Tests: a smaller part size, and where each finished part goes (default: saved by the browser). */
   partBytes?: number;
   save?: (zip: Blob, name: string) => void;
+  /** Tests: other waits between tries. */
+  waits?: readonly number[];
 }): Promise<ZipProgress> {
   const { items, base, quality, signal, onProgress } = opts;
   const names = zipNames(items, quality === 'small');
-  const progress: ZipProgress = { done: 0, total: items.length, part: 1, bytes: 0, failed: 0 };
+  const progress: ZipProgress = { done: 0, total: items.length, part: 1, bytes: 0, failed: 0, missing: [] };
   onProgress({ ...progress });
   const size = quality === 'full' ? 'full' : 'l';
   const save = opts.save ?? saveBlob;
 
   // Up to ZIP_PARALLEL photos are downloaded ahead, and go into the ZIP in their own order. A photo
   // downloaded ahead when a part is full stays here and opens the next part: never lost (P62).
-  const ahead = new Map<number, Promise<Blob | null>>();
+  const ahead = new Map<number, ReturnType<typeof fetchPhoto>>();
   let started = 0;
   let next = 0;
-  const fetchOne = async (i: number): Promise<Blob | null> => {
-    try {
-      const r = await fetch(`${base}/${items[i].key}?s=${size}${opts.query ?? ''}`, { signal, credentials: 'same-origin' });
-      if (!r.ok) throw new Error(String(r.status));
-      // Only a picture goes into the ZIP: an error page is counted as a photo that failed (P66).
-      if (!(r.headers.get('Content-Type') ?? '').toLowerCase().startsWith('image/')) {
-        await r.body?.cancel().catch(() => {});
-        throw new Error('not a picture');
-      }
-      return await r.blob();
-    } catch {
-      return null;
+  // Many in a row that didn't come: the ZIP ends with what it has, and the rest is downloaded later.
+  let inARow = 0;
+  let partFiles = 0;
+  const stalled = () => inARow >= STALL_AFTER;
+  const finish = () => {
+    if (stalled()) {
+      // Those not asked for yet come first the next time.
+      progress.missing = [...items.slice(next).map((it) => it.key), ...progress.missing!];
+      progress.failed = progress.missing!.length;
+      progress.done = items.length;
+      onProgress({ ...progress });
     }
+    return progress;
   };
+  const fetchOne = (i: number) => fetchPhoto(`${base}/${items[i].key}?s=${size}${opts.query ?? ''}`, signal, opts.waits);
   const fill = () => {
     while (started < items.length && started < next + ZIP_PARALLEL) {
       ahead.set(started, fetchOne(started));
@@ -118,7 +126,8 @@ export async function downloadPhotosZip(opts: {
   /** The photos in order; stops a part when it reaches the size limit (in-memory parts only). */
   async function* files(limit: number) {
     let partBytes = 0;
-    while (next < items.length && partBytes < limit) {
+    partFiles = 0;
+    while (next < items.length && partBytes < limit && !stalled()) {
       if (signal.aborted) return;
       fill();
       const i = next;
@@ -127,11 +136,15 @@ export async function downloadPhotosZip(opts: {
       ahead.delete(i);
       next++;
       progress.done++;
-      if (!blob) {
+      if (!blob || blob === GONE) {
         progress.failed++;
+        progress.missing!.push(items[i].key);
+        if (!blob) inARow++;
         onProgress({ ...progress });
         continue;
       }
+      inARow = 0;
+      partFiles++;
       partBytes += blob.size;
       progress.bytes += blob.size;
       onProgress({ ...progress });
@@ -153,14 +166,16 @@ export async function downloadPhotosZip(opts: {
       await downloadZip(files(Infinity)).body!.pipeTo(out, { signal }).catch((e) => {
         if (!signal.aborted) throw e;
       });
-      return progress;
+      return finish();
     }
   }
 
   const partLimit = opts.partBytes ?? PART_BYTES;
-  while (next < items.length && !signal.aborted) {
+  while (next < items.length && !signal.aborted && !stalled()) {
     const zip = await downloadZip(files(partLimit)).blob();
     if (signal.aborted) break;
+    // Not one photo came: no empty file is saved.
+    if (!partFiles) break;
     const many = next < items.length || progress.part > 1;
     save(zip, many ? `${opts.name}-part-${progress.part}.zip` : `${opts.name}.zip`);
     if (next < items.length) {
@@ -168,5 +183,5 @@ export async function downloadPhotosZip(opts: {
       onProgress({ ...progress });
     }
   }
-  return progress;
+  return finish();
 }

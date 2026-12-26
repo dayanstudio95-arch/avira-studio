@@ -9,7 +9,7 @@ import { isIsoDate } from '../shared/event';
 import { randomId } from './auth';
 import { galleryChanges, type AlbumGuardState, type GalleryFields, type Store } from './store';
 import { publicView } from './settings';
-import type { Env, Film, Gallery, Settings } from './types';
+import type { Env, Film, Gallery, PhotoData, Settings } from './types';
 import { HttpError } from './types';
 import { READ_ONLY_REDUCE_WORDS } from './supabaseAuth';
 
@@ -42,6 +42,8 @@ export interface GalleryInput {
   guestHiddenSets?: string[];
   photographer?: string;
   studioFavorite?: boolean;
+  /** The couple's "הורדה מגוגל דרייב" button is off (0124). */
+  driveButtonOff?: boolean;
   /** A sample wedding on a photographer's page (0123): read only when the gallery is made. */
   sample?: boolean;
   days?: number;
@@ -166,6 +168,7 @@ function applyInput(g: Gallery, input: GalleryInput, settings: Settings, env: En
   if (input.photographer !== undefined) g.photographer = String(input.photographer ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || undefined;
   // Off is "not set" (as the database reads it back), so the list's copies always agree.
   if (input.studioFavorite !== undefined) g.studioFavorite = input.studioFavorite === true || undefined;
+  if (input.driveButtonOff !== undefined) g.driveButtonOff = input.driveButtonOff === true || undefined;
   if (input.guestHiddenSets !== undefined) {
     const ids = Array.isArray(input.guestHiddenSets) ? input.guestHiddenSets.map((x) => String(x ?? '').trim().slice(0, 40)).filter(Boolean) : [];
     g.guestHiddenSets = [...new Set(ids)].slice(0, 40);
@@ -439,6 +442,17 @@ export function filmsWithoutCode(g: Gallery): Set<number> {
 }
 
 /**
+ * A photo gallery's Google Drive folder, for the couple's "הורדה מגוגל דרייב" button (Avira, 0124), or ''. The folder
+ * holds every photo, so never while one is hidden; the caller gives it only to the couple, with the download code typed.
+ */
+export function driveFolderFor(g: Gallery, data: PhotoData | null): string {
+  if (kindOf(g) !== 'photos' || g.sample || g.driveButtonOff || !data || data.provider !== 'gdrive') return '';
+  if (data.items.some((i) => i.hidden)) return '';
+  const link = detectLink(data.folderUrl);
+  return link?.provider === 'gdrive' && link.kind === 'folder' ? link.canonical : '';
+}
+
+/**
  * The couple's view. Links only exist while the gallery is open. Without the download code
  * (`download` false) nothing can be downloaded and films play only in their smallest size.
  */
@@ -495,7 +509,7 @@ export function coupleView(g: Gallery, settings: Settings, env: Env, download = 
     };
   });
   // "Download all" is for film galleries only: a photo gallery's folder also holds the photos the
-  // studio hid (its couples download the shown photos as a ZIP made in the browser).
+  // studio hid (its couples download the shown photos in the browser; see driveFolderFor).
   const folder = kindOf(g) === 'films' && download;
   return {
     ...base,

@@ -22,6 +22,7 @@ import {
   buildGallery,
   closeGallery,
   coupleView,
+  driveFolderFor,
   createGallery,
   daysLeft,
   purgeGallery,
@@ -1264,8 +1265,10 @@ route('GET', '/api/watch/:id', async ({ request, env, store, params, url }) => {
     const { favBy, insta } = heartsFor(data, allHearts, allInsta);
     const guestPath = g.guestId ? pathOf(g.guestId) : '';
     // "סיימנו לבחור" (Avira, 0099): their hearts are locked until the studio reopens them.
+    // Their Google Drive folder, beside the download made in the browser (0124).
+    const folder = access.download ? driveFolderFor(g, data) : '';
     const choice = { choiceDoneAt: g.choiceDoneAt ?? '', choiceDoneCount: g.choiceDoneCount ?? 0 };
-    return json({ ...view, ...locks, slug: tenant.slug, role, guestPath, linked, photos, favorites: favoritesFrom(favBy), favBy, insta, lists, ...choice }, { headers });
+    return json({ ...view, ...locks, slug: tenant.slug, role, guestPath, linked, photos, favorites: favoritesFrom(favBy), favBy, insta, lists, ...choice, folderDownloadUrl: folder, folderProvider: folder ? ('gdrive' as const) : ('' as const) }, { headers });
   }
   return json({ ...view, ...locks, slug: tenant.slug, role, linked }, { headers });
 });

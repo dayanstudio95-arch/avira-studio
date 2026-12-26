@@ -167,6 +167,8 @@ export interface Gallery {
    * it is made and never changed; kept out of the galleries list, its numbers, the link picker and the album designer.
    */
   sample?: boolean;
+  /** Photo galleries on Google Drive: the couple's "הורדה מגוגל דרייב" button is off (Avira, 0124). */
+  driveButtonOff?: boolean;
   /** Where its Drive folder was before the Drive helper moved it into "גלריות מועדפים" (Avira 0101; read only here). */
   drivePrevParent?: string;
   /**

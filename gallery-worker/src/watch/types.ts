@@ -45,6 +45,8 @@ export interface PublicPhotos {
   coverPos?: { x: number; y: number };
   base: string;
   recommended: number;
+  /** The photos' files together, in bytes (0 = not known). */
+  bytes?: number;
   /** The slideshow song ('' = silent). */
   music?: string;
   /** Guests can find their photos with a selfie. */

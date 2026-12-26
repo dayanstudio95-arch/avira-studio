@@ -16,7 +16,6 @@ import { justify } from './justify';
 import { Slideshow } from './Slideshow';
 import { ZipDialog, type ZipGroup } from './ZipDialog';
 import { heartState, instaRecord, instaState, type FavState } from './favState';
-import { PROVIDER_NAMES } from '../../shared/providers';
 
 /**
  * The server takes at most 500 photos per request (worker/index.ts `visibleKeys`). Avira fix (2026-10-30): a bigger
@@ -533,7 +532,7 @@ function writeUrl(tab: string, photo: string, push: boolean) {
 }
 
 /** What can be downloaded together: the set that's open first, then everything, then the favourites. */
-function zipGroups(items: PublicPhoto[], sets: { id: string; name: string }[], tab: string, favs: Set<string>, list: PhotoList | null): ZipGroup[] {
+function zipGroups(items: PublicPhoto[], sets: { id: string; name: string }[], tab: string, favs: Set<string>, list: PhotoList | null, bytes?: number): ZipGroup[] {
   const groups: ZipGroup[] = [];
   if (list) {
     const inList = new Set(list.keys);
@@ -542,7 +541,7 @@ function zipGroups(items: PublicPhoto[], sets: { id: string; name: string }[], t
   const set = sets.find((x) => x.id === tab);
   if (set) groups.push({ id: set.id, label: `הסט "${set.name}"`, items: items.filter((p) => p.set === set.id) });
   if (favs.size) groups.push({ id: FAV, label: 'המועדפים', items: items.filter((p) => favs.has(p.key)) });
-  groups.push({ id: ALL, label: 'כל הגלריה', items });
+  groups.push({ id: ALL, label: 'כל הגלריה', items, bytes });
   if (tab === FAV) groups.unshift(groups.splice(groups.findIndex((g) => g.id === FAV), 1)[0]);
   return groups;
 }
@@ -1381,8 +1380,8 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           base={photos.base}
           name={data.coupleName}
           onClose={() => setZipping(false)}
-          groups={zipGroups(photos.items, photos.sets, tab, favs, openList)}
-          cloud={data.folderDownloadUrl ? { url: data.folderDownloadUrl, label: `הכל מ${/^[A-Za-z]/.test(PROVIDER_NAMES[data.folderProvider || 'dropbox']) ? '-' : ''}${PROVIDER_NAMES[data.folderProvider || 'dropbox'].replace(' (דרך האתר)', '')}` } : undefined}
+          groups={zipGroups(photos.items, photos.sets, tab, favs, openList, photos.bytes)}
+          cloud={data.folderDownloadUrl ? { url: data.folderDownloadUrl } : undefined}
         />
       )}
       {open !== null && (
