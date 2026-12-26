@@ -25,6 +25,17 @@ export function renderGalleryLink(template: string | null | undefined, vars: Rec
     .trim();
 }
 
+/**
+ * Whether the couple's message goes with WhatsApp's link card (2026-12-26, the owner's request: the gallery's cover, names
+ * and date). WhatsApp makes the card from the message's first link, so: only when that one is the studio's own gallery.
+ * A Pixieset link stays without it: with the card such messages were never delivered (2026-09-22, _shared/whatsapp.ts).
+ */
+export function hasGalleryCard(message: string, galleryBase: string): boolean {
+  const first = String(message || '').match(/https?:\/\/\S+/)?.[0] ?? '';
+  const base = String(galleryBase || '').replace(/\/+$/, '');
+  return Boolean(base) && first.startsWith(`${base}/`);
+}
+
 /** "2026-12-18T21:59:59.000Z" → "18.12.2026" (Israel's day); '' for anything else. */
 export function israelDay(iso: string | null | undefined): string {
   const d = new Date(String(iso || ''));

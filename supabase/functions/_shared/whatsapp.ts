@@ -218,7 +218,8 @@ export async function sendWhatsApp(
     // for the pixieset URL when a linked device sends it is what fails to deliver.
     //
     // The default stays TRUE: every other send keeps its card (the owner's explicit
-    // choice — only this one message was ever the problem). send-to-couple passes false.
+    // choice — only this one message was ever the problem). send-to-couple passes true only for
+    // the studio's own gallery (2026-12-26, hasGalleryCard), false for Pixieset and any other link.
     const res = await fetchWithRetry(sendUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

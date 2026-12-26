@@ -5240,5 +5240,24 @@ console.log('\n— PART 75: album group messages + list order —');
   }
 }
 
+{
+  section('the link card on the couple\'s message: only the studio\'s own gallery (2026-12-26)');
+  const gl = await loadModule('supabase/functions/_shared/galleryLinkMessage.ts', 'gl170');
+  const base = 'https://gallery.avira-studio.com';
+  const own = `${base}/avira/abc123`;
+  const guide = 'https://new.avira-studio.com/album-guide/t?v=gallery';
+  const vars = { names: 'א', link: own, expires: '1.1.2027', album_guide_link: guide };
+  check('the gallery message, default and own words (the guide after it)', [
+    gl.hasGalleryCard(gl.renderGalleryLink('', vars), base), gl.hasGalleryCard(gl.renderGalleryLink('היי\n{{link}}\n{{album_guide_link}}', vars), `${base}/`),
+  ], [true, true]);
+  check('no card: Pixieset, another link first, a look-alike address, no link, no base', [
+    gl.hasGalleryCard('https://aviramedia.pixieset.com/x/', base), gl.hasGalleryCard(`${guide}\n${own}`, base),
+    gl.hasGalleryCard('https://gallery.avira-studio.com.evil.test/a', base), gl.hasGalleryCard('שלום', base), gl.hasGalleryCard(own, ''),
+  ], [false, false, false, false, false]);
+  const { readFileSync } = await import('node:fs');
+  const fn = readFileSync(resolve(repoRoot, 'supabase/functions/send-to-couple/index.ts'), 'utf8');
+  check('send-to-couple asks it on its only send', [fn.match(/sendWhatsApp\(/g).length, fn.includes('linkPreview: hasGalleryCard(message, GALLERY_BASE)')], [1, true]);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

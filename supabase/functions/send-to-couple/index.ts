@@ -5,8 +5,11 @@
 import { handleOptions, jsonResponse } from '../_shared/cors.ts';
 import { createUserClient, getRequestUser } from '../_shared/supabaseClients.ts';
 import { sendWhatsApp } from '../_shared/whatsapp.ts';
-import { GALLERY_LINK_TEMPLATE_KEY, israelDay, renderGalleryLink } from '../_shared/galleryLinkMessage.ts';
+import { GALLERY_LINK_TEMPLATE_KEY, hasGalleryCard, israelDay, renderGalleryLink } from '../_shared/galleryLinkMessage.ts';
 import { DEFAULT_FILM_FIX_TEMPLATE, FILM_FIX_TEMPLATE_KEY, FILM_TEMPLATE_KEY, markFixSent, renderFilmMessage } from '../_shared/editorPortal.ts';
+
+// The studio's own galleries (as in gallery-choice-notify).
+const GALLERY_BASE = Deno.env.get('GALLERY_BASE_URL') || 'https://gallery.avira-studio.com';
 
 const DEFAULT_FINAL_LINK_TEMPLATE = `שלום {{names}} 😊
 האלבום/סרטון הסופי שלכם מוכן!
@@ -79,10 +82,9 @@ Deno.serve(async (req) => {
           .replace(/{{final_link}}/g, finalLink)
           .replace(/{{album_guide_link}}/g, albumGuideLink);
 
-    // No link-preview card on this message, deliberately (2026-09-22): with the card,
-    // the gallery message sat undelivered on a single tick for two couples; without it,
-    // the same text was delivered within minutes. See _shared/whatsapp.ts.
-    const result = await sendWhatsApp(supabase, phoneNumber, message, undefined, { linkPreview: false });
+    // The link-preview card: only for the studio's own gallery (2026-12-26). With a Pixieset card the message sat
+    // undelivered on a single tick for two couples (2026-09-22); without it, the same text arrived within minutes.
+    const result = await sendWhatsApp(supabase, phoneNumber, message, undefined, { linkPreview: hasGalleryCard(message, GALLERY_BASE) });
     if (!result.success) return jsonResponse({ error: result.error }, { status: 502 });
 
     let update: Record<string, unknown> = fromFilm ? { editor_done: true, film_sent_at: new Date().toISOString(), film_link: finalLink } : { final_done_manual: true };
