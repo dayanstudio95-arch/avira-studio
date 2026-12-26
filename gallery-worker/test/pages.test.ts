@@ -220,3 +220,28 @@ describe('the home-screen manifest', () => {
     expect(await manifestFor(store, '1123456789abcdef')).toBeNull();
   });
 });
+
+describe("a photographer's page (Avira, 2026-12-26)", () => {
+  const token = 'photographerToken_abcdef123';
+  const page = { id: '00000000-0000-4000-9000-0000000000b1', tenantId: T, staffName: 'יריב', token, published: true, hiddenGalleries: [], fullGalleries: [], photoPath: `${T}/p/photo.jpg` };
+  it('its card: the team\'s name and his photo; no photo: his newest wedding\'s cover; off: the plain page', async () => {
+    setup();
+    (env as unknown as { CLOUD_MOCK: string }).CLOUD_MOCK = '1';
+    store.seedTenant({ id: T, name: 'אווירה / AVIRA', displayName: '', slug: 'studio-test', photos: true });
+    store.photographerPages.set(page.id, { ...page });
+    let out = await html(`/photographer/${token}`);
+    expect(out!.text).toContain('<title>אווירה צלמים - צוות יריב</title>');
+    expect(out!.text).toContain('property="og:title" content="אווירה צלמים - צוות יריב"');
+    expect(out!.text).toContain(`property="og:image" content="https://films.test/api/photographer/${token}/img/photo"`);
+    // Reading the card is not a view.
+    expect(store.pageViews.get(page.id)).toBeUndefined();
+    store.photographerPages.set(page.id, { ...page, photoPath: '' });
+    await store.putGallery(gallery('00000000000000d1', { kind: 'photos', sample: true, photographer: 'יריב', photoCount: 3, coverKey: '0a1b2c3d' }));
+    out = await html(`/photographer/${token}`);
+    expect(out!.text).toMatch(new RegExp(`og:image" content="https://films\\.test/api/photographer/${token}/w/[A-Za-z0-9]{20}/photo/v\\d+/0a1b2c3d\\?s=md"`));
+    expect(out!.text).not.toContain('00000000000000d1');
+    store.photographerPages.set(page.id, { ...page, published: false });
+    expect(await html(`/photographer/${token}`)).toBeNull();
+    expect(await html('/photographer/unknownToken_abcdef1234')).toBeNull();
+  });
+});

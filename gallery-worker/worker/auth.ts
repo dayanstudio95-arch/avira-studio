@@ -1,5 +1,6 @@
 // Small crypto helpers: random ids and HMAC-signed tokens (Dropbox OAuth state).
 // Logins are Supabase sessions now (supabaseAuth.ts); no passwords live here.
+import { HttpError, type Env } from './types';
 
 const enc = new TextEncoder();
 
@@ -66,4 +67,11 @@ export async function verify(secret: string, token: string): Promise<string | nu
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ sig.charCodeAt(i);
   return diff === 0 ? payload : null;
+}
+
+/** Signs what the Worker hands out (passes, states, a photographer page's wedding refs). */
+export function stateSecret(env: Env): string {
+  if (env.FILMS_STATE_SECRET) return env.FILMS_STATE_SECRET;
+  if (env.CLOUD_MOCK) return 'mock-state-secret';
+  throw new HttpError(500, 'FILMS_STATE_SECRET is not configured');
 }

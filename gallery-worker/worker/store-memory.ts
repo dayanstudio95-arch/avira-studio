@@ -4,7 +4,7 @@ import type { Album } from '../shared/album';
 import { summaryFrom } from './dashboard';
 import { extendedTo, kindOf } from './galleries';
 import { applyPhotoDiff, coverOf, patchChangesShown } from './photos';
-import { defaultFilmsStudio, LIST_NAME_TAKEN, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, SLUG_CHANGES_LIMIT, SLUG_CHANGES_PER_30_DAYS, SLUG_INVALID, SLUG_KEPT_DAYS, SLUG_RESERVED, SLUG_TAKEN, listView, MAX_LISTS, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceCleanupCandidate, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type PhotoDiff, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary, termsSummary } from './store';
+import { defaultFilmsStudio, LIST_NAME_TAKEN, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, SLUG_CHANGES_LIMIT, SLUG_CHANGES_PER_30_DAYS, SLUG_INVALID, SLUG_KEPT_DAYS, SLUG_RESERVED, SLUG_TAKEN, listView, MAX_LISTS, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceCleanupCandidate, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PhotoDiff, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary, termsSummary } from './store';
 import type { Gallery, Lead, PhotoData, PhotoItem } from './types';
 import { CONNECTION_PROVIDERS } from '../shared/providers';
 import { HttpError } from './types';
@@ -142,20 +142,20 @@ export class MemoryStore implements Store {
   }
 
   /** The studio's galleries, newest first (created_at desc, id desc: SupabaseStore's order). */
-  private newest(tenantId: string): Gallery[] {
+  private newest(tenantId: string, which: GalleryScope = 'couples'): Gallery[] {
     return [...this.galleries.values()]
-      .filter((g) => g.tenantId === tenantId)
+      .filter((g) => g.tenantId === tenantId && (which === 'all' || !g.sample))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id));
   }
 
-  async listGalleries(tenantId: string) {
+  async listGalleries(tenantId: string, which: GalleryScope = 'couples') {
     this.calls++;
-    return this.newest(tenantId).map((g) => structuredClone(listView(g)));
+    return this.newest(tenantId, which).map((g) => structuredClone(listView(g)));
   }
 
-  async pageGalleries(tenantId: string, limit: number, offset: number) {
+  async pageGalleries(tenantId: string, limit: number, offset: number, which: GalleryScope = 'couples') {
     this.calls++;
-    const all = this.newest(tenantId);
+    const all = this.newest(tenantId, which);
     const n = Math.max(1, Math.min(1000, Math.floor(limit)));
     const from = Math.max(0, Math.floor(offset));
     return { galleries: all.slice(from, from + n).map((g) => structuredClone(listView(g))), total: all.length };

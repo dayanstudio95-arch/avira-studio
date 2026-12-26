@@ -42,6 +42,8 @@ export interface GalleryInput {
   guestHiddenSets?: string[];
   photographer?: string;
   studioFavorite?: boolean;
+  /** A sample wedding on a photographer's page (0123): read only when the gallery is made. */
+  sample?: boolean;
   days?: number;
   expiresAt?: string;
   folderUrl?: string;
@@ -221,7 +223,7 @@ function applyInput(g: Gallery, input: GalleryInput, settings: Settings, env: En
 }
 
 export async function createGallery(store: Store, env: Env, settings: Settings, input: GalleryInput, tenantId: string): Promise<Gallery> {
-  await checkEvent(store, tenantId, input);
+  if (input.sample !== true) await checkEvent(store, tenantId, input);
   const g = buildGallery(env, settings, input, tenantId);
   await store.putGallery(g);
   return g;
@@ -247,6 +249,12 @@ export function buildGallery(env: Env, settings: Settings, input: GalleryInput, 
     views: 0,
     downloads: 0,
   };
+  if (g.kind === 'photos' && input.sample === true) {
+    // On the page of the photographer it names, and nowhere else: without one it would never show.
+    if (!String(input.photographer ?? '').trim()) throw new HttpError(400, 'צריך לבחור צלם לחתונה לדוגמה');
+    g.sample = true;
+    input = { ...input, eventId: undefined };
+  }
   applyInput(g, { days: settings.defaultDays, ...input }, settings, env);
   return g;
 }
@@ -263,6 +271,8 @@ async function patch(store: Store, g: Gallery, fields: GalleryFields): Promise<G
  * so a form saved at the same moment as another change (a password, the trash, a print link) keeps it.
  */
 export async function updateGallery(store: Store, env: Env, settings: Settings, g: Gallery, input: GalleryInput, opts: { onlyLower?: boolean } = {}): Promise<Gallery> {
+  // A sample wedding (0123) belongs to no event and needs no star: it is on the page because it is a sample.
+  if (g.sample) input = { ...input, eventId: undefined, studioFavorite: undefined };
   if (input.eventId !== undefined && (input.eventId || undefined) !== g.eventId) await checkEvent(store, g.tenantId, input);
   const before = structuredClone(g);
   applyInput(g, input, settings, env);

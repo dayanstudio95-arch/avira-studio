@@ -44,7 +44,7 @@ function when(iso) {
 // Tagging and details for one conversation. Desktop: a column. Phone: a bottom sheet.
 export default function ContactPanel({
   conversation, lead, labels, convLabelIds, activity, labelsById,
-  onSetType, onSetStage, onToggleLabel, onCreateLead, onToggleBot, onToggleOptOut, onArchive, onPin, onScheduleMeeting,
+  onSetType, onSetStage, onToggleLabel, onCreateLead, onToggleBot, onToggleOptOut, onArchive, onPin, onScheduleMeeting, eventDate = null,
 }) {
   const c = conversation;
   const { user } = useAuth();
@@ -151,7 +151,7 @@ export default function ContactPanel({
       )}
       {["client", "past_client"].includes(c.contactType) && <ClientActionsCard key={c.id} conversation={c} />}
       {["unknown", "lead", "client", "past_client"].includes(c.contactType) && (canSeeStaff || user?.role === "lead_coordinator") && (
-        <SendPhotographerPageButton key={`pp-${c.id}`} conversation={c} names={(linked && lead.coupleNames) || c.coupleNames || ""} />
+        <SendPhotographerPageButton key={`pp-${c.id}`} conversation={c} names={(linked && lead.coupleNames) || c.coupleNames || ""} date={eventDate} />
       )}
       {onScheduleMeeting && (
         <button type="button" onClick={onScheduleMeeting} className="w-full rounded-xl border border-gray-700 bg-gray-900 py-3 text-sm font-semibold text-gray-100 hover:border-yellow-500">

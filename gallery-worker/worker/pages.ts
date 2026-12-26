@@ -9,6 +9,8 @@ import { photoPath } from '../shared/photoUrl';
 import { viewerGallery } from './access';
 import { isExpired, kindOf } from './galleries';
 import { studioNameOf } from './settings';
+import { isPageToken, pageTitle, pageWeddings, weddingRef } from './photographerPage';
+import { stateSecret } from './auth';
 import { getStudioPage } from './studio';
 import type { Store, TenantInfo } from './store';
 import type { Env, Gallery } from './types';
@@ -25,6 +27,7 @@ interface Meta {
 }
 
 const GALLERY_PATH = /^\/(?:watch|[^/]+)\/([a-f0-9]{16})\/?$/;
+const PHOTOGRAPHER_PATH = /^\/photographer\/([A-Za-z0-9_-]{20,64})\/?$/;
 const STUDIO_PATH = /^\/([a-z0-9][a-z0-9-]{1,40})\/?$/;
 /** First path parts that are the app's own pages, never a studio. */
 const RESERVED = new Set(['watch', 'accessibility', 'print', 'api', 'assets', 'demo', 'models']);
@@ -67,6 +70,23 @@ async function galleryMeta(store: Store, id: string): Promise<Meta | null> {
   };
 }
 
+/**
+ * A photographer's page (2026-12-26, the owner's request): "אווירה צלמים - צוות יריב" with his photo — without one, the
+ * cover of his newest wedding there. Reading it for the card is not a view of the page.
+ */
+async function photographerMeta(env: Env, store: Store, token: string): Promise<Meta | null> {
+  const page = isPageToken(token) ? await store.getPhotographerPage(token) : null;
+  if (!page || !page.published || page.token !== token) return null;
+  const tenant = await liveTenant(store, page.tenantId, 'photos');
+  if (!tenant) return null;
+  let image = page.photoPath ? `/api/photographer/${token}/img/photo` : undefined;
+  if (!image) {
+    const g = (await pageWeddings(store, page)).find((x) => x.coverKey);
+    if (g) image = `/api/photographer/${token}/w/${await weddingRef(stateSecret(env), page.id, g.id)}/photo/v${g.photosGen ?? 0}/${g.coverKey}?s=md`;
+  }
+  return { title: pageTitle(page, studioNameOf(tenant)), description: 'חתונות שצילמנו והמלצות של זוגות', image };
+}
+
 async function studioMeta(store: Store, tenantId: string): Promise<Meta | null> {
   const tenant = await liveTenant(store, tenantId);
   if (!tenant) return null;
@@ -89,8 +109,10 @@ function shortDate(value: string): string {
 
 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** Where a page lives: a couple's gallery, a studio page, or neither. */
-export function pageKind(pathname: string): { gallery: string } | { studio: string } | null {
+/** Where a page lives: a couple's gallery, a photographer's page, a studio page, or none of them. */
+export function pageKind(pathname: string): { gallery: string } | { photographer: string } | { studio: string } | null {
+  const p = PHOTOGRAPHER_PATH.exec(pathname);
+  if (p) return { photographer: p[1] };
   const g = GALLERY_PATH.exec(pathname);
   if (g) return { gallery: g[1] };
   const st = STUDIO_PATH.exec(pathname);
@@ -116,6 +138,7 @@ export async function pageWithMeta(request: Request, env: Env, store: Store): Pr
   if (!kind) return null;
   let meta: Meta | null;
   if ('gallery' in kind) meta = await galleryMeta(store, kind.gallery);
+  else if ('photographer' in kind) meta = await photographerMeta(env, store, kind.photographer);
   else {
     const tenantId = await store.tenantIdBySlug(kind.studio);
     if (!tenantId) return movedStudio(store, kind.studio, url);

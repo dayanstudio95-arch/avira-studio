@@ -15,7 +15,7 @@ import WhatsAppFollowUpSettingsDialog from "@/components/whatsapp/WhatsAppFollow
 import MeetingDialog from "@/components/meetings/MeetingDialog";
 import MeetingsList, { useMeetings, MEETINGS_KEY } from "@/components/meetings/MeetingsList";
 import { nextSoon, kindLabel as meetingKindLabel, utcToIsraelParts, todayIsrael } from "@/lib/meetings";
-import { shortCoupleNames } from "@/lib/chatModel";
+import { eventDateFor, shortCoupleNames } from "@/lib/chatModel";
 import { useChatData } from "@/components/chat/useChatData";
 import { useThread } from "@/components/chat/useThread";
 import ChatSidebar from "@/components/chat/ChatSidebar";
@@ -417,6 +417,8 @@ export default function ChatApp() {
     onArchive: () => run(data.actions.setArchived(one, !active.archivedAt), () => (active.archivedAt ? "הוחזר מהארכיון" : "הועבר לארכיון · יחזור לבד כשיכתבו שוב")),
     onPin: () => run(data.actions.setPinned(one, !active.pinnedAt), () => (active.pinnedAt ? "בוטלה הנעיצה" : "ננעץ למעלה")),
     onScheduleMeeting: () => openMeetingFor(active),
+    // The date the bar at the top of the thread checks ("שליחת דף צלם" shows who is free then).
+    eventDate: eventDateFor(active, activeLead, thread.timeline)?.date || null,
     onCreateLead: () => {
       const c = active;
       const notes = [];

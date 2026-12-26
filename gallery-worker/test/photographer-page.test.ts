@@ -4,7 +4,7 @@
 // counted, and nothing at all once the page is off. Synthetic photos only.
 import { describe, expect, it } from 'vitest';
 import worker from '../worker/index';
-import { weddingPhotos } from '../worker/photographerPage';
+import { pageTitle, weddingPhotos } from '../worker/photographerPage';
 import { photoKey } from '../worker/photos';
 import { storeFor } from '../worker/store';
 import type { MemoryStore } from '../worker/store-memory';
@@ -98,6 +98,64 @@ describe("the photographer's page", () => {
     expect((await call(`/api/photographer/${token}`)).status).toBe(404);
     expect((await call(`/api/photographer/${token}/img/photo`)).status).toBe(404);
     expect((await call('/api/photographer/short')).status).toBe(404);
+  });
+});
+
+describe('a sample wedding (0123)', () => {
+  const admin = (tid: string) => ({ Authorization: `Bearer test:u1:${tid}:owner`, 'Content-Type': 'application/json' });
+  const send = (method: string, path: string, tid: string, body?: unknown) =>
+    worker.fetch(new Request(`https://films.test${path}`, { method, headers: admin(tid), ...(body ? { body: JSON.stringify(body) } : {}) }), env);
+
+  it('on its photographer\'s page whole and without a star, once it has photos; nowhere among the couples\' galleries', async () => {
+    const { store, gallery, page, tid, token, call } = await setup();
+    const couple = await gallery({ photographer: 'יריב' });
+    const made = await send('POST', '/api/admin/galleries', tid, { kind: 'photos', sample: true, photographer: 'יריב', coupleName: 'נועה לוי ואיתי כהן', venue: 'שפיים', date: '2025-06-12', eventId: '11111111-1111-4111-8111-111111111111' });
+    expect(made.status).toBe(200);
+    const g = (await made.json()) as { id: string; sample?: boolean; eventId?: string };
+    expect(g.sample).toBe(true);
+    expect(g.eventId).toBeUndefined();
+    const weddings = async () => ((await (await call(`/api/photographer/${token}`)).json()) as { weddings: { ref: string; names: string; full: boolean }[] }).weddings;
+    expect(await weddings()).toEqual([]);
+    const items = Array.from({ length: 45 }, (_, k) => ({ key: photoKey(`m:/x/${k}.jpg`), name: `${k}.jpg`, ref: `m:/x/${k}.jpg` }));
+    await store.savePhotos(tid, g.id, { folderUrl: '', provider: 'mock', sets: [], items });
+    await store.patchGallery(tid, g.id, { photoCount: 45, coverKey: items[0].key });
+    const [w] = await weddings();
+    expect(w).toMatchObject({ names: 'נועה & איתי', full: true });
+    // Every photo of it, not the first 40.
+    expect(((await (await call(`/api/photographer/${token}/w/${w.ref}`)).json()) as { items: unknown[] }).items).toHaveLength(45);
+    // The lists of the couples' galleries never have it; "דפי צלמים" asks for all.
+    const ids = async (path: string) => ((await (await send('GET', path, tid)).json()) as { items?: { id: string }[] } & { id: string }[]);
+    expect((await ids('/api/admin/galleries?limit=100&offset=0')).items!.map((x) => x.id)).toEqual([couple.id]);
+    expect((await ids('/api/admin/galleries')).map((x) => x.id)).toEqual([couple.id]);
+    expect((await ids('/api/admin/galleries/options')).map((x) => x.id)).toEqual([couple.id]);
+    expect((await ids('/api/admin/galleries?limit=100&offset=0&which=all')).items!.map((x) => x.id).sort()).toEqual([couple.id, g.id].sort());
+    // Off the page like any wedding; removed: gone, and back when restored.
+    page.hiddenGalleries.push(g.id);
+    expect(await weddings()).toEqual([]);
+    page.hiddenGalleries.length = 0;
+    expect((await send('DELETE', `/api/admin/galleries/${g.id}`, tid)).status).toBe(200);
+    expect(await weddings()).toEqual([]);
+    expect((await send('POST', `/api/admin/galleries/${g.id}/restore`, tid)).status).toBe(200);
+    expect(await weddings()).toHaveLength(1);
+    // An edit can neither star it nor tie it to an event, nor turn a couple's gallery into a sample.
+    const put = (await (await send('PUT', `/api/admin/galleries/${g.id}`, tid, { coupleName: 'נועה ואיתי', studioFavorite: true, eventId: '11111111-1111-4111-8111-111111111111' })).json()) as Gallery;
+    expect(put).toMatchObject({ coupleName: 'נועה ואיתי', sample: true });
+    expect(put.studioFavorite).toBeUndefined();
+    expect(put.eventId).toBeUndefined();
+    expect(((await (await send('PUT', `/api/admin/galleries/${couple.id}`, tid, { sample: true })).json()) as Gallery).sample).toBeUndefined();
+  });
+
+  it('needs a photographer', async () => {
+    const { tid } = await setup();
+    expect((await send('POST', '/api/admin/galleries', tid, { kind: 'photos', sample: true, coupleName: 'נועה ואיתי' })).status).toBe(400);
+  });
+});
+
+describe('the name the couple sees', () => {
+  it("the studio's team, not the photographer alone", () => {
+    expect(pageTitle({ staffName: 'יריב' }, 'אווירה / AVIRA')).toBe('אווירה צלמים - צוות יריב');
+    expect(pageTitle({ staffName: 'אני (דניאל)', displayName: 'דניאל' }, 'אווירה / AVIRA')).toBe('אווירה צלמים - צוות דניאל');
+    expect(pageTitle({ staffName: 'דן' }, 'Brothers')).toBe('Brothers - צוות דן');
   });
 });
 

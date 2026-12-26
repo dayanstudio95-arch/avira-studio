@@ -56,7 +56,7 @@ function Progress({ done, total, children, testId }) {
   );
 }
 
-export default function PhotosEditor({ galleryId, initialFolder = "", coupleName = "", coupleUrl = "", guestUrl = "", guestHiddenSets = [], eventId = null, date = "" }) {
+export default function PhotosEditor({ galleryId, initialFolder = "", coupleName = "", coupleUrl = "", guestUrl = "", guestHiddenSets = [], eventId = null, date = "", sample = "" }) {
   const [data, setData] = useState(null);
   // "העלאה מהמחשב לגוגל דרייב" or a link (Avira, 2026-11-03, 0109); with photos, the upload opens on a click.
   const [source, setSource] = useState("drive");
@@ -380,7 +380,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
     );
   }
 
-  const drivePanel = <DriveUploadPanel galleryId={galleryId} coupleName={coupleName} date={date} eventId={eventId} existingFolderUrl={folder} />;
+  const drivePanel = <DriveUploadPanel galleryId={galleryId} coupleName={coupleName} date={date} eventId={eventId} existingFolderUrl={folder} sample={sample} />;
   const sourceTabs = (
     <div className="flex gap-1.5 text-sm">
       {[["drive", "העלאה מהמחשב לגוגל דרייב"], ["link", "יש לי כבר קישור"]].map(([id, label]) => (
@@ -619,10 +619,12 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
         <section className={card}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-semibold text-white">התמונות ({count("all").toLocaleString("he-IL")})</h2>
-            <span className={favs.size ? "text-green-300 text-sm" : "text-gray-400 text-sm"} data-testid="fav-summary">
-              ♥ הזוג סימן {favs.size}
-              {byPerson.length > 0 && <span className="text-gray-500"> ({byPerson.map(([w, n]) => `${w || "ללא שם"} ${n}`).join(" · ")})</span>}
-            </span>
+            {!sample && (
+              <span className={favs.size ? "text-green-300 text-sm" : "text-gray-400 text-sm"} data-testid="fav-summary">
+                ♥ הזוג סימן {favs.size}
+                {byPerson.length > 0 && <span className="text-gray-500"> ({byPerson.map(([w, n]) => `${w || "ללא שם"} ${n}`).join(" · ")})</span>}
+              </span>
+            )}
           </div>
           {folderRow("טעינה מחדש")}
           <p className="text-xs text-gray-500">
@@ -958,7 +960,8 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
         </div>
       </section>
 
-      <div className={pair}>
+      {/* A sample wedding (0123) has no couple: no album and no face search. */}
+      {!sample && <div className={pair}>
         <AlbumCard
           galleryId={galleryId}
           albumUrl={coupleUrl && data.previewToken ? `${coupleUrl}/album?pt=${encodeURIComponent(data.previewToken)}` : ""}
@@ -977,7 +980,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
             return save({ faceSearch: on });
           }}
         />
-      </div>
+      </div>}
 
       {viewKey && (
         <PhotoViewer

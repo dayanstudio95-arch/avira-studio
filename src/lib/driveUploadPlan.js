@@ -93,6 +93,12 @@ export function galleryFolderName(coupleName, date) {
   return shown ? `${name} ${shown}` : name;
 }
 
+/** The system's folder for the sample weddings of the photographers' pages (0123), apart from the couples' galleries. */
+export const SAMPLES_FOLDER = "חתונות לדוגמה";
+
+/** "אביהו · נועה ואיתי 12/6/26" — a sample wedding's folder: never the name of a couple's own gallery folder. */
+export const sampleFolderName = (photographer, coupleName, date) => `${String(photographer || "").replace(/\s+/g, " ").trim() || "צלם"} · ${galleryFolderName(coupleName, date)}`;
+
 /** Where the Drive helper files it: ["גלריות אווירה 2026", "גלריות 11/2026"] (as _shared/driveHelper.ts galleryDrivePath), or null. */
 export function drivePath(date) {
   const m = String(date || "").match(/^(\d{4})-(\d{2})-\d{2}/);

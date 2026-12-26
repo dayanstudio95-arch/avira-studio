@@ -228,10 +228,10 @@ export interface Store {
    * Every gallery of the studio for its list, newest first, with the list's fields only (listView: no
    * password, download code, print token or guests' id), read page by page (fix plan P70).
    */
-  listGalleries(tenantId: string): Promise<Gallery[]>;
+  listGalleries(tenantId: string, which?: GalleryScope): Promise<Gallery[]>;
   /** One page of that list (`offset` from the newest) and how many galleries the studio has in all. */
-  pageGalleries(tenantId: string, limit: number, offset: number): Promise<{ galleries: Gallery[]; total: number }>;
-  /** Every gallery of the studio in a few fields, for the hub's gallery link picker (newest first). */
+  pageGalleries(tenantId: string, limit: number, offset: number, which?: GalleryScope): Promise<{ galleries: Gallery[]; total: number }>;
+  /** Every couple's gallery of the studio in a few fields, for the hub's gallery link picker (newest first). */
   galleryOptions(tenantId: string): Promise<GalleryOption[]>;
   /** This studio's galleries among `ids`, in one read (at most 50; ids of another studio are left out). */
   getGalleries(tenantId: string, ids: string[]): Promise<Gallery[]>;
@@ -540,6 +540,8 @@ export const GALLERY_LIST_FIELDS = [
   'choiceDoneAt', 'choiceDoneCount', 'photographer', 'studioFavorite', 'folderProvider',
   // 0102: what the photographer page shows of a wedding.
   'hideDate', 'hideVenue',
+  // 0123: a sample wedding of a photographer's page.
+  'sample',
 ] as const satisfies readonly (keyof Gallery)[];
 
 /** A gallery as the list reads it (MemoryStore's copy of SupabaseStore's column list). */
@@ -667,7 +669,9 @@ export const MAX_LISTS = 20;
 export const LIST_NAME_TAKEN = 'כבר יש רשימה בשם הזה';
 
 /** Gallery fields patchGallery may write: never the id, studio, kind, creation time, the counters or the photo versions. */
-export type GalleryFields = Partial<Omit<Gallery, 'id' | 'tenantId' | 'kind' | 'createdAt' | 'views' | 'downloads' | 'guestViews' | 'photosVersion' | 'photosVisibleVersion' | 'photosGen' | 'facesOffAt' | 'drivePrevParent'>>;
+export type GalleryFields = Partial<Omit<Gallery, 'id' | 'tenantId' | 'kind' | 'createdAt' | 'views' | 'downloads' | 'guestViews' | 'photosVersion' | 'photosVisibleVersion' | 'photosGen' | 'facesOffAt' | 'drivePrevParent' | 'sample'>>;
+/** Which galleries a list reads: the couples' (everywhere, by default), or also the sample weddings of the photographers' pages (0123). */
+export type GalleryScope = 'couples' | 'all';
 export type CountedEvent = 'view' | 'download' | 'guest_view';
 /** patchGallery writes only while these still hold: a value, or null = still empty. */
 /** setSlug's refusals (P73, the trigger on tenants in 0134): the same words from both stores. */

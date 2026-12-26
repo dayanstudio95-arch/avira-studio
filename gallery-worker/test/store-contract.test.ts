@@ -339,6 +339,14 @@ async function scenario(s: Store): Promise<Step[]> {
   await step('the list: its fields only, newest first', () => s.listGalleries(T1));
   await step('a page and the total', () => s.pageGalleries(T1, 2, 1));
   await step('link picker options', () => s.galleryOptions(T1));
+  // A sample wedding of a photographer's page (Avira 0123): only where it is asked for, never in the numbers.
+  await s.putGallery(gallery('d0000000000000b9', T1, { kind: 'photos', sample: true, photographer: 'יריב', createdAt: '2026-09-05T12:00:00.000Z' }));
+  await step('a sample wedding: not in the list, the pages or the options', async () => [
+    (await s.listGalleries(T1)).some((g) => g.sample), (await s.pageGalleries(T1, 50, 0)).total, (await s.galleryOptions(T1)).length,
+  ]);
+  await step('a sample wedding: read with all, and by its id', async () => [
+    (await s.listGalleries(T1, 'all')).filter((g) => g.sample).map((g) => g.id), (await s.pageGalleries(T1, 50, 0, 'all')).total, (await s.getGallery('d0000000000000b9'))?.sample,
+  ]);
   await step('patch several with a guard', async () => (await s.patchGalleries(T1, [...P, G.films], { venue: 'Garden' }, { deletedAt: null })).sort());
   await step('patch several from another studio', () => s.patchGalleries(T2, [P[0]], { venue: 'X' }));
   const seen = (await s.getGalleries(T1, [P[0]]))[0].expiresAt;

@@ -5259,5 +5259,17 @@ console.log('\n— PART 75: album group messages + list order —');
   check('send-to-couple asks it on its only send', [fn.match(/sendWhatsApp\(/g).length, fn.includes('linkPreview: hasGalleryCard(message, GALLERY_BASE)')], [1, true]);
 }
 
+{
+  section('photographers\' pages: sample weddings and who is free on the couple\'s date (2026-12-26, 0123)');
+  const pc = await loadModule('src/lib/photographerChoice.js', 'pc171');
+  const pages = [{ id: 1, staff_name: 'אני (דניאל)' }, { id: 2, staff_name: 'יריב' }, { id: 3, staff_name: 'ג׳וני' }];
+  const ids = (x) => [x.free.map((p) => p.id), x.busy.map((p) => p.id), x.known, pc.firstChoice(x)?.id ?? null];
+  check('the free ones first; the first free one is chosen', ids(pc.splitByAvailability(pages, ['אני (דניאל) ', 'ג׳וני', 'סלבה'])), [[2], [1, 3], true, 2]);
+  check('all booked: still sendable; nobody booked', [ids(pc.splitByAvailability(pages, pages.map((p) => p.staff_name))), ids(pc.splitByAvailability(pages, []))], [[[], [1, 2, 3], true, 1], [[1, 2, 3], [], true, 1]]);
+  check('no date or no answer: one list, never called free', [ids(pc.splitByAvailability(pages, null)), ids(pc.splitByAvailability(null, undefined))], [[[1, 2, 3], [], false, 1], [[], [], false, null]]);
+  const du = await loadModule('src/lib/driveUploadPlan.js', 'du171');
+  check('a sample\'s Drive folder is never the couple\'s own', [du.sampleFolderName('אביהו', 'נועה ואיתי', '2026-06-12'), du.sampleFolderName('אביהו', 'נועה ואיתי', '') !== du.galleryFolderName('נועה ואיתי', '')], ['אביהו · נועה ואיתי 12/6/26', true]);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

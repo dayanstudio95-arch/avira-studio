@@ -45,10 +45,29 @@ export async function weddingRef(secret: string, pageId: string, galleryId: stri
   return (await hmac(secret, `photographer|${pageId}|${galleryId}`)).replace(/[^A-Za-z0-9]/g, '').slice(0, 20);
 }
 
-/** The page's weddings, newest first: starred photo galleries of this photographer (or the event's "צלם 1"), not hidden. */
+/**
+ * The page's name as the couple sees it, on the page and on its WhatsApp card (2026-12-26, the owner's words: "אווירה
+ * צלמים - צוות יריב", not "יריב, צלם חתונות" — they book the studio's team, not one man). Avira's couples know it as
+ * "אווירה צלמים"; its name in the system is "אווירה / AVIRA". Another studio: its own name.
+ */
+export function pageTitle(page: Pick<PhotographerPage, 'displayName' | 'staffName'>, studioName: string): string {
+  const brand = studioName.includes('אווירה') ? 'אווירה צלמים' : studioName.trim();
+  const team = `צוות ${(page.displayName || page.staffName).trim()}`;
+  return brand ? `${brand} - ${team}` : team;
+}
+
+/** Whether a wedding opens whole: the studio opened it, or it is a sample (0123: its photos were chosen for this page). */
+export const showsAll = (page: Pick<PhotographerPage, 'fullGalleries'>, g: Pick<Gallery, 'id' | 'sample'>) => g.sample === true || page.fullGalleries.includes(g.id);
+
+/**
+ * The page's weddings, newest first: this photographer's (the gallery's, or the event's "צלם 1") starred photo galleries
+ * and his sample weddings (0123; not while they are still empty), without those taken off the page.
+ */
 export async function pageWeddings(store: Store, page: PhotographerPage): Promise<Gallery[]> {
   const hidden = new Set(page.hiddenGalleries);
-  const starred = (await store.listGalleries(page.tenantId)).filter((g) => kindOf(g) === 'photos' && !g.deletedAt && g.studioFavorite === true && !hidden.has(g.id));
+  const starred = (await store.listGalleries(page.tenantId, 'all')).filter(
+    (g) => kindOf(g) === 'photos' && !g.deletedAt && (g.sample ? (g.photoCount ?? 0) > 0 : g.studioFavorite === true) && !hidden.has(g.id),
+  );
   const askEvents = starred.filter((g) => !g.photographer && g.eventId).map((g) => g.eventId!);
   const byEvent = askEvents.length ? await store.eventPhotographers(page.tenantId, askEvents) : {};
   return starred

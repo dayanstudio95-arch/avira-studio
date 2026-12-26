@@ -1,7 +1,7 @@
 // Store backed by the StudioOS Supabase database, called over its REST API with
 // the service role (RLS bypassed). Every query is scoped by tenant_id explicitly.
 import type { Album, AlbumTemplate } from '../shared/album';
-import { defaultFilmsStudio, GALLERY_LIST_FIELDS, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, KEYS_PER_DELETE, LIST_NAME_TAKEN, SLUG_CHANGES_LIMIT, SLUG_INVALID, SLUG_RESERVED, SLUG_TAKEN, type Access, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceChunkRead, type FaceCleanupCandidate, type FacePlan, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type PatchedPhotos, type PhotoDiff, type PhotoItemRead, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary } from './store';
+import { defaultFilmsStudio, GALLERY_LIST_FIELDS, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, KEYS_PER_DELETE, LIST_NAME_TAKEN, SLUG_CHANGES_LIMIT, SLUG_INVALID, SLUG_RESERVED, SLUG_TAKEN, type Access, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceChunkRead, type FaceCleanupCandidate, type FacePlan, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PatchedPhotos, type PhotoDiff, type PhotoItemRead, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary } from './store';
 import type { Film, Gallery, Lead, MusicTrack, PhotoData, PhotoItem, Review, StudioPage } from './types';
 import { randomId } from './auth';
 import { HttpError } from './types';
@@ -251,20 +251,20 @@ export class SupabaseStore implements Store {
     return r ? toGallery(r) : null;
   }
 
-  async listGalleries(tenantId: string): Promise<Gallery[]> {
-    return (await this.allRows(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}&select=${LIST_COLUMNS}&order=created_at.desc,id.desc`)).map(toGallery);
+  async listGalleries(tenantId: string, which: GalleryScope = 'couples'): Promise<Gallery[]> {
+    return (await this.allRows(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}${scopeFilter(which)}&select=${LIST_COLUMNS}&order=created_at.desc,id.desc`)).map(toGallery);
   }
 
-  async pageGalleries(tenantId: string, limit: number, offset: number): Promise<{ galleries: Gallery[]; total: number }> {
+  async pageGalleries(tenantId: string, limit: number, offset: number, which: GalleryScope = 'couples'): Promise<{ galleries: Gallery[]; total: number }> {
     const n = Math.max(1, Math.min(ROWS_PER_PAGE, Math.floor(limit)));
-    const res = await this.req(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}&select=${LIST_COLUMNS}&order=created_at.desc,id.desc&limit=${n}&offset=${Math.max(0, Math.floor(offset))}`, { prefer: 'count=exact' });
+    const res = await this.req(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}${scopeFilter(which)}&select=${LIST_COLUMNS}&order=created_at.desc,id.desc&limit=${n}&offset=${Math.max(0, Math.floor(offset))}`, { prefer: 'count=exact' });
     if (!res.ok) throw new Error(`supabase /rest/v1/films_galleries: ${res.status} ${(await res.text()).slice(0, 200)}`);
     const rows = (await res.json()) as Row[];
     return { galleries: rows.map(toGallery), total: countOf(res, rows.length) };
   }
 
   async galleryOptions(tenantId: string): Promise<GalleryOption[]> {
-    const rows = await this.allRows(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}&select=id,kind,couple_name,event_date,deleted_at&order=created_at.desc,id.desc`);
+    const rows = await this.allRows(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(tenantId)}${scopeFilter('couples')}&select=id,kind,couple_name,event_date,deleted_at&order=created_at.desc,id.desc`);
     return rows.map((r) => ({
       id: String(r.id),
       kind: r.kind === 'photos' ? 'photos' : 'films',
@@ -1003,6 +1003,9 @@ function countOf(res: Response, got: number): number {
   return m ? Number(m[1]) : got;
 }
 
+/** The couples' galleries only, unless the sample weddings (0123) are asked for too. */
+const scopeFilter = (which: GalleryScope) => (which === 'all' ? '' : '&sample=is.false');
+
 /** Gallery ids only in their own shape (16 hex): nothing else ever reaches an address. */
 function galleryIds(ids: string[]): string[] {
   return [...new Set(ids.map(String))].filter((id) => /^[a-f0-9]{16}$/.test(id));
@@ -1044,6 +1047,7 @@ function toGallery(r: Row): Gallery {
     ...(r.choice_group_sent_at ? { choiceGroupSentAt: String(r.choice_group_sent_at) } : {}),
     ...(r.photographer ? { photographer: String(r.photographer) } : {}),
     ...(r.studio_favorite === true ? { studioFavorite: true } : {}),
+    ...(r.sample === true ? { sample: true } : {}),
     ...(r.drive_prev_parent ? { drivePrevParent: String(r.drive_prev_parent) } : {}),
     ...(r.event_id ? { eventId: String(r.event_id) } : {}),
     days: Number(r.days ?? 0),
@@ -1086,7 +1090,7 @@ const LIST_COLUMN: Partial<Record<keyof Gallery, string>> = {
   deletedAt: 'deleted_at', coverKey: 'cover_key', hasThumb: 'has_thumb', views: 'views', guestViews: 'guest_views', downloads: 'downloads',
   coverVersion: 'cover_version', photosGen: 'photos_gen', eventId: 'event_id',
   choiceDoneAt: 'choice_done_at', choiceDoneCount: 'choice_done_count', photographer: 'photographer', studioFavorite: 'studio_favorite',
-  folderProvider: 'folder_provider', hideDate: 'hide_date', hideVenue: 'hide_venue',
+  folderProvider: 'folder_provider', hideDate: 'hide_date', hideVenue: 'hide_venue', sample: 'sample',
 };
 const LIST_COLUMNS = GALLERY_LIST_FIELDS.map((k) => LIST_COLUMN[k]).join(',');
 
@@ -1148,6 +1152,7 @@ function fromGallery(g: Gallery): Row {
     tenant_id: g.tenantId,
     created_at: g.createdAt,
     kind: g.kind ?? 'films',
+    sample: g.sample === true,
     ...galleryColumns(fields as GalleryFields),
     // views/downloads are left to films_count_event; never overwritten from a stale copy.
     updated_at: new Date().toISOString(),

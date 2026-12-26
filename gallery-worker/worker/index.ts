@@ -3,7 +3,7 @@
 //    with their Supabase session (Authorization: Bearer). Data lives in Supabase.
 //  - Couples and visitors: /api/watch/*, /api/studio/*, /api/cover/* — public pages
 //    and video streaming. Every stream re-checks the gallery's expiry.
-import { randomId, randomToken, sign, verify } from './auth';
+import { randomId, randomToken, sign, verify, stateSecret } from './auth';
 import { checkFilmLinks, LINK_CHECK_CRON, nightly, type LinkCheckReport, type NightlyReport } from './cleanup';
 import { staffPagesRun } from './staffPages';
 import { dashboard } from './dashboard';
@@ -38,7 +38,7 @@ import {
 import { applyPhotoEdits, cachedPreview, cachedSize, chosenLost, cleanWho, coverOf, downloadFailedPage, editPhotos, favoritesFrom, fetchOriginalStart, heartsFor, listPhotos, mergePhotoData, nextGen, photoDoc, photoKey, photoResponse, publicPhotos, readsThroughDropbox, sharedLinkReplaced, withoutPreviewWarning } from './photos';
 import { askedVersion, choicePhotoBase, photoBase, photoPath, printPhotoBase } from '../shared/photoUrl';
 import { queueDriveTrash, queueStarMove, STARRED_WORDS } from './driveTasks';
-import { isPageToken, pageWeddings, PHOTOGRAPHER_BUCKET, weddingCard, weddingPhotos, weddingRef, type PhotographerPage } from './photographerPage';
+import { isPageToken, pageTitle, pageWeddings, showsAll, PHOTOGRAPHER_BUCKET, weddingCard, weddingPhotos, weddingRef, type PhotographerPage } from './photographerPage';
 import { guestSetsOnFirstLoad, hasOwnAlbumCopy, samePhotos, studioSetFrom, withStudioSet, type StudioAlbumSet } from './albumSet';
 import { exifTakenAt, normalizeLabel, pictureKind, xmpLabel } from '../shared/exif';
 import { datesBatchSize } from '../shared/photosets';
@@ -122,12 +122,6 @@ async function shortHash(text: string): Promise<string> {
 
 function redirectUri(url: URL): string {
   return `${url.origin}/api/admin/dropbox/callback`;
-}
-
-function stateSecret(env: Env): string {
-  if (env.FILMS_STATE_SECRET) return env.FILMS_STATE_SECRET;
-  if (env.CLOUD_MOCK) return 'mock-state-secret';
-  throw new HttpError(500, 'FILMS_STATE_SECRET is not configured');
 }
 
 function hubUrl(env: Env, url: URL): string {
@@ -310,18 +304,20 @@ route('POST', '/api/admin/check-link', async ({ request, env, store }) => {
 /**
  * The studio's galleries, newest first, with the list's fields only (P70: no password, download code, print
  * token or guests' id). Without `limit`/`offset` every gallery, as before (read page by page); with them one
- * page and the total: `{ items, total }` (the hub reads pages of 500).
+ * page and the total: `{ items, total }` (the hub reads pages of 500). `which=all`: also the sample weddings of the
+ * photographers' pages (0123), for "דפי צלמים".
  */
 route('GET', '/api/admin/galleries', async ({ request, env, store, url }) => {
   const me = await requireStudioAdmin(request, store);
   const limit = url.searchParams.get('limit');
   const offset = url.searchParams.get('offset');
+  const which = url.searchParams.get('which') === 'all' ? 'all' : 'couples';
   const version = versionOf(await store.getTenant(me.tenantId));
-  if (limit === null && offset === null) return json(await withThumbs(env, (await store.listGalleries(me.tenantId)).map(listRow), version));
+  if (limit === null && offset === null) return json(await withThumbs(env, (await store.listGalleries(me.tenantId, which)).map(listRow), version));
   const n = Number(limit ?? GALLERIES_PAGE);
   const from = Number(offset ?? 0);
   if (!Number.isInteger(n) || n < 1 || n > 1000 || !Number.isInteger(from) || from < 0) throw new HttpError(400, 'בקשה לא תקינה');
-  const { galleries, total } = await store.pageGalleries(me.tenantId, n, from);
+  const { galleries, total } = await store.pageGalleries(me.tenantId, n, from, which);
   return json({ items: await withThumbs(env, galleries.map(listRow), version), total });
 });
 
@@ -697,8 +693,8 @@ route('POST', '/api/admin/galleries/:id/photos/load', async ({ request, env, sto
   try {
     const { before, data } = await savePhotoData(store, g, (old) => {
       const merged = mergePhotoData(fresh, old);
-      // The studio's album-choice folder from the settings, at the end (Avira, albumSet.ts).
-      const next = withStudioSet({ ...merged, gen: nextGen(old, merged) }, films.albumSet, old);
+      // The studio's album-choice folder from the settings, at the end (Avira, albumSet.ts); never on a sample wedding (0123).
+      const next = withStudioSet({ ...merged, gen: nextGen(old, merged) }, g.sample ? undefined : films.albumSet, old);
       if (chosen && old) {
         const { lost, total } = chosenLost(chosen, old, next);
         if (lost * 10 > total) throw new LoadNeedsConfirm(lost, total);
@@ -2075,7 +2071,7 @@ async function photographerWedding(env: Env, store: Store, page: PhotographerPag
   if (!g || g.deletedAt) throw new HttpError(404, 'החתונה לא נמצאה');
   const doc = await photoDoc(store, g);
   const data = doc?.data ?? null;
-  const full = page.fullGalleries.includes(g.id);
+  const full = showsAll(page, g);
   const cache = doc && doc.version === g.photosVersion ? { visible: g.photosVisibleVersion ?? 0, gen: g.photosGen ?? 0 } : undefined;
   return { g, data, full, photos: weddingPhotos(data, g, full), cache };
 }
@@ -2090,7 +2086,7 @@ route('GET', '/api/photographer/:token', async ({ env, store, params, waitUntil 
   const cards = await Promise.all(
     weddings.map(async (g) => {
       const ref = await weddingRef(secret, page.id, g.id);
-      const card = weddingCard(g, ref, page.fullGalleries.includes(g.id));
+      const card = weddingCard(g, ref, showsAll(page, g));
       return { ...card, cover: card.cover ? `${pagePhotoBase(params.token, ref, g.photosGen)}/${card.cover}?s=md` : '' };
     }),
   );
@@ -2101,6 +2097,7 @@ route('GET', '/api/photographer/:token', async ({ env, store, params, waitUntil 
   return json(
     {
       name: page.displayName || page.staffName,
+      title: pageTitle(page, s.studioName),
       bio: page.bio ?? '',
       photoUrl: page.photoPath ? `/api/photographer/${params.token}/img/photo` : '',
       studioName: s.studioName,

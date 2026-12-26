@@ -11,6 +11,8 @@ import { generateRawToken } from "@/lib/albumTokens";
 import { compressImageForThumb } from "@/lib/imageCompress";
 import { formatDateShort } from "@/lib/dates";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
+import { NewSample, SampleRow } from "@/components/films/SampleWeddings";
+import { subscribe } from "@/lib/driveUpload";
 import FilmsNotConfigured from "@/components/films/FilmsNotConfigured";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,7 +21,8 @@ import { Input } from "@/components/ui/input";
 // asks to see his work: his photo and a few words, the weddings he shot that the studio starred ★ (each shows its
 // teaser; "גלריה מלאה" opens the whole gallery for one wedding), and what couples said — typed, or a screenshot of
 // their WhatsApp message. The gallery Worker serves /photographer/<token>; this screen edits photographer_pages and
-// photographer_testimonials (the studio's own rows, RLS) and the photographer-pages bucket.
+// photographer_testimonials (the studio's own rows, RLS) and the photographer-pages bucket. 2026-12-26: also sample
+// weddings ("חתונה לדוגמה", 0123; src/components/films/SampleWeddings.jsx) — photos of an old wedding added here.
 
 const BUCKET = "photographer-pages";
 const inputCls = "bg-gray-800 border-gray-700 text-white";
@@ -55,15 +58,18 @@ export default function PhotographerPages() {
   const [testimonials, setTestimonials] = useState([]);
   const [galleries, setGalleries] = useState([]);
   const [byEvent, setByEvent] = useState({});
+  const [samples, setSamples] = useState([]);
+  const [jobs, setJobs] = useState([]); // the uploads running now (a sample's row shows its own)
 
   const load = async () => {
     const [staff, p, t, list] = await Promise.all([
       supabase.from("staff_members").select("name, role").eq("role", "photographer").order("order_index"),
       supabase.from("photographer_pages").select("*").order("created_at"),
       supabase.from("photographer_testimonials").select("*").order("sort").order("created_at"),
-      readAllGalleries((path) => filmsApi("GET", path)).catch(() => []),
+      readAllGalleries((path) => filmsApi("GET", `${path}&which=all`)).catch(() => []),
     ]);
-    const photoGalleries = (list || []).filter((g) => g.kind === "photos" && !g.deletedAt);
+    setSamples((list || []).filter((g) => g.sample));
+    const photoGalleries = (list || []).filter((g) => g.kind === "photos" && !g.deletedAt && !g.sample);
     setPages(p.data || []);
     setTestimonials(t.data || []);
     setGalleries(photoGalleries);
@@ -78,6 +84,13 @@ export default function PhotographerPages() {
   useEffect(() => {
     if (filmsConfigured()) load();
   }, []);
+
+  // A sample's photos are in: its row gets its cover and count.
+  const doneIds = jobs.filter((j) => j.sample && j.phase === "done").map((j) => j.id).join();
+  useEffect(() => (filmsConfigured() ? subscribe((list) => setJobs([...list])) : undefined), []);
+  useEffect(() => {
+    if (doneIds) load();
+  }, [doneIds]);
 
   if (!filmsConfigured()) return <FilmsNotConfigured />;
 
@@ -98,7 +111,7 @@ export default function PhotographerPages() {
         <div>
           <h1 className="text-2xl font-bold text-white">דפי צלמים</h1>
           <p className="text-sm text-gray-400 mt-1">
-            דף לכל צלם, לזוג שמבקש לראות עבודות: תמונה, כמה מילים, החתונות שסימנתם ★ ושהוא הצלם שלהן (כל חתונה מציגה את הטיזר), והמלצות. שולחים את הקישור בוואטסאפ, או מהצ'אט עם הליד ("שליחת דף צלם").
+            דף לכל צלם, לזוג שמבקש לראות עבודות: תמונה, כמה מילים, חתונות לדוגמה שמעלים כאן, חתונות שסימנתם ★ ברשימת הגלריות (מוצג הטיזר), והמלצות. שולחים את הקישור בוואטסאפ, או מהצ'אט עם הליד ("שליחת דף צלם").
           </p>
         </div>
         {names === null ? (
@@ -117,6 +130,9 @@ export default function PhotographerPages() {
                 tenantId={tenant?.id}
                 testimonials={testimonials.filter((t) => t.page_id === page.id)}
                 weddings={galleries.filter((g) => g.studioFavorite && same(g.photographer || byEvent[g.eventId]?.photographer, page.staff_name))}
+                samples={samples.filter((g) => same(g.photographer, page.staff_name))}
+                jobs={jobs}
+                onSample={(next) => setSamples((list) => (list.some((g) => g.id === next.id) ? list.map((g) => (g.id === next.id ? next : g)) : [next, ...list]))}
                 onPage={(next) => setPages((ps) => ps.map((p) => (p.id === next.id ? next : p)))}
                 onTestimonials={(fn) => setTestimonials(fn)}
               />
@@ -137,7 +153,8 @@ export default function PhotographerPages() {
   );
 }
 
-function PageCard({ page, tenantId, testimonials, weddings, onPage, onTestimonials }) {
+function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSample, onPage, onTestimonials }) {
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState("");
   const [draft, setDraft] = useState({ display_name: page.display_name || "", bio: page.bio || "" });
   const [newT, setNewT] = useState({ body: "", couple_name: "", file: null });
@@ -259,7 +276,9 @@ function PageCard({ page, tenantId, testimonials, weddings, onPage, onTestimonia
         </label>
         <div className="space-y-3">
           <div className="space-y-1">
-            <div className="text-sm text-gray-300">השם בדף</div>
+            <div className="text-sm text-gray-300">
+              השם בדף <span className="text-xs text-gray-500">— הזוג רואה: אווירה צלמים - צוות {draft.display_name.trim() || page.staff_name}</span>
+            </div>
             <Input value={draft.display_name} maxLength={80} onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} onBlur={() => draft.display_name !== (page.display_name || "") && patch({ display_name: draft.display_name.trim() || null })} className={inputCls} />
           </div>
           <div className="space-y-1">
@@ -279,9 +298,40 @@ function PageCard({ page, tenantId, testimonials, weddings, onPage, onTestimonia
       </div>
 
       <div className="space-y-2">
-        <div className="text-sm text-gray-300">חתונות בדף — הגלריות שסימנתם ★ ו{page.staff_name} הצלם שלהן</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm text-gray-300">חתונות בדף: חתונות לדוגמה שהעליתם כאן, וגלריות שסימנתם ★ ו{page.staff_name} הצלם שלהן</div>
+          {!adding && (
+            <Button size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" onClick={() => setAdding(true)} data-testid="sample-add">
+              <Plus className="w-4 h-4 ml-1" /> הוספת חתונה לדוגמה
+            </Button>
+          )}
+        </div>
+        {adding && (
+          <NewSample
+            photographer={page.staff_name}
+            onClose={() => setAdding(false)}
+            onMade={(g) => {
+              setAdding(false);
+              onSample(g);
+            }}
+          />
+        )}
+        {samples.length > 0 && (
+          <div className="divide-y divide-gray-800 rounded-lg border border-gray-800">
+            {samples.map((g) => (
+              <SampleRow
+                key={g.id}
+                g={g}
+                job={[...jobs].reverse().find((j) => j.galleryId === g.id)}
+                shown={!(page.hidden_galleries || []).includes(g.id)}
+                onToggle={() => toggleIn("hidden_galleries", g.id)}
+                onChanged={onSample}
+              />
+            ))}
+          </div>
+        )}
         {weddings.length === 0 ? (
-          <p className="text-xs text-gray-500">אין עדיין. ברשימת הגלריות סמנו ★ לחתונות שרוצים להראות (ושהצלם שלהן {page.staff_name}).</p>
+          samples.length === 0 && <p className="text-xs text-gray-500">אין עדיין. מוסיפים חתונה לדוגמה מהכפתור, או מסמנים ★ ברשימת הגלריות לחתונות של {page.staff_name}.</p>
         ) : (
           <div className="divide-y divide-gray-800 rounded-lg border border-gray-800">
             {weddings.map((g) => {
@@ -293,16 +343,19 @@ function PageCard({ page, tenantId, testimonials, weddings, onPage, onTestimonia
                     <input type="checkbox" checked={shown} onChange={() => toggleIn("hidden_galleries", g.id)} data-testid="pp-wedding-shown" />
                     {g.coupleName} <span className="text-xs text-gray-500">{formatDateShort(g.date)}</span>
                   </label>
-                  <button
-                    type="button"
-                    disabled={!shown}
-                    onClick={() => toggleIn("full_galleries", g.id)}
-                    className={`rounded-full border px-2.5 py-0.5 text-xs ${full ? "border-brand-400 bg-brand-400/15 text-brand-300" : "border-gray-700 text-gray-400"} disabled:opacity-40`}
-                    title="כבוי: רק הטיזר. דלוק: כל הגלריה (בלי הסטים שחסומים לאורחים)"
-                    data-testid="pp-wedding-full"
-                  >
-                    {full ? "גלריה מלאה" : "רק טיזר"}
-                  </button>
+                  <span className="flex items-center gap-2">
+                    <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-xs text-amber-300">★ מהגלריות</span>
+                    <button
+                      type="button"
+                      disabled={!shown}
+                      onClick={() => toggleIn("full_galleries", g.id)}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${full ? "border-brand-400 bg-brand-400/15 text-brand-300" : "border-gray-700 text-gray-400"} disabled:opacity-40`}
+                      title="כבוי: רק הטיזר. דלוק: כל הגלריה (בלי הסטים שחסומים לאורחים)"
+                      data-testid="pp-wedding-full"
+                    >
+                      {full ? "גלריה מלאה" : "רק טיזר"}
+                    </button>
+                  </span>
                 </div>
               );
             })}

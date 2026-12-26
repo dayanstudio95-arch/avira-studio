@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import { supabase } from "@/api/supabaseClient";
 import { filmsApi } from "@/lib/filmsApi";
-import { alreadyThere, galleryFolderName, MATERIAL_ROLES } from "@/lib/driveUploadPlan";
+import { alreadyThere, galleryFolderName, MATERIAL_ROLES, sampleFolderName, SAMPLES_FOLDER } from "@/lib/driveUploadPlan";
 import { processGallery } from "@/lib/photoProcessing";
 import { peopleText, uploadMarks } from "@/lib/photoProcessingPlan";
 import { colorPlan, DRIVE_GREEN, DRIVE_RED } from "@/lib/driveColors";
@@ -155,6 +155,15 @@ async function folderIn(parentId, name) {
   return (await drive("?fields=id", { method: "POST", body: { name, mimeType: FOLDER_MIME, parents: [parentId] } })).id;
 }
 
+/**
+ * A sample wedding's folder (0123): always a new one, in "גלריות אווירה › חתונות לדוגמה". Never found by name — the same
+ * couple may have a gallery of their own in Drive, or an older sample whose photos must not come back.
+ */
+async function sampleFolder(rootId, name) {
+  const parent = await folderIn(rootId, SAMPLES_FOLDER);
+  return (await drive("?fields=id", { method: "POST", body: { name, mimeType: FOLDER_MIME, parents: [parent] } })).id;
+}
+
 async function filesIn(folderId) {
   const out = [];
   let page = "";
@@ -248,8 +257,10 @@ async function sendPhoto(job, item, parentId, onBytes) {
  * folder when it already has one the system made (more photos into it), else a new one in "גלריות אווירה".
  * `ready` = { count, bytes }: nothing to send — the photographers uploaded the photos themselves (their own page,
  * 2026-12-24) and folderId is the event's folder: it is shared, filed and loaded into the new gallery, as after an upload.
+ * `sample` = the photographer's name: a sample wedding for his page (0123) — a folder of its own, not filed by its date
+ * among the couples' galleries and not coloured "not sent to the couple yet".
  */
-export function startUpload({ galleryId, galleryKind = "photos", coupleName, date, eventId = null, roles = [], people = [], later = [], plan, folderId = null, ready = null }) {
+export function startUpload({ galleryId, galleryKind = "photos", coupleName, date, eventId = null, roles = [], people = [], later = [], plan, folderId = null, ready = null, sample = "" }) {
   const old = jobFor(galleryId);
   if (old && isOpen(old)) throw new Error("כבר יש העלאה לגלריה הזו");
   const items = plan.files.map((f) => ({ ...f, set: f.dir[0] || "", dirKey: f.dir.join("/") }));
@@ -258,7 +269,8 @@ export function startUpload({ galleryId, galleryKind = "photos", coupleName, dat
     galleryId,
     galleryKind,
     coupleName,
-    folderName: galleryFolderName(coupleName, date),
+    folderName: sample ? sampleFolderName(sample, coupleName, date) : galleryFolderName(coupleName, date),
+    sample,
     date,
     eventId,
     roles,
@@ -337,10 +349,10 @@ async function run(job) {
   try {
     patch(job, { phase: "preparing", error: "" });
     const t = await getToken();
-    if (!job.folderId) job.folderId = await eventFolder(t.rootFolderId, job.folderName);
+    if (!job.folderId) job.folderId = await (job.sample ? sampleFolder : eventFolder)(t.rootFolderId, job.folderName);
     job.folderUrl = `https://drive.google.com/drive/folders/${job.folderId}`;
     await shareFolder(job);
-    await fileFolder(job);
+    if (!job.sample) await fileFolder(job);
     // Every folder that was dropped, as it was, and what is already in each (stopped half way: only what is missing goes).
     const parents = { "": job.folderId };
     for (const it of job.items) {
@@ -480,6 +492,8 @@ async function finish(job) {
   await shareFolder(job);
   const result = await loadIntoGallery(job);
   const loaded = result === "ok";
+  // A sample's folder is not in drive_tasks (uploadFolderOf): kept on the gallery, so "טעינה מחדש" there finds it.
+  if (job.sample && !loaded) await filmsApi("PUT", `/api/admin/galleries/${job.galleryId}`, { folderUrl: job.folderUrl }).catch(() => {});
   job.note =
     result === "failed"
       ? `התמונות בדרייב, אבל עוד לא נטענו לגלריה. בעמוד הגלריה לוחצים "${job.hadFolder ? "טעינה מחדש" : "לטעון את התמונות מהדרייב"}".`
@@ -508,8 +522,12 @@ async function finish(job) {
     const { data: ev } = await supabase.from("events").select("final_done_manual").eq("id", job.eventId).maybeSingle();
     sentAlready = ev?.final_done_manual === true;
   }
-  await colorFolder(job.folderId, sentAlready);
+  if (!job.sample) await colorFolder(job.folderId, sentAlready);
   patch(job, { phase: "done", loaded, marked, laterLeft: later, finishedAt: Date.now() });
+  if (job.sample) {
+    if (loaded) toast.success(`החתונה של ${job.coupleName} בדף של ${job.sample}: ${job.total.toLocaleString("he-IL")} תמונות`);
+    return;
+  }
   if (job.ready) {
     if (loaded) toast.success(`הגלריה של ${job.coupleName} נוצרה: ${job.total.toLocaleString("he-IL")} תמונות שהצלמים העלו`);
     return;

@@ -14,6 +14,8 @@ interface Wedding {
 
 interface PageData {
   name: string;
+  /** "אווירה צלמים - צוות יריב". */
+  title: string;
   bio: string;
   photoUrl: string;
   studioName: string;
@@ -57,7 +59,7 @@ export function PhotographerPage() {
     api<PageData>('GET', `/api/photographer/${token}`)
       .then((d) => {
         setData(d);
-        document.title = `${d.name} · ${d.studioName}`;
+        document.title = d.title;
       })
       .catch((e: Error) => setError(e.message));
   }, [token]);
@@ -92,7 +94,7 @@ export function PhotographerPage() {
     );
   if (!data) return <div className="screen screen-center muted">טוען…</div>;
 
-  const wa = data.whatsapp ? `https://wa.me/${data.whatsapp}?text=${encodeURIComponent(`היי, ראיתי את העבודות של ${data.name} ואשמח לשמוע פרטים 😊`)}` : '';
+  const wa = data.whatsapp ? `https://wa.me/${data.whatsapp}?text=${encodeURIComponent(`היי, ראיתי את העבודות של צוות ${data.name} ואשמח לשמוע פרטים 😊`)}` : '';
   const items = open?.d?.items ?? [];
 
   return (
@@ -106,17 +108,14 @@ export function PhotographerPage() {
           <section style={{ textAlign: 'center', padding: '1rem 1.25rem 2rem', maxWidth: 560, margin: '0 auto' }}>
             {data.photoUrl && <img src={data.photoUrl} alt={data.name} style={{ width: 120, height: 120, borderRadius: '50%', objectFit: 'cover', border: '2px solid var(--gold-dim)' }} data-testid="pp-photo" />}
             <h1 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '2rem', margin: '0.75rem 0 0.25rem' }} data-testid="pp-name">
-              {data.name}
+              {data.title}
             </h1>
-            <div className="muted" style={{ fontSize: '0.9rem' }}>
-              צלם · {data.studioName}
-            </div>
             {data.bio && <p style={{ lineHeight: 1.8, marginTop: '1rem', whiteSpace: 'pre-line' }}>{data.bio}</p>}
           </section>
 
           {data.weddings.length > 0 && (
             <section style={{ maxWidth: 1100, margin: '0 auto', padding: '0 1rem 2rem' }}>
-              <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.4rem', textAlign: 'center', margin: '0 0 1rem' }}>חתונות שצילמתי</h2>
+              <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.4rem', textAlign: 'center', margin: '0 0 1rem' }}>חתונות שצילמנו</h2>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
                 {data.weddings.map((w) => (
                   <button key={w.ref} type="button" onClick={() => openWedding(w)} style={{ textAlign: 'right', background: 'var(--panel)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden', color: 'inherit', padding: 0 }} data-testid="pp-wedding">

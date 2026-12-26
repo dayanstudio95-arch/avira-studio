@@ -162,6 +162,11 @@ export interface Gallery {
   photographer?: string;
   /** The studio's own favourite (a star in the list, Avira 0100). */
   studioFavorite?: boolean;
+  /**
+   * A sample wedding on a photographer's page (Avira, 0123): photos of an old wedding, no couple and no event. Set when
+   * it is made and never changed; kept out of the galleries list, its numbers, the link picker and the album designer.
+   */
+  sample?: boolean;
   /** Where its Drive folder was before the Drive helper moved it into "גלריות מועדפים" (Avira 0101; read only here). */
   drivePrevParent?: string;
   /**

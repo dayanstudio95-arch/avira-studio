@@ -369,6 +369,22 @@ export default function FilmsGalleryForm() {
     );
   }
 
+  // A sample wedding of a photographer's page (0123): only its photos — it has no couple, no link and nothing to send. Its
+  // names, venue and date are edited on the page itself ("דפי צלמים").
+  if (gallery?.sample) {
+    return (
+      <div className="min-h-screen bg-gray-950 p-4 md:p-8" dir="rtl" data-testid="sample-gallery">
+        <Link to="/photos/photographers" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-white">
+          <ArrowRight className="w-4 h-4" />
+          חזרה לדפי צלמים
+        </Link>
+        <h1 className="mt-3 text-2xl font-bold text-white">{gallery.coupleName}</h1>
+        <p className="mb-5 mt-1 text-sm text-gray-400">חתונה לדוגמה בדף של {gallery.photographer}. תמונה שמסתירים כאן יורדת גם מהדף.</p>
+        <PhotosEditor galleryId={gallery.id} initialFolder={gallery.folderUrl || ""} coupleName={gallery.coupleName} date={gallery.date} sample={gallery.photographer || "צלם"} />
+      </div>
+    );
+  }
+
   const link = gallery ? coupleLink(slug, gallery.id) : "";
   // "Open as the couple" skips the password and the download code (a 12-hour studio pass).
   const previewLink = gallery ? studioPreviewLink(slug, gallery.id, gallery.previewToken) : "";

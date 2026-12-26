@@ -5,7 +5,7 @@ import { Camera, FolderDown, FolderPlus, Loader2, PlugZap, Upload, X } from "luc
 import { supabase } from "@/api/supabaseClient";
 import { appFolderOf, connectDrive, dismissUpload, driveQuota, driveStatus, isOpen, jobFor, startUpload, subscribe } from "@/lib/driveUpload";
 import { filesFromDrop, filesFromInput } from "@/lib/droppedFiles";
-import { addPicked, defaultUploadRoles, drivePath, galleryFolderName, photosText, planUpload, READ_DEPTH, sizeText, teamPhotographers, withoutFolder } from "@/lib/driveUploadPlan";
+import { addPicked, defaultUploadRoles, drivePath, galleryFolderName, photosText, planUpload, READ_DEPTH, sampleFolderName, SAMPLES_FOLDER, sizeText, teamPhotographers, withoutFolder } from "@/lib/driveUploadPlan";
 import { DriveJobButtons, DriveJobProgress } from "@/components/DriveUploadPill";
 
 // "העלאה מהמחשב לגוגל דרייב" on a photo gallery (Avira, 2026-11-03, the owner's request; src/lib/driveUpload.js): the
@@ -15,7 +15,7 @@ import { DriveJobButtons, DriveJobProgress } from "@/components/DriveUploadPill"
 // 2026-11-10: folders picked / dropped one after another join one list (one upload), each with an "X".
 // `galleryId` null = a new gallery not saved yet: `onReady({ plan, roles, people, later })` hands the choice to the form,
 // which starts the upload once the gallery is made (null when nothing is chosen).
-export default function DriveUploadPanel({ galleryId = null, coupleName = "", date = "", eventId = null, existingFolderUrl = "", onReady = null }) {
+export default function DriveUploadPanel({ galleryId = null, coupleName = "", date = "", eventId = null, existingFolderUrl = "", onReady = null, sample = "" }) {
   const location = useLocation();
   const [status, setStatus] = useState(null); // { connected, email } | { failed }
   // Every file chosen so far ({ path, size, file }), from every folder picked or dropped.
@@ -112,7 +112,7 @@ export default function DriveUploadPanel({ galleryId = null, coupleName = "", da
 
   const start = () => {
     try {
-      startUpload({ galleryId, coupleName, date, eventId, roles, people, later: later.filter((r) => roles.includes(r)), plan, folderId: target.folderId });
+      startUpload({ galleryId, coupleName, date, eventId, roles, people, later: later.filter((r) => roles.includes(r)), plan, folderId: target.folderId, sample });
       setPicked([]);
     } catch (e) {
       toast.error(e.message);
@@ -218,10 +218,10 @@ export default function DriveUploadPanel({ galleryId = null, coupleName = "", da
           <p className="text-xs text-gray-400">
             יעלה לדרייב אל:{" "}
             <span className="text-gray-200">
-              {target.folderId ? `התיקייה של הגלריה בדרייב (מוסיף אליה)` : [...(drivePath(date) || ["גלריות אווירה"]), galleryFolderName(coupleName, date)].join(" › ")}
+              {target.folderId ? `התיקייה של הגלריה בדרייב (מוסיף אליה)` : (sample ? ["גלריות אווירה", SAMPLES_FOLDER, sampleFolderName(sample, coupleName, date)] : [...(drivePath(date) || ["גלריות אווירה"]), galleryFolderName(coupleName, date)]).join(" › ")}
             </span>
             {!target.folderId && existingFolderUrl && target.checked && <span className="block text-amber-300">לגלריה כבר יש קישור לתיקייה אחרת. ההעלאה תיצור תיקייה חדשה בדרייב, והגלריה תיטען ממנה.</span>}
-            {!target.folderId && drivePath(date) && !(status.helperVersion >= 2) && (
+            {!sample && !target.folderId && drivePath(date) && !(status.helperVersion >= 2) && (
               <span className="block text-amber-300" data-testid="drive-helper-old">
                 כדי שהתיקייה תעבור לשם, מעדכנים פעם אחת את עוזר הדרייב: הגדרות ← חיבורים ← עוזר הדרייב ← "צור סקריפט חדש", ומדביקים אותו ב-script.google.com במקום הקודם. עד אז היא מחכה ב"גלריות אווירה".
               </span>
@@ -268,7 +268,7 @@ export default function DriveUploadPanel({ galleryId = null, coupleName = "", da
           {plan.deep > 0 && <p className="text-xs text-amber-300">{photosText(plan.deep)} יותר מ-{READ_DEPTH} תיקיות פנימה: הן יעלו לדרייב, אבל הגלריה לא תקרא אותן.</p>}
           {plan.skipped > 0 && <p className="text-xs text-gray-500">{plan.skipped === 1 ? "קובץ אחד שאינו תמונה לא יעלה." : `${plan.skipped.toLocaleString("he-IL")} קבצים שאינם תמונות לא יעלו.`}</p>}
 
-          <div>
+          {!sample && <div>
             <p className="mb-1.5 text-xs text-gray-400">של מי החומרים? (מצוות האירוע, כמו בסטטוס עבודה)</p>
             {team.length ? (
               <div className="flex flex-col gap-2">
@@ -312,7 +312,7 @@ export default function DriveUploadPanel({ galleryId = null, coupleName = "", da
                 כשההעלאה מסתיימת, מי שסימנת "כל החומרים שלו" נצבע בירוק בסטטוס עבודה. מי שסימנת "יהיו עוד בהמשך" נשאר אדום, ובסוף יופיע כפתור לסמן אותו.
               </p>
             )}
-          </div>
+          </div>}
 
           {!onReady && (
             <div className="flex flex-wrap items-center gap-3">

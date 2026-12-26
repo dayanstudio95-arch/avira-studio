@@ -7,10 +7,13 @@ import { base44 } from "@/api/base44Client";
 import { supabase } from "@/api/supabaseClient";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { FILMS_BASE_URL } from "@/lib/filmsApi";
+import { formatDateWithWeekday } from "@/lib/chatModel";
+import { firstChoice, splitByAvailability } from "@/lib/photographerChoice";
 
 // "שליחת דף צלם" from the chat (2026-11-02, the owner's request; 0102): a couple who asks to see a photographer's work
 // gets his page (גלריות ← דפי צלמים) — the message from template "template_photographer_page", shown first and
-// editable, sent into this chat, like "שלח חוזה בוואטסאפ".
+// editable, sent into this chat, like "שלח חוזה בוואטסאפ". 2026-12-26: who is free on the couple's date comes first
+// (`date` = the date the conversation's top bar shows; photographers_booked_on, 0123).
 export const DEFAULT_PHOTOGRAPHER_PAGE_MESSAGE =
   "היי {{names}} 😊\nכמו שביקשתם, הנה הדף של {{photographer}} — חתונות שצילמנו והמלצות של זוגות:\n{{link}}\nנשמח לשמוע מה דעתכם! אווירה סטודיו";
 
@@ -23,9 +26,10 @@ export function photographerPageMessage(template, { names, photographer, link })
     .replace(/[ \t]{2,}/g, " ");
 }
 
-export default function SendPhotographerPageButton({ conversation, names }) {
+export default function SendPhotographerPageButton({ conversation, names, date = null }) {
   const qc = useQueryClient();
   const [pages, setPages] = useState(null);
+  const [booked, setBooked] = useState(null); // names on events that day; null = no date, or not known
   const [pageId, setPageId] = useState("");
   const [template, setTemplate] = useState("");
   const [text, setText] = useState("");
@@ -41,9 +45,10 @@ export default function SendPhotographerPageButton({ conversation, names }) {
   const start = async () => {
     setLoading(true);
     try {
-      const [{ data, error }, settings] = await Promise.all([
+      const [{ data, error }, settings, day] = await Promise.all([
         supabase.from("photographer_pages").select("id, staff_name, display_name, token").eq("published", true).order("created_at"),
         base44.entities.AppSetting.filter({ key: "template_photographer_page" }),
+        date ? supabase.rpc("photographers_booked_on", { p_date: date, p_lead_id: conversation?.matchedLeadId || null }) : null,
       ]);
       if (error) throw error;
       if (!data?.length) {
@@ -51,9 +56,11 @@ export default function SendPhotographerPageButton({ conversation, names }) {
         return;
       }
       const raw = settings?.[0]?.value?.trim() || DEFAULT_PHOTOGRAPHER_PAGE_MESSAGE;
+      const taken = day && !day.error && Array.isArray(day.data) ? day.data : null;
+      setBooked(taken);
       setPages(data);
       setTemplate(raw);
-      fill(data, data[0].id, raw);
+      fill(data, firstChoice(splitByAvailability(data, taken)).id, raw);
     } catch (e) {
       toast.error("לא הצלחנו להכין את ההודעה", { description: e?.message });
     } finally {
@@ -81,6 +88,25 @@ export default function SendPhotographerPageButton({ conversation, names }) {
     }
   };
 
+  const split = splitByAvailability(pages, booked);
+  const choices = (list, busy) => (
+    <div className="mb-2 flex flex-wrap gap-1.5">
+      {list.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          aria-pressed={p.id === pageId}
+          onClick={() => fill(pages, p.id, template)}
+          className={`rounded-full px-3 py-1 text-sm ${p.id === pageId ? "bg-yellow-400 font-semibold text-gray-900" : `border text-gray-300 ${busy ? "border-dashed border-gray-600" : "border-gray-700"}`}`}
+          data-testid="photographer-page-choice"
+          data-busy={busy ? "1" : "0"}
+        >
+          {p.display_name || p.staff_name}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <>
       <button
@@ -105,20 +131,24 @@ export default function SendPhotographerPageButton({ conversation, names }) {
                 </button>
               </div>
               <p className="mb-2 text-xs text-gray-400">ההודעה מהתבנית "שליחת דף צלם". אפשר לערוך לפני השליחה.</p>
-              {pages.length > 1 && (
-                <div className="mb-2 flex flex-wrap gap-1.5">
-                  {pages.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => fill(pages, p.id, template)}
-                      className={`rounded-full px-3 py-1 text-sm ${p.id === pageId ? "bg-yellow-400 font-semibold text-gray-900" : "border border-gray-700 text-gray-300"}`}
-                      data-testid="photographer-page-choice"
-                    >
-                      {p.display_name || p.staff_name}
-                    </button>
-                  ))}
-                </div>
+              {split.known ? (
+                <>
+                  <p className="mb-2 text-xs text-gray-300" data-testid="photographer-page-date">החתונה: {formatDateWithWeekday(date)}</p>
+                  {split.free.length > 0 && (
+                    <>
+                      <p className="mb-1 text-xs text-emerald-300">פנויים בתאריך הזה</p>
+                      {choices(split.free, false)}
+                    </>
+                  )}
+                  {split.busy.length > 0 && (
+                    <>
+                      <p className="mb-1 text-xs text-gray-400">כבר משובצים באותו יום</p>
+                      {choices(split.busy, true)}
+                    </>
+                  )}
+                </>
+              ) : (
+                pages.length > 1 && choices(split.free, false)
               )}
               <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} dir="rtl" className="w-full resize-y rounded-lg border border-gray-800 bg-gray-900 p-2 text-sm text-gray-100" data-testid="photographer-page-text" />
               <button type="button" onClick={send} disabled={sending || !text.trim()} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-gray-950 disabled:opacity-50" data-testid="photographer-page-send">
