@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { albumPrice, checkAlbum, crossesFold, MAX_ALBUM_BYTES, slotAspect, albumSize, template, usedPhotos, type Album } from '../shared/album';
 import {
-  addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chosenCount, chosenIn, cleanGuide, cleanPlan, completeChapter, cropPhoto, DEFAULT_PLAN, dropEmpty, emptyPages, enlargePhoto,
-  makeGuide, moveToPage, nextLayout, OPENING, pageOf, pagePhotos, pagesOf, photosOverWithoutPage, priceOf, quotaOf, quotaTotal, removePage, removePhoto, share, spreadOut, startAlbum, swapOptions, swapPhoto, tradePlaces,
+  addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cleanPlan, completeChapter, cropPhoto, DEFAULT_PLAN, dropEmpty, emptyPages, enlargePhoto, enoughFor, layoutChoices,
+  makeGuide, moveToPage, nextLayout, OPENING, pageOf, pagePhotos, pagesOf, photosOverWithoutPage, placedAs, priceOf, quotaOf, quotaTotal, removePage, removePhoto, share, spreadOut, startAlbum, swapOptions, swapPhoto, tradePlaces,
   type Guide,
 } from '../shared/album-guide';
 import { pageLayouts } from '../shared/page-layouts';
@@ -161,10 +161,39 @@ describe('building the album', () => {
     const a = startAlbum(g);
     sound(a, g);
     expect(a.spreads).toHaveLength(30);
-    expect(quotaTotal(a)).toBe(150);
+    // The opening is ready with two photos; a third is up to the couple.
+    expect(quotaTotal(a)).toBe(149);
     expect(emptyPages(a)).toHaveLength(30);
     expect(a.spreads[0].texts.map((t) => t.text)).toEqual(['נועה & איתי', '24.9.26']);
     expect(priceOf(a, { extraSpreadPrice: 45, includedSpreads: 30 })).toMatchObject({ extra: 0, cost: 0, next: 45, spare: 0 });
+  });
+
+  it('the opening: one wide and one tall by itself, a third fits, and its font stays through every layout', () => {
+    const g = guideOf();
+    const r = completeChapter(startAlbum(g), OPENING, g);
+    expect(r.added.map((k) => g.ars.get(k)! >= 1).sort()).toEqual([false, true]);
+    expect(enoughFor(r.album, OPENING)).toBe(2);
+    expect(completeChapter(r.album, OPENING, g).added).toEqual([]);
+    const lettered = { ...r.album, spreads: r.album.spreads.map((s, i) => (i ? s : { ...s, texts: s.texts.map((t) => ({ ...t, font: 'David Libre', size: t.size * 1.2 })) })) };
+    const choices = layoutChoices(lettered, 0, g);
+    expect(choices.length).toBeGreaterThan(1);
+    expect(choices.filter((c) => c.on).length).toBe(1);
+    for (const c of choices) {
+      const next = chooseLayout(lettered, 0, c.spread);
+      sound(next, g);
+      expect(pagePhotos(next.spreads[0]).sort()).toEqual([...r.added].sort());
+      expect(next.spreads[0].texts.map((t) => [t.text, t.font])).toEqual([['נועה & איתי', 'David Libre'], ['24.9.26', 'David Libre']]);
+      expect(checkAlbum(next, null).cut).toEqual([]);
+    }
+    const third = addPhoto(r.album, OPENING, keysOf(g, OPENING).find((k) => !r.added.includes(k))!, g);
+    expect(third).not.toBe('full');
+    if (third !== 'full') expect(quotaTotal(third.album)).toBe(150);
+    // A photo from the teaser is found by its copy in the chapter.
+    const [teaser, own] = [...g.twin].find(([k]) => !r.added.includes(k) && !r.added.includes(g.twin.get(k)!))!;
+    const put = addPhoto(r.album, chapterOfPhoto(g, teaser), teaser, g);
+    if (put === 'full') throw new Error('full');
+    expect(placedAs(put.album, g, own)).toBe(teaser);
+    expect(placedAs(r.album, g, own)).toBe('');
   });
 
   it('a photo goes to its page by its time, and an earlier one marked later moves the others on', () => {
@@ -267,7 +296,7 @@ describe('building the album', () => {
     const g = guideOf();
     const a = g.chapters.reduce((x, c) => completeChapter(x, c.id, g).album, startAlbum(g));
     sound(a, g);
-    expect(chosenCount(a)).toBe(150);
+    expect(chosenCount(a)).toBe(149);
     expect(emptyPages(a)).toEqual([]);
     const party = keysOf(g, 'party');
     const at = chosenIn(a, 'party').map((k) => party.indexOf(k)).sort((x, y) => x - y);

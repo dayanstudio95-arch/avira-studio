@@ -308,7 +308,8 @@ export interface Store {
    */
   listHearts(galleryId: string): Promise<Record<string, string[]>>;
   /** `who`'s heart on these photos, on or off: added in one write, taken off in groups of 200 (P70). */
-  setHearts(tenantId: string, galleryId: string, keys: string[], on: boolean, who: string): Promise<void>;
+  /** `who` null (taking off only): everyone's hearts on these photos. */
+  setHearts(tenantId: string, galleryId: string, keys: string[], on: boolean, who: string | null): Promise<void>;
 
   /** The couple's album for a photo gallery (null before they start), with its `rev`. */
   getAlbum(galleryId: string): Promise<Album | null>;

@@ -228,6 +228,11 @@ export function chapterOfPhoto(guide: Guide, key: string): string {
   return best;
 }
 
+/** Where a heart in the gallery puts a photo: its chapter, or the opening for a teaser photo whose moment isn't known. */
+export function homeOfPhoto(guide: Guide, key: string): string {
+  return chapterOfPhoto(guide, key) || (guide.chapters.find((c) => c.id === OPENING)?.photos.some((p) => p.key === key) ? OPENING : '');
+}
+
 // ---------- pages ----------
 
 const emptyFill = (): SlotFill => ({ photo: '', zoom: 1, cx: 0.5, cy: 0.5 });
@@ -300,7 +305,12 @@ export const chosenIn = (album: Album, chapter: string): string[] => album.sprea
 /** The page a photo is on, or -1. */
 export const pageOf = (album: Album, key: string): number => album.spreads.findIndex((s) => s.fills.some((f) => f.photo === key));
 export const chosenCount = (album: Album): number => album.spreads.reduce((n, s) => n + pagePhotos(s).length, 0);
-export const quotaTotal = (album: Album): number => album.spreads.reduce((n, s) => n + (s.cap ?? 0), 0);
+/** The opening is ready with two photos (one wide, one tall, beside the names); a third is up to the couple. */
+const OPENING_READY = 2;
+/** How many photos make a chapter ready: all it holds, except the opening. */
+export const enoughFor = (album: Album, chapter: string): number => (chapter === OPENING ? Math.min(OPENING_READY, quotaOf(album, chapter)) : quotaOf(album, chapter));
+export const quotaTotal = (album: Album): number =>
+  album.spreads.reduce((n, s) => n + (s.chapter === OPENING ? Math.max(pagePhotos(s).length, Math.min(OPENING_READY, s.cap ?? 0)) : (s.cap ?? 0)), 0);
 
 /** The layouts the pages use travel with the album (the print export and the full editor draw it from them). */
 function withLayouts(album: Album): Album {
@@ -394,6 +404,13 @@ function withChapters(album: Album, guide: Guide): Album {
     return { ...s, chapter, cap: Math.max(1, pagePhotos(s).length || 4), fixed: pagePhotos(s).length > 0 };
   });
   return { ...album, spreads };
+}
+
+/** A photo as it is in the album: itself, or its copy from the teaser ('' = not in it). */
+export function placedAs(album: Album, guide: Guide, key: string): string {
+  if (pageOf(album, key) >= 0) return key;
+  const twin = guide.twin.get(key) ?? '';
+  return twin && pageOf(album, twin) >= 0 ? twin : '';
 }
 
 export type AddResult = { album: Album; page: number } | 'full';
@@ -491,12 +508,27 @@ export const emptyPages = (album: Album): number[] => album.spreads.flatMap((s, 
 
 const setPage = (album: Album, i: number, s: AlbumSpread): Album => withLayouts({ ...album, spreads: album.spreads.map((x, j) => (j === i ? { ...s, fixed: true } : x)) });
 
+/** The layouts that fit a page's photos well, the best first. */
+function goodLayouts(s: AlbumSpread, guide: Guide): PageLayout[] {
+  const keys = pagePhotos(s).sort(byRank(guide));
+  if (!keys.length) return [];
+  const all = layoutsOf(guide, keys, s.chapter === OPENING);
+  return all.filter((l) => l.cost < all[0].cost + 0.35).slice(0, 8);
+}
+
+/** The page in each of them, to choose from by sight; `on` = as it is now. */
+export function layoutChoices(album: Album, page: number, guide: Guide): { spread: AlbumSpread; on: boolean }[] {
+  const s = album.spreads[page];
+  return goodLayouts(s, guide).map((l) => ({ spread: applyLayout(s, l, guide), on: sameShape(l.template, template(s.template)) }));
+}
+
+/** The page as one of its choices. */
+export const chooseLayout = (album: Album, page: number, spread: AlbumSpread): Album => setPage(album, page, spread);
+
 /** "סידור אחר": the next layout that fits these photos well, round and round. */
 export function nextLayout(album: Album, page: number, guide: Guide): Album {
   const s = album.spreads[page];
-  const keys = pagePhotos(s).sort(byRank(guide));
-  const all = layoutsOf(guide, keys, s.chapter === OPENING);
-  const list = all.filter((l) => l.cost < all[0].cost + 0.35).slice(0, 8);
+  const list = goodLayouts(s, guide);
   if (list.length < 2) return album;
   const now = list.findIndex((l) => sameShape(l.template, template(s.template)));
   return setPage(album, page, applyLayout(s, list[(now + 1) % list.length], guide));
@@ -644,14 +676,30 @@ function pickSpread(pool: GuidePhoto[], have: string[], need: number, guide: Gui
 export function completeChapter(album: Album, chapter: string, guide: Guide, hearts: ReadonlySet<string> = new Set()): { album: Album; added: string[] } {
   const c = guide.chapters.find((x) => x.id === chapter);
   const have = chosenIn(album, chapter);
-  const need = quotaOf(album, chapter) - have.length;
+  const need = enoughFor(album, chapter) - have.length;
   if (!c || need <= 0) return { album, added: [] };
   const inAlbum = new Set(album.spreads.flatMap(pagePhotos));
   const isUsed = (k: string) => inAlbum.has(k) || inAlbum.has(guide.twin.get(k) ?? '');
   const pool = c.photos.filter((p) => !isUsed(p.key) || have.includes(p.key));
+  if (chapter === OPENING) {
+    // One wide and one tall leave the names their space.
+    const added: string[] = [];
+    while (added.length < need) {
+      const now = [...have, ...added];
+      const tall = now.some((k) => arOf(guide, k) >= 1) && !now.some((k) => arOf(guide, k) < 1);
+      const left = pool.filter((p) => !now.includes(p.key));
+      const shaped = left.filter((p) => (now.length === 0 || !tall ? p.ar >= 1 : p.ar < 1));
+      const from = shaped.length ? shaped : left;
+      const liked = from.filter((p) => hearts.has(p.key));
+      const [key] = pickSpread(liked.length ? liked : from, [], 1, guide, (k) => (guide.stars.has(k) || guide.twin.has(k) ? 0.35 : 0));
+      if (!key) break;
+      added.push(key);
+    }
+    return { album: flow(album, chapter, [...have, ...added], guide), added };
+  }
   const marked = pool.filter((p) => hearts.has(p.key) && !have.includes(p.key));
   const first = marked.length <= need ? marked.map((p) => p.key) : pickSpread(marked, [], need, guide);
-  const rest = pickSpread(pool, [...have, ...first], need - first.length, guide, (k) => (guide.stars.has(k) || chapter === OPENING && guide.twin.has(k) ? 0.35 : 0));
+  const rest = pickSpread(pool, [...have, ...first], need - first.length, guide, (k) => (guide.stars.has(k) ? 0.35 : 0));
   const added = [...first, ...rest];
   return { album: flow(album, chapter, [...have, ...added], guide), added };
 }

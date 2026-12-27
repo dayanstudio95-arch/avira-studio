@@ -383,6 +383,10 @@ async function scenario(s: Store): Promise<Step[]> {
   await step('hearts given together', () => s.listHearts(G.photos));
   await s.setHearts(T1, G.photos, [K5, K6, K9], false, 'אופק');
   await step('hearts taken off together', () => s.listHearts(G.photos));
+  await s.setHearts(T1, G.photos, [K6], true, 'מאי');
+  await s.setHearts(T1, G.photos, [K6], true, '');
+  await s.setHearts(T1, G.photos, [K6, K9], false, null);
+  await step('everyone\'s hearts taken off one photo', () => s.listHearts(G.photos));
   await s.setInstaMany(T1, G.photos, [K6, K5], true);
   await step('marks given together', () => s.listInsta(G.photos));
   await step('terms: none yet', () => s.termsAccepts(G.photos));

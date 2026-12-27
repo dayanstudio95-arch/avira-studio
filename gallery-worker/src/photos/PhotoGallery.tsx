@@ -1,6 +1,6 @@
 // The couple's photo gallery. Ported from the Avira films app (2026-09-26/27; selection, personal
 // lists and design on 2026-09-27). Not here yet (a later phase): guest face search.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../lib/api';
 import { countPhotoDownload } from '../lib/events';
@@ -15,6 +15,8 @@ import { cleanDesign, columnsLayout, DEFAULT_DESIGN, designVars, FONT_STYLES, gr
 import { justify } from './justify';
 import { Slideshow } from './Slideshow';
 import { ZipDialog, type ZipGroup } from './ZipDialog';
+import { albumSaving } from '../album/settled';
+import type { AlbumApi, AlbumLiveProps, AlbumLook } from '../album/AlbumLive';
 import { heartState, instaRecord, instaState, type FavState } from './favState';
 
 /**
@@ -113,7 +115,7 @@ function ZoomImage({ src, preview, ar, alt, onZoomed }: { src: string; preview: 
       style={{
         backgroundImage: `url(${preview})`,
         aspectRatio: String(ar),
-        width: `min(94vw, calc(84dvh * ${ar}))`,
+        width: `min(94vw, calc(var(--lb-h, 84dvh) * ${ar}))`,
         height: 'auto',
         transform: `translate(${z.x}px, ${z.y}px) scale(${z.s})`,
         transition: moving ? 'none' : 'transform 0.2s ease',
@@ -181,6 +183,8 @@ export function Lightbox({
   label,
   showOriginal = true,
   lists,
+  onPast,
+  album,
 }: {
   items: PublicPhoto[];
   index: number;
@@ -198,14 +202,20 @@ export function Lightbox({
   showOriginal?: boolean;
   /** Personal lists: list N is key N+3 (3–9); 0 makes a new list with this photo. */
   lists?: { items: { id: string; name: string; keys: string[] }[]; toggle: (listId: string, key: string) => void; create: (key: string) => void };
+  /** Past the last photo of a set (or before its first): on to the next set, when there is one. */
+  onPast?: { next?: () => void; prev?: () => void };
+  /** The couple's album under the photo (AlbumLive.tsx draws it there); `shut` = its page is hidden. */
+  album?: { place: (el: HTMLElement | null) => void; shut: boolean };
 }) {
   const p = items[index];
   const box = useRef<HTMLDivElement>(null);
   const touch = useRef<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
-  const next = useCallback(() => onMove(Math.min(items.length - 1, index + 1)), [index, items.length, onMove]);
-  const prev = useCallback(() => onMove(Math.max(0, index - 1)), [index, onMove]);
-  useDialog(box, onClose);
+  const past = useRef(onPast);
+  past.current = onPast;
+  const next = useCallback(() => (index >= items.length - 1 && past.current?.next ? past.current.next() : onMove(Math.min(items.length - 1, index + 1))), [index, items.length, onMove]);
+  const prev = useCallback(() => (index <= 0 && past.current?.prev ? past.current.prev() : onMove(Math.max(0, index - 1))), [index, onMove]);
+  const onTop = useDialog(box, onClose);
   // Keys: arrows move; 1 = favourites, 2 = Instagram, 3–9 = personal lists, 0 = a new list.
   const keyed = useRef({ onFav, onInsta, lists, key: p?.key });
   keyed.current = { onFav, onInsta, lists, key: p?.key };
@@ -217,6 +227,8 @@ export function Lightbox({
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // A question is open over the photo: the keys are its own.
+      if (!onTop()) return;
       // Hebrew reads right to left: the left arrow moves forward.
       if (e.key === 'ArrowLeft') next();
       if (e.key === 'ArrowRight') prev();
@@ -238,7 +250,7 @@ export function Lightbox({
       window.removeEventListener('keydown', onKey);
       document.body.style.overflow = '';
     };
-  }, [next, prev, showing]);
+  }, [next, prev, showing, onTop]);
   useEffect(() => {
     // Preload the neighbours so moving feels instant.
     for (const j of [index + 1, index - 1]) if (items[j]) new Image().src = `${base}/${items[j].key}?s=l`;
@@ -248,7 +260,7 @@ export function Lightbox({
   return (
     <div
       ref={box}
-      className="pg-lightbox"
+      className={`pg-lightbox${album ? ` with-album${album.shut ? ' shut' : ''}` : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={name}
@@ -306,7 +318,8 @@ export function Lightbox({
           </button>
         </div>
       )}
-      {(onFav || onInsta) && (
+      {album && <div className="pg-lb-album" ref={album.place} />}
+      {!album && (onFav || onInsta) && (
         <div className="pg-lb-keys" aria-hidden="true">
           {onFav && <span><kbd>1</kbd> מועדפים</span>}
           {onInsta && <span><kbd>2</kbd> אינסטגרם</span>}
@@ -314,12 +327,12 @@ export function Lightbox({
           {lists && <span><kbd>0</kbd> רשימה חדשה</span>}
         </div>
       )}
-      {index > 0 && !zoomed && (
+      {(index > 0 || onPast?.prev) && !zoomed && (
         <button type="button" className="pg-lb-nav prev" onClick={prev} aria-label="התמונה הקודמת">
           <Chevron dir="prev" />
         </button>
       )}
-      {index < items.length - 1 && !zoomed && (
+      {(index < items.length - 1 || onPast?.next) && !zoomed && (
         <button type="button" className="pg-lb-nav next" onClick={next} aria-label="התמונה הבאה" data-testid="lb-next">
           <Chevron dir="next" />
         </button>
@@ -717,7 +730,35 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
   const hearts = useRef<FavState<string[]> | null>(null);
   if (!hearts.current) hearts.current = heartState({ ...Object.fromEntries((data.favorites ?? []).map((k) => [k, ['']])), ...(data.favBy ?? {}) });
   const [favBy, setFavBy] = useState<Record<string, string[]>>(() => hearts.current!.view());
-  const favs = useMemo(() => new Set(Object.keys(favBy)), [favBy]);
+  // A couple that builds the album themselves (Avira, §12קעז): a heart puts the photo in the album (AlbumLive.tsx).
+  const building = Boolean(data.albumGuide) && !preview && data.role !== 'guest';
+  const [AlbumLive, setAlbumLive] = useState<ComponentType<AlbumLiveProps> | null>(null);
+  const [look, setLook] = useState<AlbumLook | null>(null);
+  /** The album is still being read. */
+  const [reading, setReading] = useState(building);
+  const albumApi = useRef<AlbumApi | 'loading' | null>(building ? 'loading' : null);
+  /** Hearts tapped before the album was read. */
+  const waiting = useRef<string[]>([]);
+  const [stripBox, setStripBox] = useState<HTMLElement | null>(null);
+  const [stripShut, setStripShut] = useState(() => {
+    try {
+      return localStorage.getItem('album-strip') === 'shut';
+    } catch {
+      return false;
+    }
+  });
+  const shutStrip = (shut: boolean) => {
+    setStripShut(shut);
+    try {
+      localStorage.setItem('album-strip', shut ? 'shut' : 'open');
+    } catch {
+      /* private mode */
+    }
+  };
+  const hearted = useMemo(() => new Set(Object.keys(favBy)), [favBy]);
+  // What is in the album is a favourite too.
+  const favs = useMemo(() => (look ? new Set([...hearted, ...look.keys]) : hearted), [hearted, look]);
+  const marked = useMemo(() => (look ? new Set([...favs, ...look.marked]) : favs), [favs, look]);
   const [who, setWho] = useState<string | null>(() => {
     try {
       return localStorage.getItem(`fav-who:${data.id}`);
@@ -794,8 +835,10 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
   // The open photo, by its key (not its place in the list: the list changes under it, e.g. a heart
   // taken off in the favourites). `open` is where it is now in `shown`.
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [entered, setEntered] = useState(() => preview || /[?&](set|photo)=/.test(window.location.search));
+  const [entered, setEntered] = useState(() => preview || /[?&](set|photo)=/.test(window.location.search) || window.history.state?.usr?.entered === true);
   const pushed = useRef(false);
+  // Browsing in full screen went on to another set: closing the photo stays there.
+  const movedTab = useRef('');
   const [error, setError] = useState('');
   const galleryRef = useRef<HTMLDivElement>(null);
   const location = useLocation();
@@ -860,6 +903,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
   const openAt = (i: number) => {
     const key = shown[i]?.key ?? '';
     if (!key) return;
+    movedTab.current = '';
     setOpenKey(key);
     writeUrl(tab, key, !pushed.current);
     pushed.current = true;
@@ -894,7 +938,11 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
     const onPop = () => {
       const q = new URLSearchParams(window.location.search);
       const key = q.get('photo');
-      setTabState(tabFromUrl(photos));
+      if (!key && movedTab.current) {
+        setTabState(movedTab.current);
+        writeUrl(movedTab.current, '', false);
+      } else setTabState(tabFromUrl(photos));
+      movedTab.current = '';
       if (!key) {
         pushed.current = false;
         setOpenKey(null);
@@ -930,8 +978,75 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
     }
   };
 
+  // ---------- the album that fills while they browse ----------
+  const hang = useRef<Promise<unknown>>(Promise.resolve());
+  /** The album's hearts: shown at once, sent one after the other; off = whoever gave them. */
+  const albumHearts = (keys: string[], on: boolean) => {
+    const now = hearts.current!.view();
+    const seq = hearts.current!.begin(Object.fromEntries(keys.map((k) => [k, on ? [...new Set([...(now[k] ?? []), ''])] : []])));
+    setFavBy(hearts.current!.view());
+    hang.current = hang.current.then(async () => {
+      try {
+        const r = await inParts(keys, (part) => api<{ favBy: Record<string, string[]> }>('POST', `/api/watch/${data.id}/fav`, { keys: part, on, ...(on ? {} : { all: true }) }));
+        hearts.current!.answer(seq, r.favBy ?? {});
+      } catch (e) {
+        hearts.current!.fail(seq);
+        setError((e as Error).message);
+      }
+      setFavBy(hearts.current!.view());
+    });
+    albumSaving(data.id, hang.current);
+  };
+  const albumReady = (ready: AlbumApi | null) => {
+    albumApi.current = ready;
+    setReading(false);
+    if (!ready) setLook(null);
+    const keys = waiting.current;
+    waiting.current = [];
+    for (const key of keys) toggleFav(key);
+  };
+  useEffect(() => {
+    if (!building) return;
+    import('../album/AlbumLive').then(
+      (m) => setAlbumLive(() => m.AlbumLive),
+      () => albumReady(null),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** On to the next set of the gallery with the photo still in full screen; undefined = there is none. */
+  const pastSet = (step: 1 | -1) => {
+    const at = photos.sets.findIndex((x) => x.id === tab);
+    if (!look || at < 0) return undefined;
+    for (let i = at + step; photos.sets[i]; i += step) {
+      const inside = photos.items.filter((p) => p.set === photos.sets[i].id);
+      if (inside.length) return () => showIn(photos.sets[i].id, inside[step === 1 ? 0 : inside.length - 1].key, photos.sets[i].name);
+    }
+    return undefined;
+  };
+  const showIn = (set: string, key: string, name = '') => {
+    if (set !== tab) {
+      movedTab.current = set;
+      setTabState(set);
+      if (name) setError(name);
+    }
+    setOpenKey(key);
+    writeUrl(set, key, false);
+  };
+  const showPhoto = (key: string) => {
+    const p = photos.items.find((x) => x.key === key);
+    if (!p) return;
+    if (shown.some((x) => x.key === key)) showIn(tab, key);
+    else showIn(p.set || (photos.sets.length ? OTHER : ALL), key, setNames.get(p.set));
+  };
+  const albumPath = `${location.pathname.replace(/\/$/, '')}/album`;
+
   /** The first heart asks who is choosing (one tap to skip); later hearts go straight through. */
   const toggleFav = (key: string) => {
+    if (albumApi.current === 'loading') {
+      waiting.current = waiting.current.includes(key) ? waiting.current.filter((k) => k !== key) : [...waiting.current, key];
+      return;
+    }
+    if (albumApi.current) return albumApi.current.toggle(key);
     if (choiceLocked) {
       setError(CHOICE_LOCKED_WORDS);
       return;
@@ -966,6 +1081,10 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
     }
   };
   const favPicked = (on: boolean) => {
+    if (albumApi.current && albumApi.current !== 'loading') {
+      albumApi.current.many([...picked], on);
+      return stopPicking();
+    }
     if (choiceLocked) {
       setError(CHOICE_LOCKED_WORDS);
       stopPicking();
@@ -1097,7 +1216,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
   }, [favs, favBy]);
   const named = people.some((p) => p !== '');
   const namesOf = (key: string) => (favBy[key] ?? []).filter(Boolean).join(', ');
-  const mine = (key: string) => (favBy[key] ?? (favs.has(key) ? [''] : [])).includes(who ?? '');
+  const mine = (key: string) => (look ? marked.has(key) : (favBy[key] ?? (favs.has(key) ? [''] : [])).includes(who ?? ''));
 
   /** A few photos the couple would like the studio to post on Instagram. */
   const toggleInsta = (key: string) => instaMany([key], !marks.current!.view()[key], false);
@@ -1202,7 +1321,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
               </a>
             )}
             {!guest && (
-              <Link className="pg-download pg-album" to={`${location.pathname.replace(/\/$/, '')}/album`} title={data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'} data-testid="pg-album">
+              <Link className="pg-download pg-album" to={albumPath} title={data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'} data-testid="pg-album">
                 <Ico d={ICONS.book} />
                 <span className="t">{data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'}</span>
               </Link>
@@ -1278,7 +1397,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
             <Grid
               items={shown}
               base={photos.base}
-              favs={favs}
+              favs={marked}
               insta={insta}
               onOpen={openAt}
               onFav={guest ? undefined : toggleFav}
@@ -1340,11 +1459,11 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
             </button>
           </div>
         )}
-        <div className={`pg-favbar ${choiceLocked ? 'reached' : msg.level}`} data-testid="pg-favbar" hidden={guest || picking}>
-          <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : msg.text}
+        <div className={`pg-favbar ${choiceLocked ? 'reached' : look || reading ? 'under' : msg.level}`} data-testid="pg-favbar" hidden={guest || picking}>
+          <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : look ? (look.sent ? 'האלבום נשלח לסטודיו ✓' : `באלבום ${look.count} מתוך ${look.quota} תמונות`) : reading ? 'פותחים את האלבום שלכם…' : msg.text}
           {/* This couple builds the album themselves (Avira, 0126): the hearts go into its pages, nothing is sent from here. */}
           {data.albumGuide && !preview && (
-            <Link className="pg-me pg-done" to={`${location.pathname.replace(/\/$/, '')}/album`} data-testid="pg-build-album">
+            <Link className="pg-me pg-done" to={albumPath} data-testid="pg-build-album">
               לבניית האלבום ←
             </Link>
           )}
@@ -1353,17 +1472,12 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
               סיימנו לבחור ✓
             </button>
           )}
-          {!choiceLocked && who !== null && (
+          {!choiceLocked && !building && who !== null && (
             <button type="button" className="pg-me" onClick={() => setAsking({ keys: [], bulk: false })} data-testid="pg-me">
               {who ? `מסמנים בשם ${who} · החלפה` : 'מי מסמן?'}
             </button>
           )}
         </div>
-        {error && (
-          <div className="pg-toast" role="status" data-testid="pg-toast">
-            {error}
-          </div>
-        )}
       </div>
 
       {askDone && <ChoiceDoneDialog count={favs.size} onYes={finishChoice} onClose={() => setAskDone(false)} />}
@@ -1395,7 +1509,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           items={shown}
           index={open}
           base={photos.base}
-          favs={favs}
+          favs={marked}
           onFav={guest ? undefined : toggleFav}
           insta={insta}
           onInsta={guest ? undefined : toggleInsta}
@@ -1404,7 +1518,31 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           label={photoLabel}
           showOriginal={!data.downloadLocked}
           lists={guest ? undefined : { items: lists, toggle: toggleInList, create: (key) => setListAsk({ keys: [key], fresh: true }) }}
+          onPast={look ? { next: pastSet(1), prev: pastSet(-1) } : undefined}
+          album={look ? { place: setStripBox, shut: stripShut } : undefined}
         />
+      )}
+      {AlbumLive && (
+        <AlbumLive
+          data={data}
+          hearted={hearted}
+          onHearts={albumHearts}
+          onNotice={setError}
+          onReady={albumReady}
+          onLook={setLook}
+          photo={open !== null ? (shown[open]?.key ?? null) : null}
+          strip={stripBox}
+          shut={stripShut}
+          onShut={shutStrip}
+          onShow={showPhoto}
+          albumPath={albumPath}
+        />
+      )}
+      {/* Last, and over the full-screen photo: what is said there must be seen there. */}
+      {error && (
+        <div className={`pg-toast${open !== null ? ' over' : ''}`} role="status" data-testid="pg-toast">
+          {error}
+        </div>
       )}
     </div>
   );

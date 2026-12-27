@@ -28,6 +28,7 @@ import {
   type SlotFill,
 } from '../../shared/album';
 import { api, ApiError } from '../lib/api';
+import { PAGES_FIXED_WORDS } from './parts';
 import type { PublicPhoto } from '../watch/types';
 import { SpreadView, readSlotRef, type Selection } from './SpreadView';
 
@@ -50,6 +51,11 @@ interface Props {
   ordering?: { extraSpreadPrice: number | null; includedSpreads: number | null; status: string } | null;
   /** Goes on to the order (sending the album again when its order is missing); a thrown error is shown in the editor. */
   onOrder?: () => Promise<void> | void;
+  /**
+   * "עריכת הסקיצה" (Avira, §12קעז): the studio changes the album the couple sent. It stays sent, with the same number of
+   * pages; `onOpened` = it is with the couple again meanwhile.
+   */
+  studio?: { onOpened: () => void };
 }
 
 /** How long the editor waits after the last change before it saves (one save at a time — fix plan P57). */
@@ -62,7 +68,8 @@ type Where = { s: number; i: number };
 const emptyFill = (): SlotFill => ({ photo: '', zoom: 1, cx: 0.5, cy: 0.5 });
 const HISTORY = 100;
 
-export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, favorites, onFavorite, initial, onBack, onGuide, ordering, onOrder }: Props) {
+export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, favorites, onFavorite, initial, onBack, onGuide, ordering, onOrder, studio }: Props) {
+  const path = `/api/watch/${galleryId}/album${studio ? '/studio' : ''}`;
   const [album, setAlbum] = useState<Album>(initial);
   const albumRef = useRef(album);
   albumRef.current = album;
@@ -96,7 +103,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const [, setHistoryTick] = useState(0);
 
   const size = albumSize(album.size);
-  const locked = album.status === 'submitted';
+  const locked = !studio && album.status === 'submitted';
   const ars = useMemo(() => new Map(photos.map((p) => [p.key, p.ar])), [photos]);
   const used = useMemo(() => usedPhotos(album), [album]);
   const spread = album.spreads[current];
@@ -110,9 +117,11 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const orderStarted = Boolean(ordering?.status && ordering.status !== 'draft');
   const pricedPages = pagePrice !== null && pagePrice > 0;
   const pagesCapped = Boolean(ordering) && pagePrice === null;
-  const atMaxPages = album.spreads.length >= size.maxSpreads;
+  const atMaxPages = Boolean(studio) || album.spreads.length >= size.maxSpreads;
   const canAddPage = !atMaxPages && (!pagesCapped || album.spreads.length < included);
-  const noMorePages = atMaxPages
+  const noMorePages = studio
+    ? PAGES_FIXED_WORDS
+    : atMaxPages
     ? `באלבום אפשר עד ${size.maxSpreads} דפים.`
     : `הסטודיו עוד לא קבע מחיר לדף נוסף, אז אפשר עד ${included} דפים. לדפים נוספים פנו לסטודיו.`;
   const goOrder = async () => {
@@ -144,6 +153,10 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
    * made here since is dropped — the couple is told.
    */
   const takeServer = (current: Album) => {
+    if (studio && current.status !== 'submitted') {
+      pending.current = null;
+      return studio.onOpened();
+    }
     tookServer.current = true;
     window.clearTimeout(timer.current);
     pending.current = null;
@@ -165,7 +178,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
     if (!next) return;
     pending.current = null;
     try {
-      const r = await api<{ album: Album }>('PUT', `/api/watch/${galleryId}/album`, { album: next, rev: revRef.current });
+      const r = await api<{ album: Album }>('PUT', path, { album: next, rev: revRef.current });
       revRef.current = r.album.rev ?? revRef.current + 1;
       if (!pending.current) setSave('saved');
     } catch (e) {
@@ -208,6 +221,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
     if (locked) return;
     const prev = albumRef.current;
     const next = { ...fn(prev), updatedAt: new Date().toISOString() };
+    if (studio && next.spreads.length !== prev.spreads.length) return flash(PAGES_FIXED_WORDS);
     // Built chapter by chapter: a page changed here is one arranged by hand, so its chapter leaves it as it is.
     if (next.guided) {
       const look = (s: AlbumSpread) => JSON.stringify([s.template, s.fills, s.texts]);
@@ -275,7 +289,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
       spreads[page] = { ...spreads[page], fills: spreads[page].fills.map((f, i) => (i === slot ? { photo: key, zoom: 1, cx: 0.5, cy: 0.5 } : f)) };
       return { ...a, spreads };
     });
-    if (!favorites.has(key)) onFavorite(key).catch(() => {});
+    if (!studio && !favorites.has(key)) onFavorite(key).catch(() => {});
   };
 
   /** Moves a photo between two slots (any pages); a photo already there moves back to where the first came from. */
@@ -372,6 +386,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
 
   const removePage = (i: number) => {
     if (i === 0) return;
+    if (studio) return flash(PAGES_FIXED_WORDS);
     const photosOn = album.spreads[i].fills.filter((f) => f.photo).length;
     if (photosOn && !window.confirm(`למחוק את הדף? ${photosOn} התמונות שבו יחזרו לבנק.`)) return;
     update((a) => ({ ...a, spreads: a.spreads.filter((_, j) => j !== i) }));
@@ -592,16 +607,18 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   return (
     <div className="album-editor" data-testid="album-editor">
       <header className="ae-bar">
-        <button type="button" className="btn btn-sm" onClick={onBack}>
-          → לגלריה
-        </button>
+        {!studio && (
+          <button type="button" className="btn btn-sm" onClick={onBack}>
+            → לגלריה
+          </button>
+        )}
         {onGuide && (
           <button type="button" className="btn btn-sm btn-gold" onClick={() => void saveNow().then(() => onGuide({ ...albumRef.current, rev: revRef.current })).catch(() => {})} data-testid="to-guide">
             → לבנייה הפשוטה
           </button>
         )}
         <div className="ae-title">
-          <b>האלבום של {coupleName}</b>
+          <b>{studio ? `עריכת הסקיצה · ${coupleName}` : `האלבום של ${coupleName}`}</b>
           <span className="dim">
             {size.label} <bdi dir="ltr">{size.dims}</bdi> ס״מ
           </span>
@@ -631,7 +648,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
           <button type="button" className="btn btn-sm" onClick={() => setModal('keys')} title="קיצורי מקלדת (?)" data-testid="show-keys">
             ⌨
           </button>
-          {!locked && (
+          {!locked && !studio && (
             <>
               <button type="button" className="btn btn-sm btn-gold" onClick={() => setModal('auto')} data-testid="auto-build">
                 ✦ בנייה אוטומטית
@@ -746,9 +763,11 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
                     <button type="button" className="btn btn-sm" onClick={() => movePage(current, 1)} disabled={current >= album.spreads.length - 1} title="הזזה אחורה">
                       ‹
                     </button>
-                    <button type="button" className="btn btn-sm btn-danger" onClick={() => removePage(current)} data-testid="remove-page">
-                      מחיקת הדף
-                    </button>
+                    {!studio && (
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => removePage(current)} data-testid="remove-page">
+                        מחיקת הדף
+                      </button>
+                    )}
                   </>
                 )}
               </div>

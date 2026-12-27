@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { BookOpen, Copy, ExternalLink, Printer, RefreshCw } from "lucide-react";
+import { BookOpen, Copy, ExternalLink, Pencil, Printer, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/SupabaseAuthContext";
@@ -125,6 +125,15 @@ export default function DesignedAlbumCard({ order, onCoupleLink, onChanged }) {
             <p className="text-amber-300" data-testid="designed-album-open">האלבום פתוח לעריכה אצל הזוג: קישור בית הדפוס מושהה עד שישלחו אותו שוב.</p>
           )}
           <div className="flex flex-wrap gap-2">
+            {/* The studio changes the album the couple sent, as it is (§12קעז): the order and its pages stay. */}
+            {info.summary?.status === "submitted" && info.previewToken && (
+              <Button asChild className="bg-brand-400 hover:bg-brand-500 text-brand-fg">
+                <a href={`${withToken("/album")}&edit=1`} target="_blank" rel="noreferrer" data-testid="designed-edit">
+                  <Pencil className="w-4 h-4 ml-2" />
+                  עריכת הסקיצה
+                </a>
+              </Button>
+            )}
             <Button asChild variant="outline" className="border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700">
               <a href={withToken("/album")} target="_blank" rel="noreferrer" data-testid="designed-open">
                 <ExternalLink className="w-4 h-4 ml-2" />

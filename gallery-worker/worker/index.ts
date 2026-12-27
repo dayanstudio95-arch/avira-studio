@@ -9,7 +9,7 @@ import { staffPagesRun } from './staffPages';
 import { dashboard } from './dashboard';
 import { addFacesChunk, FACE_CONSENT, FACE_SEARCHES_PER_HOUR, FACE_TOKEN_SECONDS, faceToken, faceTokenValid, guestChunk, removeFacePhotos, removePerson, type PersonFace } from './faces';
 import { DESIGN_BANK_LIMITS, DESIGNER_ROLES, designerGalleries, designerPhotos, pixelSize } from './albumDesigner';
-import { albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, resetAlbum, submitAlbum, unlockAlbum } from './albums';
+import { albumOpenAtCouple, albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, resetAlbum, saveSentAlbum, submitAlbum, unlockAlbum } from './albums';
 import { cleanCustom, MAX_ALBUM_BYTES, usedPhotos, type Album } from '../shared/album';
 import { accessOf, ensureGuestId, isStudioPreview, NO_ACCESS_VERSION, previewToken, requireView, rotateGuestId, studioCookieFor, thumbsToken, unlockCookie, viewerGallery, type Role } from './access';
 import { canGuide, cleanGuide, makeGuide, startAlbum } from '../shared/album-guide';
@@ -1269,7 +1269,7 @@ route('GET', '/api/watch/:id', async ({ request, env, store, params, url }) => {
     // "סיימנו לבחור" (Avira, 0099): their hearts are locked until the studio reopens them.
     // Their Google Drive folder, beside the download made in the browser (0124).
     const folder = access.download ? driveFolderFor(g, data) : '';
-    const choice = { choiceDoneAt: g.choiceDoneAt ?? '', choiceDoneCount: g.choiceDoneCount ?? 0 };
+    const choice = guideOn(g, films) ? { choiceDoneAt: '', choiceDoneCount: 0 } : { choiceDoneAt: g.choiceDoneAt ?? '', choiceDoneCount: g.choiceDoneCount ?? 0 };
     return json({ ...view, ...locks, slug: tenant.slug, role, guestPath, linked, photos, favorites: favoritesFrom(favBy), favBy, insta, lists, ...choice, ...(guideOn(g, films) ? { albumGuide: true } : {}), folderDownloadUrl: folder, folderProvider: folder ? ('gdrive' as const) : ('' as const) }, { headers });
   }
   return json({ ...view, ...locks, slug: tenant.slug, role, linked }, { headers });
@@ -1526,6 +1526,8 @@ async function albumGallery(request: Request, env: Env, store: Store, id: string
   return { ...found, access };
 }
 
+const STUDIO_ALBUM_WORDS = 'הדף הזה נפתח מתוך המערכת של הסטודיו (עריכת הסקיצה).';
+
 /** Whether this couple builds the album chapter by chapter (0126): the gallery's own switch, or the studio's for all. */
 const guideOn = (g: Gallery, films: FilmsStudio) => g.albumGuide === true || films.albumGuide?.all === true;
 
@@ -1560,6 +1562,32 @@ route('GET', '/api/watch/:id/print', async ({ request, env, store, params, url }
   const { g, access } = await albumGallery(request, env, store, params.id, url);
   if (!access.studio) throw new HttpError(403, 'הדף הזה נפתח מתוך המערכת של הסטודיו (הורדה לדפוס).');
   return json({ album: await store.getAlbum(g.id) }, { headers: { 'Cache-Control': 'no-store' } });
+});
+
+// "עריכת הסקיצה" (Avira, §12קעז): the studio changes an album the couple already sent, as it is — no reopening, no
+// second send, the order and its price stay. Only with the studio's preview token (or its cookie); also after the
+// gallery closed, while its photos are still kept.
+route('GET', '/api/watch/:id/album/studio', async ({ request, env, store, params, url }) => {
+  const { g, access } = await albumGallery(request, env, store, params.id, url);
+  if (!access.studio) throw new HttpError(403, STUDIO_ALBUM_WORDS);
+  const [album, state, guide, doc] = await Promise.all([store.getAlbum(g.id), orderStateOrNull(store, g.id), albumGuideOf(store, g), photoDoc(store, g)]);
+  if (!album) throw new HttpError(404, 'לזוג עוד אין אלבום.');
+  if (!doc?.data.items.length) throw new HttpError(410, 'התמונות של הגלריה כבר נמחקו, ולכן אי אפשר לערוך את האלבום.');
+  if (album.status !== 'submitted') throw albumOpenAtCouple(album);
+  return json(
+    { album, ordering: state ? orderingOf(state) : null, ...(guide ? { guide } : {}), photos: publicPhotos(params.id, doc.data), coupleName: g.coupleName, date: g.date ?? '' },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
+});
+
+route('PUT', '/api/watch/:id/album/studio', async ({ request, env, store, params, url }) => {
+  const { g, access } = await albumGallery(request, env, store, params.id, url);
+  if (!access.studio) throw new HttpError(403, STUDIO_ALBUM_WORDS);
+  const { album, rev } = await limitedBody<{ album: unknown; rev?: unknown }>(request, MAX_ALBUM_BYTES);
+  const saved = await saveSentAlbum(store, g.tenantId, g.id, album, revOf(rev));
+  // The print shop's link gives the changed pages from now (this Worker forgets the copy it kept).
+  printKept.delete(g.id);
+  return json({ album: saved });
 });
 
 /** A JSON body of at most `max` bytes (P57: an album save), else 413 before anything is read into memory. */
@@ -1667,7 +1695,7 @@ route('GET', '/api/admin/galleries/:id/album', async ({ request, env, store, par
 });
 
 // "להתחיל מחדש" (Avira, §12קעו): an album built chapter by chapter goes back to its empty pages, by today's numbers. The
-// hearts its photos got go too, unless the couple already locked their choice.
+// hearts its photos got go too, whoever gave them, unless the couple sent only a choice of photos and locked it.
 route('POST', '/api/admin/galleries/:id/album/reset', async ({ request, store, params }) => {
   const { g } = await ownedPhotoGallery(request, store, params.id, true);
   const [album, films, doc, state] = await Promise.all([store.getAlbum(g.id), store.getFilmsStudio(g.tenantId), photoDoc(store, g), store.albumOrderState(g.id)]);
@@ -1687,7 +1715,7 @@ route('POST', '/api/admin/galleries/:id/album/reset', async ({ request, store, p
     date: d ? `${Number(d)}.${Number(m)}.${y.slice(2)}` : '',
   });
   const done = await resetAlbum(store, g.tenantId, g.id, startAlbum(guide));
-  if (!g.choiceDoneAt) await store.setHearts(g.tenantId, g.id, done.was, false, '');
+  if (!g.choiceDoneAt || guideOn(g, films)) await store.setHearts(g.tenantId, g.id, done.was, false, null);
   return json({ album: done.album, summary: albumSummary(done.album, orderingOf(state)) });
 });
 
@@ -2270,13 +2298,16 @@ route('POST', '/api/watch/:id/fav', async ({ request, env, store, params, url })
   await requireView(request, stateSecret(env), g, 'couple', { version: versionOf(tenant) });
   if (kindOf(g) !== 'photos') throw new HttpError(404, 'הגלריה לא נמצאה');
   if (isExpired(g)) throw new HttpError(410, 'הגלריה נסגרה');
-  if (g.choiceDoneAt) throw new HttpError(409, CHOICE_DONE_WORDS, 'choice_done');
+  // A couple that builds the album themselves (0126): the hearts follow its pages, so an earlier "סיימנו לבחור" doesn't
+  // hold them, and a photo that leaves the album loses everyone's (`all`).
+  const { key, keys, on, who, all } = await body<{ key?: string; keys?: string[]; on: boolean; who?: string; all?: boolean }>(request);
+  const guided = (g.choiceDoneAt || all === true) && guideOn(g, await store.getFilmsStudio(g.tenantId));
+  if (g.choiceDoneAt && !guided) throw new HttpError(409, CHOICE_DONE_WORDS, 'choice_done');
   const ip = clientIp(request);
   await rateLimit(store, `fav:${g.id}:${ip}`, 1500, 'יותר מדי סימונים בזמן קצר. נסו שוב בעוד כמה דקות.');
-  const { key, keys, on, who } = await body<{ key?: string; keys?: string[]; on: boolean; who?: string }>(request);
   const data = (await photoDoc(store, g))?.data ?? null;
   // Every photo in one write (P70; 500 photos were 500 requests), then the hearts of the photos the couple sees.
-  await store.setHearts(g.tenantId, g.id, visibleKeys(data, keys ?? [String(key)]), Boolean(on), cleanWho(who));
+  await store.setHearts(g.tenantId, g.id, visibleKeys(data, keys ?? [String(key)]), Boolean(on), all === true && guided && !on ? null : cleanWho(who));
   const { favBy } = heartsFor(data, await store.listHearts(g.id), []);
   return json({ ok: true, favorites: favoritesFrom(favBy), favBy });
 });

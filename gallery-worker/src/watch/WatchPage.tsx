@@ -1,3 +1,4 @@
+import { albumSettled } from '../album/settled';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../lib/api';
@@ -42,7 +43,9 @@ export function WatchPage() {
       clean.searchParams.delete('pt');
       window.history.replaceState(window.history.state, '', `${clean.pathname}${clean.search}${clean.hash}`);
     }
-    api<WatchData>('GET', `/api/watch/${id}${pt ? `?pt=${encodeURIComponent(pt)}` : ''}`)
+    // Back from the album page: read after its last change is saved.
+    albumSettled(id)
+      .then(() => api<WatchData>('GET', `/api/watch/${id}${pt ? `?pt=${encodeURIComponent(pt)}` : ''}`))
       .then((d) => {
         // Old or mistyped studio part of the link: show the studio's current address.
         if (studio && d.slug && studio !== d.slug) navigate(`/${d.slug}/${id}`, { replace: true });

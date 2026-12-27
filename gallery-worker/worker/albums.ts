@@ -38,6 +38,28 @@ export async function saveAlbumDraft(store: Store, tenantId: string, galleryId: 
   return { ...album, rev: w.rev };
 }
 
+/** 409: the studio wants to change an album that is with the couple now. */
+export const albumOpenAtCouple = (current: Album | null) => new HttpError(409, 'האלבום פתוח עכשיו לעריכה אצל הזוג. אפשר לערוך את הסקיצה אחרי שישלחו אותו.', 'album_open', { album: current });
+
+/**
+ * "עריכת הסקיצה" (Avira, §12קעז): the studio's change to a SENT album. It stays sent, with the couple's sending time, so
+ * the print copy follows by itself (films_albums_print_copy) and nothing is ordered again. The number of pages is what
+ * the couple ordered and pays for, so it never changes here.
+ */
+export async function saveSentAlbum(store: Store, tenantId: string, galleryId: string, input: unknown, rev: number | undefined): Promise<Album> {
+  const now = await store.getAlbum(galleryId);
+  if (!now) throw new HttpError(404, 'אין אלבום לגלריה הזו');
+  if (now.status !== 'submitted') throw albumOpenAtCouple(now);
+  const { album, cut } = checkAlbum(input, null);
+  if (cut.length) throw new HttpError(400, `האלבום לא נשמר: ${cut[0]}`, 'album_limits', { problems: cut });
+  if (album.spreads.length !== now.spreads.length) throw new HttpError(400, 'מספר הדפים קבוע לפי ההזמנה של הזוג. כדי לשנות אותו, פתחו לזוג את האלבום לעריכה.', 'pages_fixed');
+  const next: Album = { ...album, status: 'submitted', submittedAt: now.submittedAt, updatedAt: new Date().toISOString() };
+  // Onto the copy the studio's page has: reopening the album, or another tab, makes a newer one (409 with it).
+  const w = await store.putAlbum(tenantId, galleryId, next, { rev: rev ?? now.rev ?? 0 });
+  if (!w.ok) throw albumRefused(w);
+  return { ...next, rev: w.rev };
+}
+
 /**
  * `sent` = it was a draft until now (a second click changes nothing). `rev`: the copy the couple sends (a change from
  * another device since → 409 with it). `visibleKeys`: the photos the couple may use, read only now (P57): photos the

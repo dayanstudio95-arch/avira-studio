@@ -464,7 +464,7 @@ input, select, textarea { font: inherit; }
 .pg-icon.on { color: var(--pg-heart); background: rgba(255,255,255,0.95); }
 .pg-icon .icon { width: 1.2rem; height: 1.2rem; }
 .pg-lb-link { color: #ccc; font-size: 0.8rem; padding: 0 0.5rem; }
-.pg-lb-img { max-width: 94vw; max-height: 84dvh; object-fit: contain; user-select: none; background: center / cover no-repeat; }
+.pg-lb-img { max-width: 94vw; max-height: var(--lb-h, 84dvh); object-fit: contain; user-select: none; background: center / cover no-repeat; }
 .pg-lb-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 3rem; height: 3rem; border-radius: 999px; border: 0; background: rgba(255,255,255,0.08); color: #fff; font-size: 2rem; line-height: 1; }
 .pg-lb-nav.prev { right: 1rem; }
 .pg-lb-nav.next { left: 1rem; }
@@ -516,6 +516,9 @@ input, select, textarea { font: inherit; }
 /* "Who's choosing?" can open over the full-screen photo. */
 .modal-backdrop:has(.who-dialog) { z-index: 95; }
 .pg-toast { position: fixed; bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); inset-inline: 0; margin: 0 auto; width: max-content; max-width: calc(100% - 2rem); background: #1f1d1a; color: #fff; padding: 0.6rem 1.1rem; border-radius: 999px; font-size: 0.9rem; z-index: 60; box-shadow: 0 6px 24px rgba(0,0,0,0.2); }
+
+/* Over the full-screen photo, under its buttons, where the couple looks. */
+.pg-toast.over { z-index: 97; bottom: auto; top: calc(4.6rem + env(safe-area-inset-top, 0px)); background: #fff; color: #1f1d1a; border-radius: 14px; }
 
 /* ---------- phase 3: Instagram marks, ZIP downloads, slideshow (ported from the Avira films app) ---------- */
 .pg-insta { position: absolute; top: 0.4rem; inset-inline-end: 2.9rem; width: 2.2rem; height: 2.2rem; border-radius: 999px; border: 0; display: grid; place-items: center; background: rgba(0,0,0,0.28); color: #fff; opacity: 0; transition: opacity 0.2s; }
@@ -803,15 +806,16 @@ input, select, textarea { font: inherit; }
 .pp-said-top figcaption { margin-top: 0.7rem; }
 
 /* ---------- the album the couple builds chapter by chapter (Avira, §12קעה) ---------- */
-.ga { --ga-ink: #26221c; --ga-muted: #6d665a; --ga-line: #e6dfd2; --ga-gold: #a9853f; --ga-heart: #d9405c; min-height: 100dvh; background: #faf7f1; color: var(--ga-ink); padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
-.ga button { font: inherit; color: inherit; cursor: pointer; }
-.ga button:disabled { opacity: 0.4; cursor: default; }
-.ga button:focus-visible, .ga input:focus-visible { outline: 2px solid var(--ga-gold); outline-offset: 2px; }
+.ga, .al { --ga-ink: #26221c; --ga-muted: #6d665a; --ga-line: #e6dfd2; --ga-gold: #a9853f; --ga-heart: #d9405c; }
+.ga { min-height: 100dvh; background: #faf7f1; color: var(--ga-ink); padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+:is(.ga, .al) button { font: inherit; color: inherit; cursor: pointer; }
+:is(.ga, .al) button:disabled { opacity: 0.4; cursor: default; }
+:is(.ga, .al) button:focus-visible, .ga input:focus-visible { outline: 2px solid var(--ga-gold); outline-offset: 2px; }
 .ga h1 { margin: 0; font-size: 1.35rem; font-weight: 700; text-wrap: balance; }
-.ga h2 { margin: 0; font-size: 1.1rem; }
-.ga h3 { margin: 0.4rem 0 0; font-size: 0.95rem; }
-.ga p { margin: 0; line-height: 1.5; }
-.ga small { font-weight: 400; }
+:is(.ga, .al) h2 { margin: 0; font-size: 1.1rem; }
+:is(.ga, .al) h3 { margin: 0.4rem 0 0; font-size: 0.95rem; }
+:is(.ga, .al) p { margin: 0; line-height: 1.5; }
+:is(.ga, .al) small { font-weight: 400; }
 .ga-bar { display: flex; align-items: center; gap: 0.8rem; padding: 0.6rem 1rem; }
 .ga-bar b { font-size: 1.05rem; }
 .ga-link { background: none; border: 0; padding: 0.4rem 0; text-decoration: underline; text-underline-offset: 3px; color: var(--ga-muted) !important; }
@@ -927,3 +931,50 @@ input, select, textarea { font: inherit; }
   .ga-review .ga-foot .ga-btn { flex: 1.3 1 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ga-spot.fresh { animation: none; } }
+/* The opening page's names, font and layout, under the page. */
+.ga-opening { display: grid; gap: 0.8rem; padding: 0 1rem 1rem; }
+.ga-review .ga-opening { padding: 0; }
+.ga-opening .ga-texts { align-items: end; }
+.ga-size { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--ga-muted); }
+.ga-size .ga-round { width: 2.6rem; height: 2.6rem; }
+.ga-fonts, .ga-layouts { display: flex; gap: 0.5rem; overflow-x: auto; padding: 3px; scrollbar-width: none; }
+.ga-fonts::-webkit-scrollbar, .ga-layouts::-webkit-scrollbar { display: none; }
+.ga-fonts button { flex: none; max-width: 12rem; min-height: 2.9rem; padding: 0.3rem 1rem; border: 1px solid #cfc5b2; border-radius: 12px; background: #fff; font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ga-layouts button { flex: none; width: 168px; padding: 0; border: 0; background: #fff; border-radius: 3px; box-shadow: 0 0 0 1px #cfc5b2; }
+.ga-layouts button .slot { cursor: pointer; }
+.ga-layouts .slot-hint, .ga-layouts .fold-badge { display: none; }
+.ga-fonts button[aria-pressed="true"], .ga-layouts button[aria-pressed="true"] { border-color: transparent; box-shadow: 0 0 0 2.5px var(--ga-gold); }
+.ga-studio { margin: 0 1rem 0.7rem !important; color: var(--ga-muted); font-size: 0.92rem; }
+
+/* The album under the full-screen photo (AlbumLive.tsx): the page fills while the couple browses. */
+.pg-lightbox.with-album { --strip: clamp(168px, 27dvh, 260px); --lb-h: calc(100dvh - var(--strip) - 5.2rem); padding: 4.4rem 0 calc(var(--strip) + 0.8rem); }
+.pg-lightbox.with-album.shut { --strip: 4.2rem; }
+.pg-lightbox.with-album .pg-lb-nav { top: calc((100dvh - var(--strip) + 3.6rem) / 2); }
+.pg-lb-album { position: absolute; inset-inline: 0; bottom: 0; height: var(--strip); z-index: 3; }
+.al-strip { height: 100%; display: flex; align-items: center; justify-content: center; gap: 1.6rem; padding: 0.7rem 1.2rem; background: #efe8da; color: var(--ga-ink); }
+.al-page { height: 100%; aspect-ratio: 80 / 30; flex: none; }
+.al-side { display: grid; gap: 0.7rem; justify-items: start; }
+.al-side p { display: grid; gap: 0.1rem; }
+.al-side p b { font-size: 1.1rem; }
+.al-side p span { color: var(--ga-muted); }
+.al-side p span.in { color: #b32642; font-weight: 600; }
+.al-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; }
+.al-acts kbd { border: 1px solid currentColor; border-radius: 4px; padding: 0 0.32rem; margin-inline-end: 0.3rem; font: inherit; font-size: 0.8rem; opacity: 0.75; }
+@media (pointer: coarse) { .al-acts kbd { display: none; } }
+.al-strip.shut .al-side { display: flex; align-items: center; gap: 1.6rem; }
+.al-strip.shut .al-side p { display: flex; gap: 0.7rem; align-items: baseline; }
+.al-over .ga-back { z-index: 96; }
+.al-over .ga-sheet { color: var(--ga-ink); }
+@media (max-width: 760px) {
+  .pg-lightbox.with-album { --strip: calc((100vw - 1.6rem) * 0.375 + 6.6rem + env(safe-area-inset-bottom, 0px)); padding-inline: 0; }
+  .pg-lightbox.with-album.shut { --strip: calc(6.4rem + env(safe-area-inset-bottom, 0px)); }
+  .al-strip { flex-direction: column; justify-content: flex-start; gap: 0.5rem; padding: 0.6rem 0.8rem calc(0.5rem + env(safe-area-inset-bottom, 0px)); }
+  .al-page { width: 100%; height: auto; }
+  .al-side, .al-strip.shut .al-side { width: 100%; display: grid; gap: 0.35rem; }
+  .al-side p { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+  .al-side p b { font-size: 1rem; }
+  .al-side p span { font-size: 0.9rem; }
+  .al-acts { flex-wrap: nowrap; justify-content: space-between; gap: 0.5rem; }
+  .al-acts .ga-btn { min-height: 2.7rem; padding-inline: 0.8rem; }
+  .al-acts .ga-link { font-size: 0.85rem; white-space: nowrap; }
+}

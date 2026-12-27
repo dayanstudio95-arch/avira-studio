@@ -495,16 +495,16 @@ export class SupabaseStore implements Store {
     return out;
   }
 
-  async setHearts(tenantId: string, galleryId: string, keys: string[], on: boolean, who: string): Promise<void> {
+  async setHearts(tenantId: string, galleryId: string, keys: string[], on: boolean, who: string | null): Promise<void> {
     const unique = [...new Set(keys)];
-    if (!unique.length) return;
+    if (!unique.length || (on && who === null)) return;
     if (on) {
       const rows = unique.map((key) => ({ gallery_id: galleryId, tenant_id: tenantId, photo_key: key, who }));
       await this.write('/rest/v1/films_hearts?on_conflict=gallery_id,photo_key,who', 'POST', rows, 'resolution=ignore-duplicates');
       return;
     }
     for (const part of groupsOf(unique, KEYS_PER_DELETE)) {
-      await this.write(`/rest/v1/films_hearts?gallery_id=eq.${encodeURIComponent(galleryId)}&photo_key=in.(${part.map(inValue).join(',')})&who=eq.${encodeURIComponent(who)}`, 'DELETE');
+      await this.write(`/rest/v1/films_hearts?gallery_id=eq.${encodeURIComponent(galleryId)}&photo_key=in.(${part.map(inValue).join(',')})${who === null ? '' : `&who=eq.${encodeURIComponent(who)}`}`, 'DELETE');
     }
   }
 

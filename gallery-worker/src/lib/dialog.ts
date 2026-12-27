@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 
 /** Open windows, newest last: only the top one answers Esc and Tab. */
 const stack: object[] = [];
@@ -8,13 +8,14 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 /**
  * A window over the page (full-screen photo, terms, video) that works from the keyboard and with
  * screen readers: focus moves into it, Tab stays inside, Esc closes, and focus returns to where it
- * was. Give the element role="dialog" and aria-modal="true".
+ * was. Give the element role="dialog" and aria-modal="true". Returns whether it is the window on top now (for its keys).
  */
 export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => void, opts: { escape?: boolean } = {}) {
   const close = useRef(onClose);
   close.current = onClose;
+  const self = useRef<object>({});
   useEffect(() => {
-    const me = {};
+    const me = self.current;
     stack.push(me);
     const before = document.activeElement as HTMLElement | null;
     const box = ref.current;
@@ -48,6 +49,7 @@ export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => voi
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  return useCallback(() => stack[stack.length - 1] === self.current, []);
 }
 
 /**

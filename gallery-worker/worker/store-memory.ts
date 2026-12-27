@@ -389,8 +389,12 @@ export class MemoryStore implements Store {
     return out;
   }
 
-  async setHearts(_tenantId: string, galleryId: string, keys: string[], on: boolean, who: string) {
+  async setHearts(_tenantId: string, galleryId: string, keys: string[], on: boolean, who: string | null) {
     this.calls++;
+    if (who === null) {
+      if (!on) this.hearts = this.hearts.filter((h) => h.galleryId !== galleryId || !keys.includes(h.key));
+      return;
+    }
     // Hearts given together share their time in the database: they are read back in key order.
     for (const key of [...new Set(keys)].sort()) {
       const i = this.hearts.findIndex((h) => h.galleryId === galleryId && h.key === key && h.who === who);

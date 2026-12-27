@@ -1243,6 +1243,14 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
                 </a>
               </Button>
             )}
+            {/* The album as the couple sent it, changed by the studio (§12קעז): the order and its pages stay. */}
+            {albumUrl && info.status === "submitted" && (
+              <Button asChild size="sm" variant="outline" className={btn}>
+                <a href={`${albumUrl}&edit=1`} target="_blank" rel="noopener noreferrer" data-testid="edit-album">
+                  עריכת הסקיצה
+                </a>
+              </Button>
+            )}
             {printUrl && (
               <Button asChild size="sm" variant="outline" className={btn}>
                 <a href={printUrl} target="_blank" rel="noopener noreferrer" data-testid="open-print">

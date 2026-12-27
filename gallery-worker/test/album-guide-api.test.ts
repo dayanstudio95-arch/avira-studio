@@ -90,6 +90,9 @@ describe('the album the couple builds, through the Worker', () => {
     const inside = a.spreads.flatMap((s) => s.fills.map((f) => f.photo)).filter(Boolean);
     const loose = photos.items.find((p: { key: string }) => !inside.includes(p.key)).key;
     await store.setHearts(tid, id, [...inside, loose], true, '');
+    // Also under a name, and with an earlier choice of photos locked: the album is what counts now.
+    await store.setHearts(tid, id, inside.slice(0, 5), true, 'מאי');
+    await store.patchGallery(tid, id, { choiceDoneAt: new Date().toISOString(), choiceDoneCount: 5 });
     // Nobody but the studio.
     expect((await call('POST', `/api/admin/galleries/${id}/album/reset`, {})).status).toBeGreaterThanOrEqual(401);
     const r = await reset();
@@ -107,5 +110,61 @@ describe('the album the couple builds, through the Worker', () => {
     expect((await call('POST', `/api/watch/${id}/album/submit`, {})).status).toBe(200);
     expect((await reset()).status).toBe(409);
     expect((await store.getAlbum(id))!.status).toBe('submitted');
+  });
+
+  it('hearts follow the album: an old lock does not hold them, and taking off takes everyone\'s', async () => {
+    const { id, owner, call, store, tid } = await studio(4);
+    await store.setHearts(tid, id, ['00000001', '00000002'], true, 'מאי');
+    // Without the album, `all` takes off only the asker's own.
+    expect((await call('POST', `/api/watch/${id}/fav`, { keys: ['00000001'], on: false, all: true })).data.favorites).toHaveLength(2);
+    await store.patchGallery(tid, id, { choiceDoneAt: new Date().toISOString(), choiceDoneCount: 2 });
+    const off = () => call('POST', `/api/watch/${id}/fav`, { keys: ['00000001'], on: false, all: true });
+    expect((await off()).status).toBe(409);
+    expect((await call('GET', `/api/watch/${id}`)).data.choiceDoneAt).not.toBe('');
+    await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
+    expect((await call('GET', `/api/watch/${id}`)).data.choiceDoneAt).toBe('');
+    expect((await off()).data.favorites).toEqual(['00000002']);
+    // `all` never gives hearts in someone's name.
+    expect((await call('POST', `/api/watch/${id}/fav`, { keys: ['00000003'], on: true, all: true })).data.favBy['00000003']).toEqual(['']);
+  });
+
+  it('the studio changes a sent album: it stays sent, the print copy follows, the pages stay as ordered', async () => {
+    const { id, guest, owner, call, store } = await studio(5);
+    await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
+    const { photos, coupleName } = (await call('GET', `/api/watch/${id}`)).data;
+    const { guide } = (await call('GET', `/api/watch/${id}/album`)).data;
+    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, plan: guide.plan, coupleName, date: '1.9.26' });
+    let a: Album = startAlbum(g);
+    for (const c of g.chapters) a = completeChapter(a, c.id, g).album;
+    const saved = (await call('PUT', `/api/watch/${id}/album`, { album: a, rev: 0 })).data.album as Album;
+    const pt = (await call('GET', `/api/admin/galleries/${id}`, undefined, owner)).data.previewToken as string;
+    const as = { Cookie: `gstudio_${id}=${pt}` };
+    const path = `/api/watch/${id}/album/studio`;
+    // Still with the couple: not the studio's to change.
+    expect((await call('GET', path, undefined, as)).status).toBe(409);
+    expect((await call('PUT', path, { album: saved, rev: saved.rev }, as)).status).toBe(409);
+    await call('POST', `/api/watch/${id}/album/submit`, { rev: saved.rev });
+    // The couple and the guests never.
+    expect((await call('GET', path)).status).toBe(403);
+    expect((await call('GET', `/api/watch/${guest}/album/studio`)).status).toBe(403);
+    const open = (await call('GET', path, undefined, as)).data;
+    expect(open.photos.items.length).toBe(photos.items.length);
+    const was = open.album as Album;
+    const spare = photos.items.find((p: { key: string }) => !a.spreads.some((s) => s.fills.some((f) => f.photo === p.key))).key as string;
+    const next: Album = { ...was, status: 'draft', spreads: was.spreads.map((s, i) => (i === 4 ? { ...s, fills: s.fills.map((f, j) => (j ? f : { ...f, photo: spare })) } : s)) };
+    expect((await call('PUT', path, { album: next, rev: was.rev })).status).toBe(403);
+    const put = await call('PUT', path, { album: next, rev: was.rev }, as);
+    expect(put.status).toBe(200);
+    expect(put.data.album).toMatchObject({ status: 'submitted', submittedAt: was.submittedAt });
+    expect((await store.getPrintAlbum(id))!.album!.spreads[4].fills[0].photo).toBe(spare);
+    expect((await store.getPrintAlbum(id))!.open).toBe(false);
+    // An older copy, or another number of pages: refused, nothing changes.
+    expect((await call('PUT', path, { album: was, rev: was.rev }, as)).status).toBe(409);
+    expect((await call('PUT', path, { album: { ...next, spreads: next.spreads.slice(1) }, rev: put.data.album.rev }, as)).data.code).toBe('pages_fixed');
+    expect((await store.getAlbum(id))!.spreads).toHaveLength(30);
+    // The couple's page still can't change it, and it can still be reopened for them.
+    expect((await call('PUT', `/api/watch/${id}/album`, { album: next, rev: put.data.album.rev })).status).toBe(409);
+    expect((await call('POST', `/api/admin/galleries/${id}/album/unlock`, {}, owner)).status).toBe(200);
+    expect((await call('PUT', path, { album: next, rev: put.data.album.rev }, as)).status).toBe(409);
   });
 });

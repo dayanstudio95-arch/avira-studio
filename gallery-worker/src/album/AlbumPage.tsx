@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { autoAlbum, FONTS_URL, usedPhotos, type Album } from '../../shared/album';
-import { adoptAlbum, canGuide, chosenCount, makeGuide, quotaTotal, startAlbum, type Guide, type GuidePlanRow } from '../../shared/album-guide';
+import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
+import { adoptAlbum, chosenCount, quotaTotal, startAlbum, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
 import { AlbumEditor } from './AlbumEditor';
 import { ClosingNote, GuidedAlbum } from './GuidedAlbum';
+import { albumFonts, guideFor, type AlbumAnswer, type AlbumOrdering } from './loadAlbum';
+import { albumSettled } from './settled';
 
-/** The studio's album numbers (fix plan P53): its extra-page price and included pages, null when not set. */
-type Ordering = { extraSpreadPrice: number | null; includedSpreads: number | null; status: string };
-/** The album built chapter by chapter (Avira 0126): on for this couple, each chapter's numbers, when photos were taken. */
-type GuideAnswer = { on: boolean; plan: GuidePlanRow[]; times: Record<string, number> };
-
+const OPENED_WORDS = 'האלבום נפתח לעריכה אצל הזוג, ולכן העריכה כאן נעצרה. אפשר להמשיך אחרי שישלחו אותו.';
 const ORDER_PENDING = 'ההזמנה עוד לא נפתחה. נסו שוב בעוד כמה דקות, או פנו לסטודיו.';
 
 /**
@@ -41,33 +39,38 @@ export function AlbumPage() {
   // A studio with album orders: sending leads on to the order (product, cover, engraving, payment) in the studio's
   // album portal, and pages above the included ones cost the studio's own price (none set: no pages above them).
   // Otherwise "send" goes to the studio.
-  const [ordering, setOrdering] = useState<Ordering | null>(null);
+  const [ordering, setOrdering] = useState<AlbumOrdering | null>(null);
   // A closed gallery (P57): its album page leads on to the order when there is one ('' = none).
   // The album built chapter by chapter (GuidedAlbum.tsx); null = this couple has the full editor only. `offer`: they have
   // no album yet, or one from the full editor they may keep; `advanced`: they went on to the full editor from it.
   const [guide, setGuide] = useState<Guide | null>(null);
   const [offer, setOffer] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  // "עריכת הסקיצה" (§12קעז): opened from the album's order in the hub (?edit=1), with the studio's preview token.
+  const [editing] = useState(() => new URLSearchParams(window.location.search).get('edit') === '1');
   const [closedOrder, setClosedOrder] = useState<string | null>(null);
 
-  useEffect(() => {
-    // The album fonts load only here, so the rest of the site stays light.
-    if (!document.querySelector('link[data-album-fonts]')) {
-      const l = document.createElement('link');
-      l.rel = 'stylesheet';
-      l.href = FONTS_URL;
-      l.dataset.albumFonts = '1';
-      document.head.appendChild(l);
-    }
-  }, []);
+  useEffect(albumFonts, []);
 
   useEffect(() => {
     (async () => {
       try {
         // The studio, from the hub: its preview token becomes a cookie for this browser, and the address loses it.
         const pt = new URLSearchParams(window.location.search).get('pt');
-        if (pt) window.history.replaceState(window.history.state, '', window.location.pathname);
+        if (pt) window.history.replaceState(window.history.state, '', `${window.location.pathname}${editing ? '?edit=1' : ''}`);
+        await albumSettled(id);
         const d = await api<WatchData>('GET', `/api/watch/${id}${pt ? `?pt=${encodeURIComponent(pt)}` : ''}`);
+        if (editing) {
+          const r = await api<AlbumAnswer & { album: Album; photos: NonNullable<WatchData['photos']> }>('GET', `/api/watch/${id}/album/studio`);
+          document.title = `${d.coupleName} · עריכת הסקיצה`;
+          const g = r.album.guided ? guideFor(r, r.photos, d) : null;
+          setData({ ...d, photos: r.photos });
+          setFavs(new Set(d.favorites ?? []));
+          setOrdering(r.ordering ?? null);
+          setGuide(g);
+          setAlbum(g ? adoptAlbum(r.album, g) : r.album);
+          return;
+        }
         if (d.locked) throw new Error('הגלריה מוגנת בסיסמה. פתחו אותה קודם מהקישור שקיבלתם.');
         if (d.role === 'guest') throw new Error('עיצוב האלבום זמין רק בקישור של הזוג');
         if (d.expired) {
@@ -78,11 +81,10 @@ export function AlbumPage() {
         if (d.kind !== 'photos' || !d.photos) throw new Error('לגלריה הזו אין אלבום');
         setData(d);
         setFavs(new Set(d.favorites ?? []));
-        const r = await api<{ album: Album | null; ordering?: Ordering | null; guide?: GuideAnswer }>('GET', `/api/watch/${id}/album`);
+        const r = await api<AlbumAnswer>('GET', `/api/watch/${id}/album`);
         setOrdering(r.ordering ?? null);
-        // A copy of an album built by chapters goes on that way even after the studio switched it off for new ones.
-        if (r.guide && (r.guide.on || r.album?.guided) && canGuide(d.photos.items, d.photos.sets)) {
-          const g = makeGuide({ photos: d.photos.items, sets: d.photos.sets, times: r.guide.times, plan: r.guide.plan, included: r.ordering?.includedSpreads, coupleName: d.coupleName, date: formatDate(d.date) });
+        const g = guideFor(r, d.photos, d);
+        if (g) {
           setGuide(g);
           // Nothing in it (never started, or started over): the opening screen, with the hearts there are now.
           const blank = !r.album || (r.album.guided && r.album.status === 'draft' && chosenCount(r.album) === 0);
@@ -109,7 +111,7 @@ export function AlbumPage() {
         setError((e as Error).message);
       }
     })();
-  }, [id]);
+  }, [id, editing]);
 
   const favorite = async (key: string) => {
     const r = await api<{ favorites: string[] }>('POST', `/api/watch/${id}/fav`, { key, on: true });
@@ -142,7 +144,9 @@ export function AlbumPage() {
     );
   if (!data || !album) return <div className="screen screen-center muted">מכינים את האלבום…</div>;
 
-  const back = () => navigate(studio ? `/${studio}/${id}` : `/watch/${id}`);
+  const opened = () => setError(OPENED_WORDS);
+  // Straight to the photos, not to the cover again.
+  const back = () => navigate(studio ? `/${studio}/${id}` : `/watch/${id}`, { state: { entered: true } });
 
   if (guide && offer) {
     const old = album.guided ? 0 : usedPhotos(album).size;
@@ -159,7 +163,7 @@ export function AlbumPage() {
             <li>בסוף רואים את כל האלבום, משנים מה שרוצים ושולחים לנו.</li>
           </ol>
           <p>
-            האלבום כולל {fresh.spreads.length} דפים ובערך {quotaTotal(fresh)} תמונות. הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
+            האלבום כולל {fresh.spreads.length} דפים ובערך {Math.round(quotaTotal(fresh) / 10) * 10} תמונות. הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
           </p>
           {marked > 0 && <p>{marked === 1 ? 'תמונה אחת שכבר סימנתם בלב כבר מחכה בדף שלה.' : `${marked} תמונות שכבר סימנתם בלב כבר מחכות בדפים שלהן.`}</p>}
           <button
@@ -216,7 +220,8 @@ export function AlbumPage() {
           setAdvanced(true);
           window.scrollTo({ top: 0 });
         }}
-        onReplaced={(a) => !a.guided && setAlbum(a)}
+        onReplaced={(a) => (editing && a.status !== 'submitted' ? opened() : !a.guided && setAlbum(a))}
+        studio={editing ? { coupleName: data.coupleName } : undefined}
       />
     );
 
@@ -243,6 +248,7 @@ export function AlbumPage() {
       }
       ordering={ordering}
       onOrder={goToOrder}
+      studio={editing ? { onOpened: opened } : undefined}
     />
   );
 }

@@ -1801,3 +1801,75 @@ test('guided album: on for one couple, a photo goes to its page, extra page with
   expect(album.spreads).toHaveLength(31);
   await phone.context().close();
 });
+
+test('guided album in the gallery: 1 puts the photo on its page under it, on to the next set; the opening; the studio edits what was sent', async ({ browser, request }) => {
+  const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
+  const id = await quickPhotoGallery(request, 'שירה & עידו');
+  await request.post(`/api/admin/galleries/${id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
+  await request.put(`/api/admin/galleries/${id}`, { headers: OWNER, data: { albumGuide: true } });
+  const album = async () => (await (await request.get(`/api/watch/${id}/album`)).json()).album;
+  const inside = async () => ((await album())?.spreads ?? []).flatMap((s: { fills: { photo: string }[] }) => s.fills.map((f) => f.photo).filter(Boolean)).length;
+  const hearts = async () => (await (await request.get(`/api/watch/${id}`)).json()).favorites.length;
+
+  const page = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL', viewport: { width: 1280, height: 800 } })).newPage();
+  await page.goto(`/watch/${id}`);
+  await page.getByTestId('agree').check();
+  await page.getByTestId('enter').click();
+  await page.getByTestId('pg-enter').click();
+  await page.getByTestId('pg-tab').nth(0).click();
+  await expect(page.getByTestId('pg-favbar')).toContainText('באלבום 0 מתוך');
+  await page.getByTestId('pg-photo').first().click();
+  await expect(page.getByTestId('album-strip')).toBeVisible();
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('al-where')).toContainText('✓ באלבום, דף 2');
+  await expect(page.getByTestId('lb-fav')).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('1');
+  await expect.poll(inside).toBe(2);
+  await expect.poll(hearts).toBe(2);
+  await page.keyboard.press('1');
+  await expect.poll(inside).toBe(1);
+  await expect.poll(hearts).toBe(1);
+  // Past the last photo: the next set, in full screen, and closing stays there.
+  const total = Number((await page.getByTestId('lb-count').textContent())!.split('/')[1]);
+  for (let i = 2; i <= total; i++) await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('lb-count')).toContainText('1 /');
+  await expect(page.getByTestId('pg-toast')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('lightbox')).toHaveCount(0);
+  await expect(page.getByTestId('pg-tab').nth(1)).toHaveClass(/on/);
+
+  // The opening: two photos are enough, and its names, font and layout are right there.
+  await page.getByTestId('pg-build-album').click();
+  const opening = page.locator('[data-testid=ga-chapter][data-id=open]');
+  await opening.click();
+  await page.getByTestId('ga-complete').click();
+  await expect(opening).toContainText('✓ 2');
+  await page.getByTestId('guide-names').fill('שירה ועידו');
+  await page.locator('[data-testid=ga-font][data-font="David Libre"]').click();
+  await page.getByTestId('ga-layout-choice').nth(1).click();
+  await expect.poll(async () => (await album()).spreads[0].texts.map((t: { text: string; font: string }) => `${t.text}|${t.font}`)[0]).toBe('שירה ועידו|David Libre');
+
+  await page.getByTestId('ga-to-review').click();
+  await page.getByTestId('ga-complete-all').click();
+  await expect(page.getByTestId('ga-save')).toHaveText('✓ נשמר');
+  await request.post(`/api/watch/${id}/album/submit`, { data: {} });
+
+  // "עריכת הסקיצה": only with the studio's own token; it stays sent.
+  await page.goto(`/watch/${id}/album?edit=1`);
+  await expect(page.getByText('הדף הזה נפתח מתוך המערכת של הסטודיו')).toBeVisible();
+  const { previewToken } = await (await request.get(`/api/admin/galleries/${id}`, { headers: OWNER })).json();
+  const studio = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL', viewport: { width: 1280, height: 800 } })).newPage();
+  await studio.goto(`/watch/${id}/album?pt=${encodeURIComponent(previewToken)}&edit=1`);
+  await expect(studio.getByTestId('ga-studio')).toBeVisible();
+  await expect(studio.getByTestId('ga-finish')).toHaveCount(0);
+  const before = await album();
+  await studio.getByTestId('ga-review-page').nth(1).getByTestId('ga-spot').first().click();
+  await studio.getByTestId('ga-layout').click();
+  await expect.poll(async () => (await album()).rev).toBeGreaterThan(before.rev);
+  const after = await album();
+  expect(after).toMatchObject({ status: 'submitted', submittedAt: before.submittedAt });
+  expect(after.spreads).toHaveLength(before.spreads.length);
+  await studio.context().close();
+  await page.context().close();
+});
