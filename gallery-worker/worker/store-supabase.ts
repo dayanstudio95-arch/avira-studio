@@ -874,16 +874,18 @@ export class SupabaseStore implements Store {
       published: r.published !== false,
       hiddenGalleries: Array.isArray(r.hidden_galleries) ? (r.hidden_galleries as unknown[]).map(String) : [],
       fullGalleries: Array.isArray(r.full_galleries) ? (r.full_galleries as unknown[]).map(String) : [],
+      weddingOrder: Array.isArray(r.wedding_order) ? (r.wedding_order as unknown[]).map(String) : [],
     };
   }
 
   async photographerTestimonials(pageId: string): Promise<import('./photographerPage').PhotographerTestimonial[]> {
-    const rows = await this.rows(`/rest/v1/photographer_testimonials?page_id=eq.${encodeURIComponent(pageId)}&select=id,body,couple_name,image_path,sort&order=sort.asc,created_at.asc`);
+    const rows = await this.rows(`/rest/v1/photographer_testimonials?page_id=eq.${encodeURIComponent(pageId)}&select=id,body,couple_name,image_path,stars,sort&order=sort.asc,created_at.asc`);
     return rows.map((r) => ({
       id: String(r.id),
       ...(r.body ? { body: String(r.body) } : {}),
       ...(r.couple_name ? { coupleName: String(r.couple_name) } : {}),
       ...(r.image_path ? { imagePath: String(r.image_path) } : {}),
+      ...(r.stars ? { stars: Number(r.stars) } : {}),
       sort: Number(r.sort ?? 0),
     }));
   }

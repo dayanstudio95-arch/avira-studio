@@ -521,6 +521,25 @@ describe('MemoryStore and SupabaseStore (on the migrations) give the same answer
     for (let i = 0; i < memory.length; i++) expect.soft(supabase[i][1], memory[i][0]).toEqual(memory[i][1]);
   });
 
+  it("a photographer's page from the real tables: the studio's order and the stars (0125); 6 stars refused", async () => {
+    const token = 'contractPageToken0000001';
+    const page = String((await db.query<{ id: string }>(`insert into public.photographer_pages (tenant_id, staff_name, token) values ($1, 'Yariv', $2) returning id`, [T1, token])).rows[0].id);
+    const say = (stars: number | null, sort: number) => db.query(`insert into public.photographer_testimonials (tenant_id, page_id, body, stars, sort) values ($1, $2, 'wow', $3, $4)`, [T1, page, stars, sort]);
+    await say(5, 0);
+    await say(null, 1);
+    await expect(say(6, 2)).rejects.toThrow();
+    vi.stubGlobal('fetch', withStorage(supabaseFetch));
+    try {
+      const s = new SupabaseStore(BASE, 'service-role-test-key');
+      expect((await s.getPhotographerPage(token))?.weddingOrder).toEqual([]);
+      await db.query(`update public.photographer_pages set wedding_order = $1 where id = $2`, [[G.photos, G.films], page]);
+      expect((await s.getPhotographerPage(token))?.weddingOrder).toEqual([G.photos, G.films]);
+      expect((await s.photographerTestimonials(page)).map((t) => t.stars)).toEqual([5, undefined]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('and the answers are the right ones (not just equal)', () => {
     const at = (label: string) => memory.find(([l]) => l === label)?.[1];
     expect(at('tenant')).toMatchObject({ id: T1, name: 'Studio One', displayName: 'Studio One', slug: 'contract-one', access: 'ok', films: true, photos: true });

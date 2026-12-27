@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ArrowDown, ArrowUp, Copy, ExternalLink, Eye, ImagePlus, Loader2, Plus, RefreshCw, Trash2, UserRound } from "lucide-react";
+import { ArrowRight, Copy, ExternalLink, Eye, ImagePlus, Loader2, Plus, RefreshCw, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/api/supabaseClient";
 import { useAuth } from "@/lib/SupabaseAuthContext";
@@ -12,6 +12,8 @@ import { compressImageForThumb } from "@/lib/imageCompress";
 import { formatDateShort } from "@/lib/dates";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { NewSample, SampleRow } from "@/components/films/SampleWeddings";
+import { StarPicker, TestimonialRow } from "@/components/films/Testimonials";
+import WeddingOrderList from "@/components/films/WeddingOrderList";
 import { subscribe } from "@/lib/driveUpload";
 import FilmsNotConfigured from "@/components/films/FilmsNotConfigured";
 import { Button } from "@/components/ui/button";
@@ -23,6 +25,7 @@ import { Input } from "@/components/ui/input";
 // their WhatsApp message. The gallery Worker serves /photographer/<token>; this screen edits photographer_pages and
 // photographer_testimonials (the studio's own rows, RLS) and the photographer-pages bucket. 2026-12-26: also sample
 // weddings ("חתונה לדוגמה", 0123; src/components/films/SampleWeddings.jsx) — photos of an old wedding added here.
+// 2026-12-27 (0125): the weddings in the studio's own order, testimonials that can be edited, and their stars.
 
 const BUCKET = "photographer-pages";
 const inputCls = "bg-gray-800 border-gray-700 text-white";
@@ -157,7 +160,7 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState("");
   const [draft, setDraft] = useState({ display_name: page.display_name || "", bio: page.bio || "" });
-  const [newT, setNewT] = useState({ body: "", couple_name: "", file: null });
+  const [newT, setNewT] = useState({ body: "", couple_name: "", stars: null, file: null });
 
   const patch = async (fields, ok) => {
     const { data, error } = await supabase.from("photographer_pages").update({ ...fields, updated_at: new Date().toISOString() }).eq("id", page.id).select().single();
@@ -200,17 +203,27 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
       const sort = testimonials.reduce((m, t) => Math.max(m, t.sort), -1) + 1;
       const { data, error } = await supabase
         .from("photographer_testimonials")
-        .insert({ tenant_id: tenantId, page_id: page.id, body: newT.body.trim() || null, couple_name: newT.couple_name.trim() || null, image_path, sort })
+        .insert({ tenant_id: tenantId, page_id: page.id, body: newT.body.trim() || null, couple_name: newT.couple_name.trim() || null, stars: newT.stars, image_path, sort })
         .select()
         .single();
       if (error) throw error;
       onTestimonials((ts) => [...ts, data]);
-      setNewT({ body: "", couple_name: "", file: null });
+      setNewT({ body: "", couple_name: "", stars: null, file: null });
       toast.success("ההמלצה נוספה");
     } catch (e) {
       toast.error(e.message);
     }
     setBusy("");
+  };
+  const saveTestimonial = async (t, fields) => {
+    const { data, error } = await supabase.from("photographer_testimonials").update(fields).eq("id", t.id).select().single();
+    if (error) {
+      toast.error(error.message);
+      return false;
+    }
+    onTestimonials((ts) => ts.map((x) => (x.id === t.id ? { ...data, sort: x.sort } : x)));
+    toast.success("ההמלצה נשמרה");
+    return true;
   };
   const removeTestimonial = async (t) => {
     if (!(await confirmDialog({ title: "למחוק את ההמלצה?", confirmText: "מחק", danger: true }))) return;
@@ -234,6 +247,14 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
 
   const sortedT = useMemo(() => [...testimonials].sort((a, b) => a.sort - b.sort), [testimonials]);
   const link = pageLink(page.token);
+  // Every wedding of the page in one list (a removed sample waits under it, to be restored).
+  const onPageList = [...samples.filter((g) => !g.deletedAt), ...weddings];
+  const removed = samples.filter((g) => g.deletedAt);
+  const pageNow = useRef(page);
+  pageNow.current = page;
+  const sampleRow = (g, shown) => (
+    <SampleRow key={g.id} g={g} job={[...jobs].reverse().find((j) => j.galleryId === g.id)} shown={shown} onToggle={() => toggleIn("hidden_galleries", g.id)} onChanged={onSample} />
+  );
 
   return (
     <section className="rounded-xl border border-gray-800 bg-gray-900 p-5 space-y-5" data-testid="pp-card">
@@ -299,7 +320,9 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm text-gray-300">חתונות בדף: חתונות לדוגמה שהעליתם כאן, וגלריות שסימנתם ★ ו{page.staff_name} הצלם שלהן</div>
+          <div className="text-sm text-gray-300">חתונות בדף: חתונות לדוגמה שהעליתם כאן, וגלריות שסימנתם ★ ו{page.staff_name} הצלם שלהן
+            {onPageList.length > 1 && <span className="block text-xs text-gray-500">זה הסדר שהזוג רואה. גוררים מהידית או לוחצים על החצים, ונשמר לבד.</span>}
+          </div>
           {!adding && (
             <Button size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" onClick={() => setAdding(true)} data-testid="sample-add">
               <Plus className="w-4 h-4 ml-1" /> הוספת חתונה לדוגמה
@@ -316,29 +339,16 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
             }}
           />
         )}
-        {samples.length > 0 && (
-          <div className="divide-y divide-gray-800 rounded-lg border border-gray-800">
-            {samples.map((g) => (
-              <SampleRow
-                key={g.id}
-                g={g}
-                job={[...jobs].reverse().find((j) => j.galleryId === g.id)}
-                shown={!(page.hidden_galleries || []).includes(g.id)}
-                onToggle={() => toggleIn("hidden_galleries", g.id)}
-                onChanged={onSample}
-              />
-            ))}
-          </div>
-        )}
-        {weddings.length === 0 ? (
-          samples.length === 0 && <p className="text-xs text-gray-500">אין עדיין. מוסיפים חתונה לדוגמה מהכפתור, או מסמנים ★ ברשימת הגלריות לחתונות של {page.staff_name}.</p>
+        {onPageList.length === 0 ? (
+          removed.length === 0 && <p className="text-xs text-gray-500">אין עדיין. מוסיפים חתונה לדוגמה מהכפתור, או מסמנים ★ ברשימת הגלריות לחתונות של {page.staff_name}.</p>
         ) : (
-          <div className="divide-y divide-gray-800 rounded-lg border border-gray-800">
-            {weddings.map((g) => {
+          <WeddingOrderList page={page} weddings={onPageList} onSaved={(wedding_order) => onPage({ ...pageNow.current, wedding_order })}>
+            {(g) => {
               const shown = !(page.hidden_galleries || []).includes(g.id);
+              if (g.sample) return sampleRow(g, shown);
               const full = (page.full_galleries || []).includes(g.id);
               return (
-                <div key={g.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-testid="pp-wedding-row">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2" data-testid="pp-wedding-row">
                   <label className="flex items-center gap-2 text-sm text-gray-200 cursor-pointer">
                     <input type="checkbox" checked={shown} onChange={() => toggleIn("hidden_galleries", g.id)} data-testid="pp-wedding-shown" />
                     {g.coupleName} <span className="text-xs text-gray-500">{formatDateShort(g.date)}</span>
@@ -358,34 +368,28 @@ function PageCard({ page, tenantId, testimonials, weddings, samples, jobs, onSam
                   </span>
                 </div>
               );
-            })}
-          </div>
+            }}
+          </WeddingOrderList>
         )}
+        {removed.length > 0 && <div className="divide-y divide-gray-800 rounded-lg border border-gray-800">{removed.map((g) => sampleRow(g, false))}</div>}
       </div>
 
       <div className="space-y-2">
         <div className="text-sm text-gray-300">המלצות</div>
         {sortedT.map((t, i) => (
-          <div key={t.id} className="flex gap-3 rounded-lg border border-gray-800 p-3" data-testid="pp-testimonial">
-            {t.image_path && <Thumb path={t.image_path} className="w-16 h-24 rounded object-cover" />}
-            <div className="min-w-0 flex-1 text-sm">
-              {t.body && <p className="text-gray-200 whitespace-pre-line">"{t.body}"</p>}
-              {t.couple_name && <p className="text-xs text-gray-500 mt-1">— {t.couple_name}</p>}
-            </div>
-            <div className="flex flex-col gap-1">
-              <button type="button" disabled={i === 0} onClick={() => move(t, -1)} className="text-gray-500 hover:text-white disabled:opacity-30" aria-label="למעלה">
-                <ArrowUp className="w-4 h-4" />
-              </button>
-              <button type="button" disabled={i === sortedT.length - 1} onClick={() => move(t, 1)} className="text-gray-500 hover:text-white disabled:opacity-30" aria-label="למטה">
-                <ArrowDown className="w-4 h-4" />
-              </button>
-              <button type="button" onClick={() => removeTestimonial(t)} className="text-red-400 hover:text-red-300" aria-label="מחיקה">
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+          <TestimonialRow
+            key={t.id}
+            t={t}
+            picture={t.image_path && <Thumb path={t.image_path} className="w-16 h-24 rounded object-cover" />}
+            first={i === 0}
+            last={i === sortedT.length - 1}
+            onMove={(by) => move(t, by)}
+            onRemove={() => removeTestimonial(t)}
+            onSave={(fields) => saveTestimonial(t, fields)}
+          />
         ))}
         <div className="space-y-2 rounded-lg border border-dashed border-gray-700 p-3">
+          <StarPicker value={newT.stars} onChange={(stars) => setNewT({ ...newT, stars })} />
           <textarea value={newT.body} maxLength={1000} rows={2} onChange={(e) => setNewT({ ...newT, body: e.target.value })} placeholder="מה הזוג כתב (או רק צילום מסך)" className="w-full rounded-md border border-gray-700 bg-gray-800 p-2 text-sm text-white" data-testid="pp-t-body" />
           <div className="flex flex-wrap items-center gap-2">
             <Input value={newT.couple_name} maxLength={80} onChange={(e) => setNewT({ ...newT, couple_name: e.target.value })} placeholder="שם הזוג (דניאלה ודן)" className={`${inputCls} w-48`} data-testid="pp-t-couple" />

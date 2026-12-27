@@ -4,7 +4,9 @@
 // counted, and nothing at all once the page is off. Synthetic photos only.
 import { describe, expect, it } from 'vitest';
 import worker from '../worker/index';
-import { pageTitle, weddingPhotos } from '../worker/photographerPage';
+// @ts-expect-error the studio's screen is plain JavaScript
+import { inOrder as hubOrder } from '../../src/lib/weddingOrder.js';
+import { inOrder, pageTitle, weddingPhotos, weddingTitle } from '../worker/photographerPage';
 import { photoKey } from '../worker/photos';
 import { storeFor } from '../worker/store';
 import type { MemoryStore } from '../worker/store-memory';
@@ -101,6 +103,33 @@ describe("the photographer's page", () => {
   });
 });
 
+describe("the studio's order and stars (0125)", () => {
+  it('its order first, then the weddings it did not place, newest first; an id that is gone changes nothing', async () => {
+    const { gallery, page, token, call } = await setup();
+    const g = [];
+    for (let i = 0; i < 4; i++) g.push(await gallery({ studioFavorite: true, photographer: 'יריב' }));
+    const names = async () => ((await (await call(`/api/photographer/${token}`)).json()) as { weddings: { names: string }[] }).weddings.map((w) => w.names[3]);
+    expect(await names()).toEqual(['4', '3', '2', '1']);
+    Object.assign(page, { weddingOrder: [g[1].id, 'gone000000000000', g[0].id] });
+    expect(await names()).toEqual(['2', '1', '4', '3']);
+    page.hiddenGalleries.push(g[1].id);
+    expect(await names()).toEqual(['1', '4', '3']);
+  });
+
+  it("the studio's screen puts them in the same order", () => {
+    const list = [{ id: 'a', date: '2026-01-01' }, { id: 'b', date: '' }, { id: 'c', date: '2026-03-01' }, { id: 'd', date: '2026-02-01' }];
+    for (const order of [undefined, [], ['b'], ['d', 'x', 'a'], ['b', 'a', 'd', 'c']]) expect(hubOrder(list, order).map((g: { id: string }) => g.id)).toEqual(inOrder(list, order).map((g) => g.id));
+    expect(inOrder(list, ['b']).map((g) => g.id)).toEqual(['b', 'c', 'd', 'a']);
+  });
+
+  it('stars reach the page; none is 0', async () => {
+    const { store, page, token, call } = await setup();
+    store.testimonials.set(page.id, [{ id: 't1', body: 'מדהים', stars: 5, sort: 0 }, { id: 't2', body: 'תודה', sort: 1 }]);
+    const body = (await (await call(`/api/photographer/${token}`)).json()) as { testimonials: { stars: number }[] };
+    expect(body.testimonials.map((t) => t.stars)).toEqual([5, 0]);
+  });
+});
+
 describe('a sample wedding (0123)', () => {
   const admin = (tid: string) => ({ Authorization: `Bearer test:u1:${tid}:owner`, 'Content-Type': 'application/json' });
   const send = (method: string, path: string, tid: string, body?: unknown) =>
@@ -156,6 +185,16 @@ describe('the name the couple sees', () => {
     expect(pageTitle({ staffName: 'יריב' }, 'אווירה / AVIRA')).toBe('אווירה צלמים - צוות יריב');
     expect(pageTitle({ staffName: 'אני (דניאל)', displayName: 'דניאל' }, 'אווירה / AVIRA')).toBe('אווירה צלמים - צוות דניאל');
     expect(pageTitle({ staffName: 'דן' }, 'Brothers')).toBe('Brothers - צוות דן');
+  });
+});
+
+describe("a wedding's title", () => {
+  it("first names; a sample's own title stays whole", () => {
+    expect(weddingTitle({ coupleName: 'נועה לוי ואיתי כהן', sample: true })).toBe('נועה & איתי');
+    expect(weddingTitle({ coupleName: 'הגלריות של יריב', sample: true })).toBe('הגלריות של יריב');
+    expect(weddingTitle({ coupleName: 'נועה לוי ואיתי כהן' })).toBe('נועה & איתי');
+    // A couple's own gallery never shows a family name.
+    expect(weddingTitle({ coupleName: 'נועה לוי' })).toBe('נועה');
   });
 });
 

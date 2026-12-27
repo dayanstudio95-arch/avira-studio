@@ -5,7 +5,7 @@
 // and only its chosen photos are served — no download, no hearts, no hidden photo, no set kept from the guests.
 import { albumSetId } from './albumSet';
 import { hmac } from './auth';
-import { firstNames } from '../shared/names';
+import { firstNames, withAmpersand } from '../shared/names';
 import { kindOf } from './galleries';
 import type { Store } from './store';
 import type { Gallery, PhotoData, PhotoItem } from './types';
@@ -21,6 +21,8 @@ export interface PhotographerPage {
   published: boolean;
   hiddenGalleries: string[];
   fullGalleries: string[];
+  /** The studio's order of the weddings (gallery ids, 0125); one that is not here comes after them. */
+  weddingOrder?: string[];
 }
 
 export interface PhotographerTestimonial {
@@ -28,6 +30,8 @@ export interface PhotographerTestimonial {
   body?: string;
   coupleName?: string;
   imagePath?: string;
+  /** 1 to 5; absent: the studio gave none (0125). */
+  stars?: number;
   sort: number;
 }
 
@@ -60,7 +64,17 @@ export function pageTitle(page: Pick<PhotographerPage, 'displayName' | 'staffNam
 export const showsAll = (page: Pick<PhotographerPage, 'fullGalleries'>, g: Pick<Gallery, 'id' | 'sample'>) => g.sample === true || page.fullGalleries.includes(g.id);
 
 /**
- * The page's weddings, newest first: this photographer's (the gallery's, or the event's "צלם 1") starred photo galleries
+ * The studio's order first (0125), then the weddings it did not place, newest first — a new wedding never moves the ones
+ * already arranged. The studio's screen lists them the same way (src/lib/weddingOrder.js).
+ */
+export function inOrder<T extends { id: string; date?: string }>(weddings: T[], order: string[] = []): T[] {
+  const at = new Map(order.map((id, i) => [id, i]));
+  const place = (g: T) => at.get(g.id) ?? order.length;
+  return [...weddings].sort((a, b) => place(a) - place(b) || (b.date || '').localeCompare(a.date || ''));
+}
+
+/**
+ * The page's weddings in the studio's order (inOrder): this photographer's (the gallery's, or the event's "צלם 1") starred photo galleries
  * and his sample weddings (0123; not while they are still empty), without those taken off the page.
  */
 export async function pageWeddings(store: Store, page: PhotographerPage): Promise<Gallery[]> {
@@ -70,9 +84,10 @@ export async function pageWeddings(store: Store, page: PhotographerPage): Promis
   );
   const askEvents = starred.filter((g) => !g.photographer && g.eventId).map((g) => g.eventId!);
   const byEvent = askEvents.length ? await store.eventPhotographers(page.tenantId, askEvents) : {};
-  return starred
-    .filter((g) => sameName(g.photographer || (g.eventId ? byEvent[g.eventId] ?? '' : ''), page.staffName))
-    .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  return inOrder(
+    starred.filter((g) => sameName(g.photographer || (g.eventId ? byEvent[g.eventId] ?? '' : ''), page.staffName)),
+    page.weddingOrder,
+  );
 }
 
 const MONTHS = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
@@ -95,7 +110,13 @@ export function weddingPhotos(data: PhotoData | null, g: Pick<Gallery, 'guestHid
   return inTeaser.length ? inTeaser : shown.slice(0, NO_TEASER_PHOTOS);
 }
 
+/**
+ * A wedding's title: the couple's first names. A sample the studio gave a title instead of a couple's names ("הגלריות של
+ * יריב") keeps it whole — cut to its first word it said only "הגלריות" (2026-12-27).
+ */
+export const weddingTitle = (g: Pick<Gallery, 'coupleName' | 'sample'>) => (g.sample && !withAmpersand(g.coupleName).includes('&') ? g.coupleName.trim() : firstNames(g.coupleName));
+
 /** A wedding as the page lists it: first names, the venue (unless the couple hid it), the month, the cover. */
 export function weddingCard(g: Gallery, ref: string, full: boolean) {
-  return { ref, names: firstNames(g.coupleName), venue: g.hideVenue ? '' : (g.venue ?? ''), month: weddingMonth(g), cover: g.coverKey ?? '', full };
+  return { ref, names: weddingTitle(g), venue: g.hideVenue ? '' : (g.venue ?? ''), month: weddingMonth(g), cover: g.coverKey ?? '', full };
 }

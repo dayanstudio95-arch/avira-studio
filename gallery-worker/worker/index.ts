@@ -2107,7 +2107,7 @@ route('GET', '/api/photographer/:token', async ({ env, store, params, waitUntil 
       logoUrl: s.logoUrl,
       whatsapp: whatsappNumber(s.phone),
       weddings: cards,
-      testimonials: testimonials.map((t) => ({ id: t.id, body: t.body ?? '', coupleName: t.coupleName ?? '', imageUrl: t.imagePath ? `/api/photographer/${params.token}/img/${t.id}` : '' })),
+      testimonials: testimonials.map((t) => ({ id: t.id, body: t.body ?? '', coupleName: t.coupleName ?? '', stars: t.stars ?? 0, imageUrl: t.imagePath ? `/api/photographer/${params.token}/img/${t.id}` : '' })),
     },
     { headers: { 'Cache-Control': 'no-store' } },
   );

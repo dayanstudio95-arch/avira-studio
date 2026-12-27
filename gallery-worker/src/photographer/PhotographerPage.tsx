@@ -22,7 +22,7 @@ interface PageData {
   logoUrl: string;
   whatsapp: string;
   weddings: Wedding[];
-  testimonials: { id: string; body: string; coupleName: string; imageUrl: string }[];
+  testimonials: { id: string; body: string; coupleName: string; stars: number; imageUrl: string }[];
 }
 
 interface WeddingData {
@@ -118,8 +118,8 @@ export function PhotographerPage() {
               <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.4rem', textAlign: 'center', margin: '0 0 1rem' }}>חתונות שצילמנו</h2>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
                 {data.weddings.map((w) => (
-                  <button key={w.ref} type="button" onClick={() => openWedding(w)} style={{ textAlign: 'right', background: 'var(--panel)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden', color: 'inherit', padding: 0 }} data-testid="pp-wedding">
-                    <div style={{ aspectRatio: '4 / 3', background: '#1a1917' }}>{w.cover && <img src={w.cover} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
+                  <button key={w.ref} type="button" onClick={() => openWedding(w)} style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', textAlign: 'right', background: 'var(--panel)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, overflow: 'hidden', color: 'inherit', padding: 0 }} data-testid="pp-wedding">
+                    <div style={{ aspectRatio: '4 / 3', background: '#1a1917' }}>{w.cover && <img src={w.cover} alt="" loading="lazy" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />}</div>
                     <div style={{ padding: '0.6rem 0.8rem' }}>
                       <div style={{ fontWeight: 600 }}>{w.names}</div>
                       <div className="muted" style={{ fontSize: '0.8rem' }}>{line(w)}</div>
@@ -135,14 +135,21 @@ export function PhotographerPage() {
               <h2 style={{ fontFamily: 'var(--font-display)', fontWeight: 400, fontSize: '1.4rem', textAlign: 'center', margin: '0 0 1rem' }}>מה הזוגות אומרים</h2>
               <div style={{ display: 'grid', gap: 10 }}>
                 {data.testimonials.map((t) => (
-                  <figure key={t.id} style={{ margin: 0, background: 'var(--panel)', border: '1px solid rgba(255,255,255,0.06)', borderRadius: 12, padding: '0.9rem 1rem' }}>
-                    {t.body && <blockquote style={{ margin: 0, lineHeight: 1.8, whiteSpace: 'pre-line' }}>"{t.body}"</blockquote>}
+                  // Five stars: a card of its own — a gold frame, big stars, the words in the middle (2026-12-27, the owner's request).
+                  <figure key={t.id} className={`pp-said${t.stars === 5 ? ' pp-said-top' : ''}`} data-testid="pp-said">
+                    {t.stars > 0 && (
+                      <div className="pp-stars" role="img" aria-label={`${t.stars} מתוך 5 כוכבים`} data-testid="pp-stars">
+                        {'★'.repeat(t.stars)}
+                        <span>{'★'.repeat(5 - t.stars)}</span>
+                      </div>
+                    )}
+                    {t.body && <blockquote>"{t.body}"</blockquote>}
                     {t.imageUrl && (
-                      <button type="button" onClick={() => setShot(t.imageUrl)} style={{ background: 'none', border: 0, padding: 0, marginTop: t.body ? 8 : 0, cursor: 'zoom-in' }} aria-label="הגדלת צילום המסך">
-                        <img src={t.imageUrl} alt="ההודעה מהזוג" loading="lazy" style={{ maxWidth: '100%', maxHeight: 360, borderRadius: 8, display: 'block' }} />
+                      <button type="button" onClick={() => setShot(t.imageUrl)} aria-label="הגדלת צילום המסך" data-testid="pp-shot">
+                        <img src={t.imageUrl} alt="ההודעה מהזוג" loading="lazy" />
                       </button>
                     )}
-                    {t.coupleName && <figcaption className="muted" style={{ marginTop: 6, fontSize: '0.85rem' }}>— {t.coupleName}</figcaption>}
+                    {t.coupleName && <figcaption className="muted">— {t.coupleName}</figcaption>}
                   </figure>
                 ))}
               </div>
