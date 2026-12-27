@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { albumPrice, checkAlbum, crossesFold, MAX_ALBUM_BYTES, slotAspect, albumSize, template, usedPhotos, type Album } from '../shared/album';
 import {
-  addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cleanPlan, completeChapter, cropPhoto, DEFAULT_PLAN, dropEmpty, emptyPages, enlargePhoto, enoughFor, layoutChoices,
-  makeGuide, moveToPage, nextLayout, OPENING, pageOf, pagePhotos, pagesOf, photosOverWithoutPage, placedAs, priceOf, quotaOf, quotaTotal, removePage, removePhoto, share, spreadOut, startAlbum, swapOptions, swapPhoto, tradePlaces,
+  addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cropPhoto, dropEmpty, emptyPages, enlargePhoto, freePages, homeOfPhoto, layoutChoices,
+  makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, nextLayout, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, removePage, removePhoto, setChosen, share, startAlbum, swapOptions, swapPhoto, takeOff, tradePlaces,
   type Guide,
 } from '../shared/album-guide';
 import { pageLayouts } from '../shared/page-layouts';
@@ -45,10 +45,28 @@ function wedding(skip: string[] = []) {
   return { photos, times };
 }
 
-const guideOf = (skip: string[] = [], opts: { plan?: typeof DEFAULT_PLAN; included?: number | null } = {}): Guide =>
-  makeGuide({ ...wedding(skip), sets: SETS.filter((s) => !skip.includes(s.name)), coupleName: 'נועה & איתי', date: '24.9.26', ...opts });
+const guideOf = (skip: string[] = []): Guide => makeGuide({ ...wedding(skip), sets: SETS.filter((s) => !skip.includes(s.name)), coupleName: 'נועה & איתי', date: '24.9.26' });
 
 const keysOf = (g: Guide, id: string) => g.chapters.find((c) => c.id === id)!.photos.map((p) => p.key);
+const MOST = 30;
+const ok = (a: Album | 'full' | null): Album => {
+  if (!a || a === 'full') throw new Error('full');
+  return a;
+};
+/** `n` photos of a chapter, spread over it. */
+const some = (g: Guide, id: string, n: number) => {
+  const keys = keysOf(g, id);
+  return Array.from({ length: n }, (_, i) => keys[Math.floor((i * keys.length) / n)]);
+};
+const choose = (a: Album, g: Guide, id: string, n: number, most = MOST) => ok(setChosen(a, id, some(g, id, n), g, most));
+/** A whole album: a wide and a tall photo beside the names, and photos of every chapter. */
+const whole = (g: Guide) => {
+  const open = keysOf(g, OPENING);
+  let a = ok(setChosen(startAlbum(g), OPENING, [open.find((k) => g.ars.get(k)! > 1)!, open.find((k) => g.ars.get(k)! < 1)!], g, MOST));
+  for (const c of g.chapters) if (c.id !== OPENING) a = ok(setChosen(a, c.id, some(g, c.id, 20).filter((k) => !placedAs(a, g, k)), g, MOST));
+  return a;
+};
+const counts = (a: Album, id: string) => pagesOf(a, id).map((i) => pagePhotos(a.spreads[i]).length);
 
 /** What is true of every album the couple can reach. */
 function sound(album: Album, g: Guide) {
@@ -61,7 +79,11 @@ function sound(album: Album, g: Guide) {
     expect(s.fills.length).toBe(template(s.template).slots.length);
   }
   for (const c of g.chapters) {
-    expect(chosenIn(album, c.id).length).toBeLessThanOrEqual(quotaOf(album, c.id));
+    // Pages of a chapter are together, and none is overfull or empty (but the opening's).
+    const own = pagesOf(album, c.id);
+    if (own.length) expect(own.at(-1)! - own[0]).toBe(own.length - 1);
+    for (const n of counts(album, c.id)) expect(n).toBeLessThanOrEqual(c.id === OPENING ? 3 : MAX_PER_PAGE);
+    if (c.id !== OPENING) expect(Math.min(1, ...counts(album, c.id))).toBe(1);
     // The pages the couple didn't arrange tell the chapter in the order it happened.
     const loose = pagesOf(album, c.id).filter((i) => !album.spreads[i].fixed).map((i) => pagePhotos(album.spreads[i]).map((k) => g.rank.get(k)!));
     for (let i = 1; i < loose.length; i++) if (loose[i].length && loose[i - 1].length) expect(Math.max(...loose[i - 1])).toBeLessThan(Math.min(...loose[i]));
@@ -112,171 +134,151 @@ describe('page layouts made for the photos', () => {
 });
 
 describe('the chapters', () => {
-  it('the agreed plan is 150 photos on 30 pages, and a wrong setting falls back to it', () => {
-    expect(DEFAULT_PLAN.reduce((n, r) => n + r.photos, 0)).toBe(150);
-    expect(DEFAULT_PLAN.reduce((n, r) => n + r.pages, 0)).toBe(30);
-    expect(cleanPlan('x')).toEqual(DEFAULT_PLAN);
-    const p = cleanPlan([{ id: 'prep', photos: 500, pages: 4 }, { id: 'open', photos: 9, pages: 5 }, { id: 'nope', photos: 1, pages: 1 }, { id: 'venue', photos: '', pages: null }]);
-    expect(p.find((r) => r.id === 'prep')).toEqual({ id: 'prep', photos: 32, pages: 4 });
-    expect(p.find((r) => r.id === 'open')).toEqual({ id: 'open', photos: 3, pages: 1 });
-    expect(p.find((r) => r.id === 'venue')).toEqual({ id: 'venue', photos: 7, pages: 1 });
-    expect(p).toHaveLength(7);
-    expect(cleanGuide({ all: 'yes' })).toEqual({ all: false, plan: DEFAULT_PLAN });
-  });
-
-  it('a gallery with all the sets: the plan as it is, in the wedding order, the price list left out', () => {
+  it('a gallery with all the sets: in the wedding order, the price list left out; a missing set is left out', () => {
     const g = guideOf();
-    expect(g.chapters.map((c) => c.name)).toEqual(['פתיחה', 'התארגנות', 'צילומי חוץ', 'אולם', 'משפחות', 'טקס חופה', 'מסיבה']);
-    expect(g.chapters.map((c) => c.pages)).toEqual([1, 3, 8, 1, 7, 4, 6]);
-    expect(keysOf(g, 'party')).toHaveLength(120);
-    expect(g.chapters.some((c) => c.photos.some((p) => p.set === 's7'))).toBe(false);
-    // The opening offers the studio's own selection first, and never the same photo twice.
-    expect(g.chapters[0].photos.slice(0, 12).every((p) => p.set === 's0')).toBe(true);
-    expect(g.stars.size).toBe(12);
-    expect(g.chapters[0].photos.some((p) => g.stars.has(p.key))).toBe(false);
-  });
-
-  it('a missing set gives its pages to the others, and other included pages stretch or shrink the plan', () => {
-    const total = (g: Guide) => g.chapters.reduce((n, c) => n + c.pages, 0);
-    const g = guideOf(['אולם']);
-    expect(g.chapters.some((c) => c.id === 'venue')).toBe(false);
-    expect(total(g)).toBe(30);
-    for (const included of [20, 25, 40]) expect(total(guideOf([], { included }))).toBe(included);
-    expect(guideOf([], { included: 20 }).chapters.every((c) => c.pages >= 1 && c.quota >= c.pages)).toBe(true);
-    expect(canGuide(wedding().photos, SETS)).toBe(true);
-    expect(canGuide(wedding().photos, SETS.map((s) => ({ ...s, name: `תיקייה ${s.id}` })))).toBe(false);
+    expect(g.chapters.map((c) => c.id)).toEqual([OPENING, 'prep', 'outdoor', 'venue', 'families', 'chuppah', 'party']);
+    expect(g.chapters.slice(1).map((c) => c.photos.length)).toEqual(COUNTS.slice(1, 7));
+    expect(guideOf(['אולם', 'משפחות']).chapters.map((c) => c.id)).toEqual([OPENING, 'prep', 'outdoor', 'chuppah', 'party']);
+    expect(cleanGuide({ all: true, plan: [] })).toEqual({ all: true });
+    expect(cleanGuide(null)).toEqual({ all: false });
   });
 
   it('a set the studio named itself is a chapter of its own, before the party', () => {
     const w = wedding();
     const g = makeGuide({ ...w, sets: SETS.map((s) => (s.name === 'אולם' ? { ...s, name: 'קבלת פנים' } : s)), coupleName: 'x', date: '' });
     expect(g.chapters.map((c) => c.name)).toEqual(['פתיחה', 'התארגנות', 'צילומי חוץ', 'משפחות', 'טקס חופה', 'קבלת פנים', 'מסיבה']);
-    expect(g.chapters.reduce((n, c) => n + c.pages, 0)).toBe(30);
   });
 });
 
 describe('building the album', () => {
-  it('a new album: every page is there and empty, the names on the opening, nothing to pay', () => {
+  it('a new album: only the opening with the names, nothing to pay', () => {
     const g = guideOf();
     const a = startAlbum(g);
     sound(a, g);
-    expect(a.spreads).toHaveLength(30);
-    // The opening is ready with two photos; a third is up to the couple.
-    expect(quotaTotal(a)).toBe(149);
-    expect(emptyPages(a)).toHaveLength(30);
+    expect(a.spreads).toHaveLength(1);
+    expect(emptyPages(a)).toEqual([0]);
     expect(a.spreads[0].texts.map((t) => t.text)).toEqual(['נועה & איתי', '24.9.26']);
-    expect(priceOf(a, { extraSpreadPrice: 45, includedSpreads: 30 })).toMatchObject({ extra: 0, cost: 0, next: 45, spare: 0 });
+    expect(priceOf(a, { extraSpreadPrice: 45, includedSpreads: 30 })).toMatchObject({ extra: 0, cost: 0, next: 0, spare: 29 });
+    expect(dropEmpty(a)).toBe(a);
+    expect(dropEmpty(a, true).spreads).toEqual([]);
   });
 
-  it('the opening: one wide and one tall by itself, a third fits, and its font stays through every layout', () => {
+  it('the opening: up to three photos, its font stays through every layout, a photo of a chapter moves there', () => {
     const g = guideOf();
-    const r = completeChapter(startAlbum(g), OPENING, g);
-    expect(r.added.map((k) => g.ars.get(k)! >= 1).sort()).toEqual([false, true]);
-    expect(enoughFor(r.album, OPENING)).toBe(2);
-    expect(completeChapter(r.album, OPENING, g).added).toEqual([]);
-    const lettered = { ...r.album, spreads: r.album.spreads.map((s, i) => (i ? s : { ...s, texts: s.texts.map((t) => ({ ...t, font: 'David Libre', size: t.size * 1.2 })) })) };
+    const open = keysOf(g, OPENING);
+    const two = [open.find((k) => g.ars.get(k)! > 1)!, open.find((k) => g.ars.get(k)! < 1)!];
+    const a = ok(setChosen(startAlbum(g), OPENING, two, g, MOST));
+    const lettered = { ...a, spreads: a.spreads.map((s) => ({ ...s, texts: s.texts.map((t) => ({ ...t, font: 'David Libre', size: t.size * 1.2 })) })) };
     const choices = layoutChoices(lettered, 0, g);
     expect(choices.length).toBeGreaterThan(1);
     expect(choices.filter((c) => c.on).length).toBe(1);
     for (const c of choices) {
       const next = chooseLayout(lettered, 0, c.spread);
       sound(next, g);
-      expect(pagePhotos(next.spreads[0]).sort()).toEqual([...r.added].sort());
+      expect(pagePhotos(next.spreads[0]).sort()).toEqual([...two].sort());
       expect(next.spreads[0].texts.map((t) => [t.text, t.font])).toEqual([['נועה & איתי', 'David Libre'], ['24.9.26', 'David Libre']]);
-      expect(checkAlbum(next, null).cut).toEqual([]);
     }
-    const third = addPhoto(r.album, OPENING, keysOf(g, OPENING).find((k) => !r.added.includes(k))!, g);
-    expect(third).not.toBe('full');
-    if (third !== 'full') expect(quotaTotal(third.album)).toBe(150);
-    // A photo from the teaser is found by its copy in the chapter.
-    const [teaser, own] = [...g.twin].find(([k]) => !r.added.includes(k) && !r.added.includes(g.twin.get(k)!))!;
-    const put = addPhoto(r.album, chapterOfPhoto(g, teaser), teaser, g);
-    if (put === 'full') throw new Error('full');
-    expect(placedAs(put.album, g, own)).toBe(teaser);
-    expect(placedAs(r.album, g, own)).toBe('');
+    const own = keysOf(g, 'outdoor').filter((k) => !g.twin.has(k));
+    let b = ok(addPhoto(a, 'outdoor', own[0], g, MOST));
+    b = ok(addPhoto(b, OPENING, own[0], g, MOST));
+    expect(pagesOf(b, 'outdoor')).toEqual([]);
+    expect(chosenIn(b, OPENING)).toHaveLength(3);
+    expect(addPhoto(b, OPENING, own[1], g, MOST)).toBe('full');
+    // Empty again: its page and its names wait.
+    const none = [...chosenIn(b, OPENING)].reduce((x, k) => removePhoto(x, k, g, MOST), b);
+    expect(none.spreads).toHaveLength(1);
+    expect(none.spreads[0].texts).toHaveLength(2);
   });
 
-  it('a photo goes to its page by its time, and an earlier one marked later moves the others on', () => {
+  it('any number of photos is right: the pages follow it, by the time the photos were taken', () => {
     const g = guideOf();
+    expect([0, 1, 3, 5, 6, 20, 21].map(pagesFor)).toEqual([0, 1, 1, 1, 2, 4, 5]);
     let a = startAlbum(g);
     const prep = keysOf(g, 'prep');
-    for (const k of prep.slice(10, 18)) {
-      const r = addPhoto(a, 'prep', k, g);
-      if (r === 'full') throw new Error('full');
-      a = r.album;
-      expect(pagePhotos(a.spreads[r.page])).toContain(k);
-    }
-    // 21 photos on 3 pages: seven on the first, the eighth on the second.
-    expect(pagesOf(a, 'prep').map((i) => pagePhotos(a.spreads[i]).length)).toEqual([7, 1, 0]);
-    expect(pageOf(a, prep[17])).toBe(2);
-    const r = addPhoto(a, 'prep', prep[0], g);
-    if (r === 'full') throw new Error('full');
-    expect(r.page).toBe(1);
-    expect(pageOf(r.album, prep[16])).toBe(2);
-    sound(r.album, g);
-  });
-
-  it('a full chapter takes no more; one more page makes room, with the price before it is added', () => {
-    const g = guideOf();
-    let a = completeChapter(startAlbum(g), 'outdoor', g).album;
-    expect(chosenIn(a, 'outdoor')).toHaveLength(28);
-    const free = keysOf(g, 'outdoor').find((k) => pageOf(a, k) < 0)!;
-    expect(addPhoto(a, 'outdoor', free, g)).toBe('full');
-    expect(priceOf(a, { extraSpreadPrice: 45, includedSpreads: 30 }).next).toBe(45);
-    a = addPage(a, 'outdoor', g)!;
-    expect(a.spreads[pagesOf(a, 'outdoor').at(-1)!].chapter).toBe('outdoor');
-    expect(pagesOf(a, 'outdoor')).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(quotaOf(a, 'outdoor')).toBe(32);
-    const ordering = { extraSpreadPrice: 45, includedSpreads: 30 };
-    expect(priceOf(a, ordering)).toMatchObject({ pages: 31, extra: 1, cost: 45, next: 45 });
-    // The same sum the order is made from.
-    expect(albumPrice(a, 45, 30)).toEqual({ extraSpreads: 1, extraCost: 45 });
-    const r = addPhoto(a, 'outdoor', free, g);
-    expect(r).not.toBe('full');
-    sound((r as { album: Album }).album, g);
-  });
-
-  it('a page moves from one chapter to another without paying, and only when its photos have room', () => {
-    const g = guideOf();
-    const ordering = { extraSpreadPrice: 45, includedSpreads: 30 };
-    let a = completeChapter(startAlbum(g), 'party', g).album;
-    expect(removePage(a, 'party', g)).toBeNull();
-    expect(photosOverWithoutPage(a, 'party')).toBe(7);
-    a = removePage(a, 'families', g)!;
-    expect(priceOf(a, ordering)).toMatchObject({ pages: 29, next: 0, spare: 1 });
-    a = addPage(a, 'party', g)!;
-    expect(priceOf(a, ordering)).toMatchObject({ pages: 30, extra: 0, cost: 0 });
+    for (const k of [...prep.slice(10, 13)].reverse()) a = ok(addPhoto(a, 'prep', k, g, MOST));
+    expect(counts(a, 'prep')).toEqual([3]);
+    a = choose(a, g, 'party', 20);
+    expect(counts(a, 'party')).toEqual([5, 5, 5, 5]);
+    // A chapter chosen later takes its place in the wedding.
+    a = choose(a, g, 'outdoor', 7);
+    expect(a.spreads.map((s) => s.chapter)).toEqual([OPENING, 'prep', 'outdoor', 'outdoor', 'party', 'party', 'party', 'party']);
     sound(a, g);
-    // The opening is always one page, and a chapter can go down to none and come back to its place.
-    expect(addPage(a, OPENING, g)).toBeNull();
-    expect(removePage(a, OPENING, g)).toBeNull();
-    a = removePage(a, 'venue', g)!;
-    expect(pagesOf(a, 'venue')).toEqual([]);
-    a = addPage(a, 'venue', g)!;
-    expect(pagesOf(a, 'venue')).toEqual([pagesOf(a, 'outdoor').at(-1)! + 1]);
+    a = removePhoto(removePhoto(a, some(g, 'outdoor', 7)[3], g, MOST), some(g, 'outdoor', 7)[4], g, MOST);
+    expect(counts(a, 'outdoor')).toEqual([5]);
+    for (const k of chosenIn(a, 'prep')) a = removePhoto(a, k, g, MOST);
+    expect(pagesOf(a, 'prep')).toEqual([]);
+    sound(a, g);
+  });
+
+  it('never past the included pages by itself: closer photos first, then a page with its price', () => {
+    const g = guideOf();
+    const ordering = { extraSpreadPrice: 45, includedSpreads: 10 };
+    const most = freePages(startAlbum(g), ordering);
+    expect(most).toBe(10);
+    let a = choose(startAlbum(g), g, 'prep', 20, most);
+    a = choose(a, g, 'party', 30, most);
+    // The opening's page is kept for it: 1 + 4 + 5.
+    expect(a.spreads).toHaveLength(10);
+    expect(counts(a, 'party')).toEqual([6, 6, 6, 6, 6]);
+    expect(pagesShort(a, 'party')).toBe(1);
+    expect(priceOf(a, ordering)).toMatchObject({ extra: 0, cost: 0, next: 45 });
+    sound(a, g);
+    const more = ok(addPage(a, 'party', g));
+    expect(counts(more, 'party')).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(priceOf(more, ordering)).toMatchObject({ pages: 11, extra: 1, cost: 45, next: 45 });
+    expect(albumPrice(more, 45, 10)).toEqual({ extraSpreads: 1, extraCost: 45 });
+    expect(addPage(more, 'party', g)).toBeNull();
+    // The page they added stays while the chapter goes on, and can be taken off again.
+    expect(counts(removePhoto(more, chosenIn(more, 'party')[0], g, most), 'party')).toHaveLength(6);
+    expect(counts(ok(removePage(more, 'party', g)), 'party')).toEqual([6, 6, 6, 6, 6]);
+    // Every page of the chapter is full: no photo goes in without a page.
+    a = choose(a, g, 'party', 40, most);
+    const free = keysOf(g, 'party').find((k) => !placedAs(a, g, k))!;
+    expect(addPhoto(a, 'party', free, g, most)).toBe('full');
+    const grown = ok(addPhoto(a, 'party', free, g, a.spreads.length + 1));
+    expect(grown.spreads).toHaveLength(11);
+    sound(grown, g);
+  });
+
+  it('the first chapters took every page: the last one gets some when the others close up, and nothing is lost', () => {
+    const g = guideOf();
+    let a = startAlbum(g);
+    for (const [id, n] of [['prep', 40], ['outdoor', 60], ['families', 45]] as const) a = choose(a, g, id, n);
+    expect(a.spreads).toHaveLength(30);
+    const [first] = keysOf(g, 'party');
+    expect(addPhoto(a, 'party', first, g, MOST)).toBe('full');
+    const roomy = ok(makeRoom(a, 'party', g));
+    expect(roomy.spreads).toHaveLength(26);
+    expect(chosenCount(roomy)).toBe(chosenCount(a));
+    sound(roomy, g);
+    expect(ok(addPhoto(roomy, 'party', first, g, MOST)).spreads).toHaveLength(27);
+    expect(makeRoom(startAlbum(g), 'party', g)).toBeNull();
   });
 
   it('no price set: no pages above the included ones; no album orders at all: no charge; never past the largest album', () => {
     const g = guideOf();
+    expect(freePages({ size: g.size }, null)).toBe(60);
+    expect(freePages({ size: g.size }, { includedSpreads: null })).toBe(30);
     let a = startAlbum(g);
-    expect(priceOf(a, { extraSpreadPrice: null, includedSpreads: 30 }).next).toBeNull();
-    expect(priceOf(a, null)).toMatchObject({ next: 0, cost: null });
-    while (a.spreads.length < 60) a = addPage(a, 'party', g)!;
+    for (const [id, n] of [['prep', 60], ['outdoor', 80], ['families', 70], ['party', 120]] as const) a = choose(a, g, id, n, 60);
+    expect(a.spreads).toHaveLength(60);
     expect(addPage(a, 'party', g)).toBeNull();
-    expect(priceOf(a, { extraSpreadPrice: 45, includedSpreads: 30 })).toMatchObject({ extra: 30, cost: 1350, next: null });
+    expect(priceOf(a, null)).toMatchObject({ next: null, cost: null });
+    expect(priceOf(choose(startAlbum(g), g, 'party', 5), { extraSpreadPrice: null, includedSpreads: 2 }).next).toBeNull();
+    sound(a, g);
   });
 
-  it('hearts marked before: on their pages as far as there is room, the rest not lost and offered first', () => {
+  it('hearts marked before are in their chapters; very many share the pages, and no chapter is left out', () => {
     const g = guideOf();
-    const hearts = [...keysOf(g, 'outdoor').slice(0, 50), ...keysOf(g, 'prep').slice(0, 4), 'ffffffff'];
-    const a = startAlbum(g, hearts);
-    sound(a, g);
-    expect(chosenIn(a, 'outdoor')).toHaveLength(28);
-    expect(chosenIn(a, 'outdoor').every((k) => hearts.includes(k))).toBe(true);
-    expect(chosenIn(a, 'prep')).toHaveLength(4);
-    const more = completeChapter(addPage(a, 'outdoor', g)!, 'outdoor', g, new Set(hearts));
-    expect(more.added).toHaveLength(4);
-    expect(more.added.every((k) => hearts.includes(k))).toBe(true);
+    const few = startAlbum(g, [...keysOf(g, 'outdoor').slice(0, 12), ...keysOf(g, 'prep').slice(0, 4), 'ffffffff'], MOST);
+    expect([counts(few, 'prep'), counts(few, 'outdoor')]).toEqual([[4], [4, 4, 4]]);
+    sound(few, g);
+    const all = g.chapters.flatMap((c) => (c.id === OPENING ? [] : c.photos.map((p) => p.key)));
+    const many = startAlbum(g, all, MOST);
+    expect(many.spreads.length).toBe(30);
+    for (const c of g.chapters) expect(pagesOf(many, c.id).length).toBeGreaterThan(0);
+    expect(chosenCount(many)).toBeGreaterThan(200);
+    sound(many, g);
   });
 
   it('a heart on a teaser photo goes to the chapter of its moment, once', () => {
@@ -286,40 +288,24 @@ describe('building the album', () => {
     expect(chapterOfPhoto(g, teaser)).toBe(chapterOfPhoto(g, star));
     const a = startAlbum(g, [teaser, star]);
     expect(chosenCount(a)).toBe(1);
-    // And it is not suggested again as the other copy.
-    const full = g.chapters.reduce((x, c) => completeChapter(x, c.id, g).album, a);
-    const used = usedPhotos(full);
-    for (const k of used) expect(used.has(g.twin.get(k) ?? '')).toBe(false);
+    const b = ok(addPhoto(startAlbum(g), homeOfPhoto(g, teaser), teaser, g, MOST));
+    expect(placedAs(b, g, star)).toBe(teaser);
+    expect(placedAs(startAlbum(g), g, star)).toBe('');
   });
 
-  it('completing every chapter gives a whole album: 150 photos, no empty page, spread over the chapter, the teaser first', () => {
+  it('a draft from before (empty pages waiting): they go, the rest stays until its chapter is changed', () => {
     const g = guideOf();
-    const a = g.chapters.reduce((x, c) => completeChapter(x, c.id, g).album, startAlbum(g));
-    sound(a, g);
-    expect(chosenCount(a)).toBe(149);
-    expect(emptyPages(a)).toEqual([]);
-    const party = keysOf(g, 'party');
-    const at = chosenIn(a, 'party').map((k) => party.indexOf(k)).sort((x, y) => x - y);
-    expect(Math.max(...at.slice(1).map((v, i) => v - at[i]))).toBeLessThan(12);
-    expect(JSON.stringify(a).length).toBeLessThan(MAX_ALBUM_BYTES / 4);
-  });
-
-  it('fewer photos than planned: airier pages, or the empty ones taken off', () => {
-    const g = guideOf();
-    let a = startAlbum(g, keysOf(g, 'outdoor').slice(0, 10));
-    expect(pagesOf(a, 'outdoor').filter((i) => !pagePhotos(a.spreads[i]).length)).toHaveLength(5);
-    const airy = spreadOut(a, 'outdoor', g);
-    sound(airy, g);
-    expect(pagesOf(airy, 'outdoor').every((i) => pagePhotos(airy.spreads[i]).length >= 1)).toBe(true);
-    a = dropEmpty(a, 'outdoor');
-    expect(pagesOf(a, 'outdoor')).toHaveLength(3);
+    const a = choose(startAlbum(g), g, 'prep', 10);
+    const blank = { ...a.spreads[0], id: 'old', chapter: 'party', cap: 7 };
+    const old = { ...a, spreads: [...a.spreads, blank, { ...blank, id: 'old2' }] };
+    expect(dropEmpty(old).spreads).toEqual(a.spreads);
     expect(share(28, 8).reduce((x, y) => x + y)).toBe(28);
   });
 });
 
 describe('what the couple does with a page', () => {
   const g = guideOf();
-  const start = completeChapter(startAlbum(g), 'party', g).album;
+  const start = choose(startAlbum(g), g, 'party', 35, 6);
   const page = pagesOf(start, 'party')[1];
 
   it('another layout: the same photos, and it comes around again', () => {
@@ -347,21 +333,49 @@ describe('what the couple does with a page', () => {
     sound(a, g);
   });
 
-  it('swap and take off change that page only, and it stays as arranged when the chapter goes on', () => {
+  it('swap changes that page only, and it stays as arranged when the chapter goes on', () => {
     const [first] = pagePhotos(start.spreads[page]);
     const other = swapOptions(start, 'party', first, g);
     expect(other.some((p) => pageOf(start, p.key) >= 0)).toBe(false);
-    let a = swapPhoto(start, page, first, other[0].key, g);
+    const a = swapPhoto(start, page, first, other[0].key, g);
     expect(pageOf(a, first)).toBe(-1);
     expect(pageOf(a, other[0].key)).toBe(page);
-    a = removePhoto(a, other[0].key, g);
-    expect(pagePhotos(a.spreads[page])).toHaveLength(6);
     a.spreads.forEach((s, i) => i !== page && expect(s).toEqual(start.spreads[i]));
-    sound(a, g);
-    // The chapter has room for one again, and it goes to the page that lost one.
-    const r = addPhoto(a, 'party', first, g);
-    expect(r).not.toBe('full');
-    expect((r as { page: number }).page).toBe(page);
+    let b = a;
+    for (const p of other.slice(1, 9)) b = ok(addPhoto(b, 'party', p.key, g, MOST));
+    expect(b.spreads.find((s) => s.id === a.spreads[page].id)).toEqual(a.spreads[page]);
+    expect(chosenIn(b, 'party')).toHaveLength(43);
+    sound(b, g);
+    // Taken off, one after the other, down to nothing.
+    for (const k of chosenIn(b, 'party')) sound((b = removePhoto(b, k, g, MOST)), g);
+    expect(b.spreads).toHaveLength(1);
+  });
+
+  it('every page arranged by hand: a few more photos join them, many more get a page', () => {
+    let a = choose(startAlbum(g), g, 'chuppah', 9);
+    for (const i of pagesOf(a, 'chuppah')) a = nextLayout(a, i, g);
+    const rest = keysOf(g, 'chuppah').filter((k) => !placedAs(a, g, k));
+    const one = ok(addPhoto(a, 'chuppah', rest[0], g, MOST));
+    expect(counts(one, 'chuppah').reduce((x, y) => x + y)).toBe(10);
+    expect(pagesOf(one, 'chuppah')).toHaveLength(2);
+    const two = ok(addPhoto(one, 'chuppah', rest[1], g, MOST));
+    expect(pagesOf(two, 'chuppah')).toHaveLength(3);
+    sound(two, g);
+  });
+
+  it('the studio: a photo off or on changes its page only, and the number of pages stays', () => {
+    const [k] = pagePhotos(start.spreads[page]);
+    const a = takeOff(start, k, g);
+    expect(pagePhotos(a.spreads[page])).toHaveLength(6);
+    a.spreads.forEach((s, i) => i !== page && expect(s).toBe(start.spreads[i]));
+    const b = ok(putOn(a, 'party', k, g));
+    expect(b.spreads).toHaveLength(start.spreads.length);
+    expect(pageOf(b, k)).toBeGreaterThan(0);
+    let c = start;
+    for (const x of pagePhotos(start.spreads[page])) c = takeOff(c, x, g);
+    expect(emptyPages(c)).toEqual([0, page]);
+    expect(pageOf(ok(putOn(c, 'party', k, g)), k)).toBe(page);
+    expect(putOn(start, 'prep', keysOf(g, 'prep')[0], g)).toBe('full');
   });
 
   it('a photo the studio hid since leaves its page closed up, not an empty frame', () => {
@@ -388,28 +402,35 @@ it('a long random session keeps the album sound', () => {
     const g = guideOf(seed % 2 ? [] : ['אולם']);
     const r = rng(seed);
     const pick = <T,>(l: T[]) => l[Math.floor(r() * l.length)];
-    let a = startAlbum(g, keysOf(g, 'families').slice(0, seed * 9));
-    for (let step = 0; step < 120; step++) {
+    const most = seed % 3 ? 12 : 30;
+    let a = startAlbum(g, keysOf(g, 'families').slice(0, seed * 9), most);
+    for (let step = 0; step < 160; step++) {
       const c = pick(g.chapters).id;
       const used = [...usedPhotos(a)];
       const op = r();
-      if (op < 0.45) {
+      const was = a.spreads.length;
+      if (op < 0.55) {
         const free = keysOf(g, c).filter((k) => !used.includes(k) && !used.includes(g.twin.get(k) ?? ''));
-        const res = free.length ? addPhoto(a, c, pick(free), g) : 'full';
-        if (res !== 'full') a = res.album;
-      } else if (op < 0.55 && used.length) a = removePhoto(a, pick(used), g);
-      else if (op < 0.6) a = completeChapter(a, c, g).album;
-      else if (op < 0.67) a = addPage(a, c, g) ?? a;
-      else if (op < 0.74) a = removePage(a, c, g) ?? a;
-      else if (op < 0.78) a = spreadOut(a, c, g);
+        const next = free.length ? addPhoto(a, c, pick(free), g, most) : 'full';
+        if (next !== 'full') a = next;
+        // A page above the included ones is only ever added on purpose.
+        expect(a.spreads.length).toBeLessThanOrEqual(Math.max(most, was));
+      } else if (op < 0.68 && used.length) a = removePhoto(a, pick(used), g, most);
+      else if (op < 0.72) a = addPage(a, c, g) ?? a;
+      else if (op < 0.76) a = removePage(a, c, g) ?? a;
       else if (used.length) {
         const k = pick(used);
         const p = pageOf(a, k);
-        if (op < 0.86) a = nextLayout(a, p, g);
-        else if (op < 0.93) a = enlargePhoto(a, p, k, g) ?? a;
-        else {
+        if (op < 0.84) a = nextLayout(a, p, g);
+        else if (op < 0.88) a = enlargePhoto(a, p, k, g) ?? a;
+        else if (op < 0.94) {
           const o = swapOptions(a, a.spreads[p].chapter!, k, g);
           if (o.length) a = swapPhoto(a, p, k, o[0].key, g);
+        } else {
+          const same = chosenIn(a, a.spreads[p].chapter!);
+          a = op < 0.97 ? tradePlaces(a, k, pick(same), g) : a;
+          const to = moveToPage(a, k, pick(pagesOf(a, a.spreads[pageOf(a, k)].chapter!)), g);
+          if (to !== 'full') a = dropEmpty(to);
         }
       }
       if (step % 10 === 9) sound(a, g);
@@ -419,8 +440,7 @@ it('a long random session keeps the album sound', () => {
 
 describe('dragging a photo onto another, and moving it in its frame', () => {
   const g = guideOf();
-  let full = startAlbum(g);
-  for (const c of g.chapters) full = completeChapter(full, c.id, g).album;
+  const full = whole(g);
   const mid = (a: Album, key: string) => {
     const s = a.spreads[pageOf(a, key)];
     const r = template(s.template).slots[s.fills.findIndex((f) => f.photo === key)];
@@ -455,9 +475,10 @@ describe('dragging a photo onto another, and moving it in its frame', () => {
   });
 
   it('two photos of the same shape take exactly each other\'s place, and back again', () => {
-    const page = pagesOf(full, 'party')[0];
+    const twins = (i: number) => pagePhotos(full.spreads[i]).filter((k, _n, l) => g.ars.get(k) === g.ars.get(l[0]));
+    const page = pagesOf(full, 'party').find((i) => twins(i).length > 1)!;
     const s = full.spreads[page];
-    const [x, y] = pagePhotos(s).filter((k) => g.ars.get(k) === g.ars.get(pagePhotos(s)[0]));
+    const [x, y] = twins(page);
     const a = tradePlaces(full, x, y, g);
     expect(a.spreads[page].template).toBe(s.template);
     expect(mid(a, x)).toEqual(mid(full, y));
@@ -478,44 +499,22 @@ describe('dragging a photo onto another, and moving it in its frame', () => {
       }
   });
 
-  it('onto a page: the photo goes there with its place, and a full page says so', () => {
+  it('onto a page: the photo goes there, and a full page says so', () => {
     const [i, k] = pagesOf(full, 'families');
     const [x] = pagePhotos(full.spreads[i]);
     const a = moveToPage(full, x, k, g) as Album;
     expect(a).not.toBe('full');
     expect(pageOf(a, x)).toBe(k);
     expect(pagePhotos(a.spreads[i])).toHaveLength(pagePhotos(full.spreads[i]).length - 1);
-    expect(quotaTotal(a)).toBe(quotaTotal(full));
     let b: Album | 'full' = a;
     for (const key of pagePhotos(full.spreads[pagesOf(full, 'party')[0]])) if (b !== 'full') b = moveToPage(b, key, k, g);
     expect(b).toBe('full');
-    // The last photo of a page leaves a plain empty page, which fills again.
-    let c = startAlbum(g);
-    const [one] = keysOf(g, 'party');
-    c = (addPhoto(c, 'party', one, g) as { album: Album }).album;
-    const [p0, p1] = pagesOf(c, 'party');
-    c = moveToPage(c, one, p1, g) as Album;
-    expect(pagePhotos(c.spreads[p0])).toEqual([]);
-    expect(pageOf(c, one)).toBe(p1);
-  });
-
-  it('a page dragged about while it is being filled keeps its order when more photos come', () => {
-    let a = startAlbum(g);
-    const keys = keysOf(g, 'party');
-    for (const key of keys.slice(0, 4)) a = (addPhoto(a, 'party', key, g) as { album: Album }).album;
-    const page = pageOf(a, keys[0]);
-    a = tradePlaces(a, keys[0], keys[3], g);
-    const r = addPhoto(a, 'party', keys[10], g) as { album: Album; page: number };
-    expect(r.page).toBe(page);
-    expect(pagePhotos(r.album.spreads[page])).toHaveLength(5);
-    let all = r.album;
-    for (const key of keys.slice(11)) {
-      const n = addPhoto(all, 'party', key, g);
-      if (n === 'full') break;
-      all = n.album;
-    }
-    expect(chosenIn(all, 'party').length).toBe(quotaOf(all, 'party'));
-    sound(all, g);
+    // The last photo of a page leaves a plain empty page, which goes.
+    const six = choose(startAlbum(g), g, 'party', 6);
+    let c: Album = six;
+    for (const key of pagePhotos(six.spreads[1])) c = ok(moveToPage(c, key, 2, g));
+    expect(emptyPages(c)).toEqual([0, 1]);
+    expect(dropEmpty(c).spreads).toHaveLength(2);
   });
 
   it('a photo moved in its frame stays so while its frame keeps its shape', () => {
@@ -528,6 +527,6 @@ describe('dragging a photo onto another, and moving it in its frame', () => {
     expect(adoptAlbum(a, g).spreads[page]).toEqual(a.spreads[page]);
     // A photo chosen for another page of the chapter leaves it as it is.
     const other = pagePhotos(a.spreads[pagesOf(a, 'party')[1]])[0];
-    expect(removePhoto(a, other, g).spreads[page]).toEqual(a.spreads[page]);
+    expect(removePhoto(a, other, g, MOST).spreads[page]).toEqual(a.spreads[page]);
   });
 });

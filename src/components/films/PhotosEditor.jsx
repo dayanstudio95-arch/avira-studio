@@ -1211,7 +1211,7 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
             ) : (
               <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-amber-300">בעבודה אצל הזוג</span>
             )}
-            <span>{info.spreads} דפים</span>
+            <span>{info.spreads === 1 ? "דף אחד" : `${info.spreads} דפים`}</span>
             <span>{info.photos} תמונות</span>
             {info.extraSpreads > 0 && (
               <b className="text-amber-300">

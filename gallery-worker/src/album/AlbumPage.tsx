@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
-import { adoptAlbum, chosenCount, quotaTotal, startAlbum, type Guide } from '../../shared/album-guide';
+import { adoptAlbum, chosenCount, dropEmpty, freePages, startAlbum, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
@@ -89,7 +89,9 @@ export function AlbumPage() {
           // Nothing in it (never started, or started over): the opening screen, with the hearts there are now.
           const blank = !r.album || (r.album.guided && r.album.status === 'draft' && chosenCount(r.album) === 0);
           setOffer(blank || (!r.album?.guided && r.album?.status === 'draft'));
-          setAlbum(blank ? { ...startAlbum(g, d.favorites ?? []), rev: r.album?.rev } : r.album!.guided ? adoptAlbum(r.album!, g) : r.album!);
+          // A draft from before the pages followed the photos had empty ones waiting; a sent album stays as it was sent.
+          const kept = () => (r.album!.status === 'draft' ? dropEmpty(adoptAlbum(r.album!, g)) : adoptAlbum(r.album!, g));
+          setAlbum(blank ? { ...startAlbum(g, d.favorites ?? [], freePages({ size: g.size }, r.ordering)), rev: r.album?.rev } : r.album!.guided ? kept() : r.album!);
           return;
         }
         if (r.album) setAlbum(r.album);
@@ -150,7 +152,7 @@ export function AlbumPage() {
 
   if (guide && offer) {
     const old = album.guided ? 0 : usedPhotos(album).size;
-    const fresh = album.guided ? album : { ...startAlbum(guide, [...favs]), rev: album.rev };
+    const fresh = album.guided ? album : { ...startAlbum(guide, [...favs], freePages({ size: guide.size }, ordering)), rev: album.rev };
     const marked = chosenCount(fresh);
     return (
       <div className="ga ga-start" data-testid="ga-start">
@@ -158,17 +160,17 @@ export function AlbumPage() {
           <h1>בונים את האלבום שלכם</h1>
           <ClosingNote closes={data.expiresAt} />
           <ol>
-            <li>עוברים פרק אחרי פרק, לפי הסדר של החתונה.</li>
-            <li>לוחצים על תמונה שאהבתם, והיא נכנסת מיד לדף שלה באלבום.</li>
-            <li>בסוף רואים את כל האלבום, משנים מה שרוצים ושולחים לנו.</li>
+            <li>עוברים פרק אחרי פרק ובוחרים תמונות לאלבום, כמה שבא לכם.</li>
+            <li>בסוף כל פרק רואים אותו כבר מסודר בדפים, ומשנים מה שרוצים.</li>
+            <li>בסוף רואים את כל האלבום ושולחים לנו.</li>
           </ol>
           <p>
-            האלבום כולל {fresh.spreads.length} דפים ובערך {Math.round(quotaTotal(fresh) / 10) * 10} תמונות. הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
+            {ordering ? `האלבום כולל עד ${freePages(fresh, ordering)} דפים. ` : ''}הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
           </p>
-          {marked > 0 && <p>{marked === 1 ? 'תמונה אחת שכבר סימנתם בלב כבר מחכה בדף שלה.' : `${marked} תמונות שכבר סימנתם בלב כבר מחכות בדפים שלהן.`}</p>}
+          {marked > 0 && <p>{marked === 1 ? 'תמונה אחת שכבר סימנתם בלב כבר נמצאת באלבום.' : `${marked} תמונות שכבר סימנתם בלב כבר נמצאות באלבום.`}</p>}
           <button
             type="button"
-            className="ga-btn dark wide"
+            className="ga-btn pri wide"
             onClick={() => {
               setAlbum(fresh);
               setOffer(false);
@@ -208,7 +210,6 @@ export function AlbumPage() {
         guide={guide}
         base={data.photos!.base}
         initial={album}
-        favorites={favs}
         onFavorites={(keys) => setFavs(new Set(keys))}
         heartsLocked={Boolean(data.choiceDoneAt)}
         closes={data.expiresAt}
@@ -240,7 +241,7 @@ export function AlbumPage() {
       onGuide={
         guide && album.guided
           ? (a) => {
-              setAlbum(adoptAlbum(a, guide));
+              setAlbum(editing ? adoptAlbum(a, guide) : dropEmpty(adoptAlbum(a, guide)));
               setAdvanced(false);
               window.scrollTo({ top: 0 });
             }

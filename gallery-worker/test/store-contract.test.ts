@@ -156,14 +156,14 @@ async function scenario(s: Store): Promise<Step[]> {
     await s.patchGallery(T1, G.films, { driveButtonOff: undefined });
     return [a?.driveButtonOff === true, read?.driveButtonOff === true, (await s.getGallery(G.films))?.driveButtonOff === true];
   });
-  // Avira 0126: the album the couple builds chapter by chapter — for one gallery, and the studio's numbers.
-  await step('the album built by the couple: a gallery on, then off; the studio numbers', async () => {
+  // Avira 0126: the album the couple builds chapter by chapter — for one gallery, and for all of them.
+  await step('the album built by the couple: a gallery on, then off; on for all', async () => {
     const a = await s.patchGallery(T1, G.films, { albumGuide: true });
     const read = await s.getGallery(G.films);
     await s.patchGallery(T1, G.films, { albumGuide: undefined });
     const off = (await s.getGallery(G.films))?.albumGuide === true;
     const none = (await s.getFilmsStudio(T1)).albumGuide ?? null;
-    await s.patchFilmsStudio(T1, { albumGuide: { all: true, plan: [{ id: 'prep', photos: 10, pages: 2 }] } });
+    await s.patchFilmsStudio(T1, { albumGuide: { all: true } });
     const set = (await s.getFilmsStudio(T1)).albumGuide ?? null;
     await s.patchFilmsStudio(T1, { albumGuide: undefined });
     return [a?.albumGuide === true, read?.albumGuide === true, off, none, set, (await s.getFilmsStudio(T1)).albumGuide ?? null];

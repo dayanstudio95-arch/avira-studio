@@ -1,14 +1,14 @@
-// What the couple's album page (GuidedAlbum.tsx) and the album strip under the full-screen photo (AlbumLive.tsx) share.
+// What the couple's album page (GuidedAlbum.tsx) and the gallery's hearts (AlbumLive.tsx) share.
 import { useRef, type ReactNode } from 'react';
-import { template, type Album, type AlbumSpread } from '../../shared/album';
-import { chosenIn, OPENING, pagePhotos, pageRoom, quotaOf, type Guide } from '../../shared/album-guide';
+import { template, type AlbumSpread } from '../../shared/album';
+import { pagePhotos, type Guide, type PagePrice } from '../../shared/album-guide';
 import { useDialog } from '../lib/dialog';
 import { photoDrag } from './photoDrag';
 import { SpreadView } from './SpreadView';
 
 export const photosWord = (n: number) => (n === 1 ? 'תמונה אחת' : `${n} תמונות`);
 export const pagesWord = (n: number) => (n === 1 ? 'דף אחד' : `${n} דפים`);
-export const shekel = (n: number) => `${n.toLocaleString('he-IL')} ₪`;
+export const shekel = (n: number) => `${n.toLocaleString('he-IL')}\u00a0₪`;
 
 export const PAGES_FIXED_WORDS = 'מספר הדפים קבוע לפי ההזמנה של הזוג. כדי לשנות אותו, פתחו להם את האלבום לעריכה.';
 
@@ -45,7 +45,7 @@ export function Page({ spread, index, guide, base, mini, selected, fresh, onPick
   return (
     <div className={`ga-page${empty ? ' empty' : ''}`} data-drop-page={onDrop ? index : undefined}>
       <SpreadView spread={spread} sizeKey={guide.size} ars={guide.ars} base={base} editable={false} mini={mini} />
-      {empty && <span className="ga-page-empty">כאן ייכנסו התמונות הבאות שתסמנו</span>}
+      {empty && <span className="ga-page-empty">כאן ייכנסו התמונות שתבחרו</span>}
       {onPick &&
         spread.fills.map(
           (f, i) =>
@@ -77,62 +77,27 @@ export function Thumb({ photo, ar, base, onClick, label }: { photo: string; ar: 
   );
 }
 
-/** The chapter has all its photos: one more page, a page from another chapter, one photo instead of another, or a heart only. */
-export function FullSheet({
-  album,
-  guide,
-  chapter,
-  base,
-  pagePrice,
-  onAddPage,
-  onMovePage,
-  onSwap,
-  onHeartOnly,
-  onClose,
-}: {
-  album: Album;
-  guide: Guide;
-  chapter: string;
-  base: string;
-  /** What one more page costs, in words; '' = no more pages can be added. */
-  pagePrice: string;
-  onAddPage: () => void;
-  onMovePage?: () => void;
-  onSwap: (key: string) => void;
-  onHeartOnly?: () => void;
-  onClose: () => void;
-}) {
-  const quota = quotaOf(album, chapter);
-  const name = guide.chapters.find((c) => c.id === chapter)?.name ?? '';
+/** What one more page costs now, in words. */
+export const nextPageWords = (price: PagePrice) => (price.next ? shekel(price.next) : 'כלול במחיר');
+
+/** No page is left for a photo: one more page, with its price before it is added, or the other photos closer together. */
+export function FullAlbum({ price, onAdd, onRoom, onClose }: { price: PagePrice; onAdd: () => void; onRoom?: () => void; onClose: () => void }) {
   return (
-    <Sheet title={`הפרק ${name} מלא`} onClose={onClose} testid="ga-full">
-      <p>{quota === 0 ? 'לפרק הזה אין כרגע דפים.' : `יש בו כבר ${photosWord(quota)}, כמה שמומלץ.`} איך להכניס גם את התמונה הזו?</p>
-      {chapter !== OPENING && pagePrice && (
-        <button type="button" className="ga-btn gold wide" onClick={onAddPage} data-testid="ga-full-add">
-          + להוסיף דף לפרק <b>{pagePrice}</b>
-          <small>נכנסות בו {photosWord(pageRoom(album, chapter, guide))}</small>
+    <Sheet title={`כל ${price.pages} הדפים באלבום כבר בשימוש`} onClose={onClose} testid="ga-full">
+      <p>איך להכניס גם את התמונה הזו?</p>
+      {price.next !== null && (
+        <button type="button" className="ga-btn gold wide" onClick={onAdd} data-testid="ga-full-add">
+          + להוסיף דף לאלבום <b>{nextPageWords(price)}</b>
         </button>
       )}
-      {chapter !== OPENING && onMovePage && (
-        <button type="button" className="ga-btn wide" onClick={onMovePage} data-testid="ga-full-move">
-          להעביר לכאן דף מפרק אחר, בלי תוספת
+      {onRoom && (
+        <button type="button" className="ga-btn wide" onClick={onRoom} data-testid="ga-full-room">
+          לצופף תמונות בפרקים האחרים, בלי תוספת
         </button>
       )}
-      {onHeartOnly && (
-        <button type="button" className="ga-btn wide" onClick={onHeartOnly} data-testid="ga-full-heart">
-          רק לסמן בלב, בלי האלבום
-        </button>
-      )}
-      {quota > 0 && (
-        <>
-          <h3>או להחליף אחת מאלה:</h3>
-          <div className="ga-thumbs">
-            {chosenIn(album, chapter).map((k) => (
-              <Thumb key={k} photo={k} ar={guide.ars.get(k) ?? 1.5} base={base} onClick={() => onSwap(k)} label="להחליף את התמונה הזו" />
-            ))}
-          </div>
-        </>
-      )}
+      <button type="button" className="ga-btn wide" onClick={onClose}>
+        לוותר על התמונה הזו
+      </button>
     </Sheet>
   );
 }

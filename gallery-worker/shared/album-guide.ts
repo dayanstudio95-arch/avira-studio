@@ -1,8 +1,8 @@
 // The couple builds the album themselves, chapter by chapter (Avira, 2026-12-27, the owner's request; docs/FEATURES.md
-// §12קעה). Every chapter of the wedding has its pages and its number of photos; a photo the couple marks goes at once
-// to its page, by the time it was taken, and the page lays itself out for the photos on it (page-layouts.ts). The album
-// is the same document the full editor, the order and the print export use: the chapter marks sit on its pages
-// (AlbumSpread.chapter / cap / fixed). Pure; tested in test/album-guide.test.ts.
+// §12קעה, §12קעט). They choose as many photos of a chapter as they like, and the photos make its pages: about five on a
+// page, by the time they were taken, each page laid out for the photos on it (page-layouts.ts). A chapter with no photos
+// has no pages. The album is the same document the full editor, the order and the print export use: the chapter marks
+// sit on its pages (AlbumSpread.chapter / cap / fixed). Pure; tested in test/album-guide.test.ts.
 import {
   albumSize,
   crossesFold,
@@ -18,60 +18,36 @@ import {
 } from './album';
 import { MAX_ON_PAGE, pageLayouts, sameShape, type PageLayout } from './page-layouts';
 
-// ---------- the studio's numbers ----------
-
-/** One chapter's recommended photos and pages (the studio's setting). */
-export interface GuidePlanRow {
-  id: string;
-  photos: number;
-  pages: number;
-}
+// ---------- the chapters ----------
 
 /** The studio's setting (films_studio_settings.album_guide). */
 export interface GuideSettings {
   /** Offered in every photo gallery (else only where the gallery's own switch is on). */
   all?: boolean;
-  plan?: GuidePlanRow[];
 }
 
 export const OPENING = 'open';
 
-/** The chapters in the wedding's order, with the numbers agreed with the owner: 150 photos on 30 pages. */
-export const GUIDE_CHAPTERS: (GuidePlanRow & { name: string; match: RegExp | null })[] = [
-  { id: OPENING, name: 'פתיחה', photos: 3, pages: 1, match: null },
-  { id: 'prep', name: 'התארגנות', photos: 21, pages: 3, match: /התארגנ|הכנות/ },
-  { id: 'outdoor', name: 'צילומי חוץ', photos: 28, pages: 8, match: /חוץ/ },
-  { id: 'venue', name: 'אולם', photos: 7, pages: 1, match: /אולם/ },
-  { id: 'families', name: 'משפחות', photos: 28, pages: 7, match: /משפח/ },
-  { id: 'chuppah', name: 'טקס חופה', photos: 21, pages: 4, match: /חופה/ },
-  { id: 'party', name: 'מסיבה', photos: 42, pages: 6, match: /מסיבה|ריקוד/ },
+/** The chapters in the wedding's order; `the` = the name inside a sentence ("סיימנו עם ההתארגנות"). */
+export const GUIDE_CHAPTERS: { id: string; name: string; the: string; match: RegExp | null }[] = [
+  { id: OPENING, name: 'פתיחה', the: 'דף הפתיחה', match: null },
+  { id: 'prep', name: 'התארגנות', the: 'ההתארגנות', match: /התארגנ|הכנות/ },
+  { id: 'outdoor', name: 'צילומי חוץ', the: 'צילומי החוץ', match: /חוץ/ },
+  { id: 'venue', name: 'אולם', the: 'האולם', match: /אולם/ },
+  { id: 'families', name: 'משפחות', the: 'המשפחות', match: /משפח/ },
+  { id: 'chuppah', name: 'טקס חופה', the: 'החופה', match: /חופה/ },
+  { id: 'party', name: 'מסיבה', the: 'המסיבה', match: /מסיבה|ריקוד/ },
 ];
-export const DEFAULT_PLAN: GuidePlanRow[] = GUIDE_CHAPTERS.map(({ id, photos, pages }) => ({ id, photos, pages }));
+/** Photos on one page when there is room for all of them. */
+export const PER_PAGE = 5;
 /** Photos on one page: what the page maker still lays out nicely. */
 export const MAX_PER_PAGE = 8;
+/** The opening: one page, the names and up to three photos. */
+export const MAX_OPENING = 3;
+/** The pages this many photos get. */
+export const pagesFor = (n: number): number => Math.ceil(n / PER_PAGE);
 
-/** The studio's numbers as sent by its settings screen; anything missing or wrong falls back to the agreed ones. */
-export function cleanPlan(input: unknown): GuidePlanRow[] {
-  const rows = Array.isArray(input) ? (input as Partial<GuidePlanRow>[]) : [];
-  return DEFAULT_PLAN.map((d) => {
-    const r = rows.find((x) => x?.id === d.id);
-    if (!r) return { ...d };
-    // The opening is always one page: the names and up to three photos.
-    const pages = d.id === OPENING ? 1 : whole(r.pages, 0, 30, d.pages);
-    const photos = Math.min(whole(r.photos, 0, 240, d.photos), pages * (d.id === OPENING ? 3 : MAX_PER_PAGE));
-    return { id: d.id, pages, photos: Math.max(photos, pages) };
-  });
-}
-
-function whole(v: unknown, lo: number, hi: number, dflt: number): number {
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, n)) : dflt;
-}
-
-export function cleanGuide(input: unknown): GuideSettings {
-  const g = (input ?? {}) as GuideSettings;
-  return { all: g.all === true, plan: cleanPlan(g.plan) };
-}
+export const cleanGuide = (input: unknown): GuideSettings => ({ all: (input as GuideSettings | null)?.all === true });
 
 // ---------- a gallery's chapters ----------
 
@@ -86,11 +62,9 @@ export interface GuidePhoto {
 export interface GuideChapter {
   id: string;
   name: string;
+  the: string;
   /** Its photos to choose from, in the order they were taken. */
   photos: GuidePhoto[];
-  /** Pages and photos a new album starts with. */
-  pages: number;
-  quota: number;
 }
 
 export interface Guide {
@@ -119,16 +93,13 @@ export function canGuide(photos: { set: string }[], sets: { id: string; name: st
 }
 
 /**
- * The gallery's chapters: the studio's plan over the sets it really has, stretched or shrunk to the pages the studio
- * includes (a wedding without "אולם" gives its page to another chapter). A set that is no known chapter gets a chapter of
- * its own. `photos` as the gallery lists them; `times` when each was taken.
+ * The gallery's chapters: the sets it really has, in the wedding's order. A set that is no known chapter gets a chapter
+ * of its own, before the last one. `photos` as the gallery lists them; `times` when each was taken.
  */
 export function makeGuide(opts: {
   photos: { key: string; ar: number; set: string }[];
   sets: { id: string; name: string }[];
   times?: Record<string, number>;
-  plan?: GuidePlanRow[];
-  included?: number | null;
   coupleName: string;
   date: string;
   size?: string;
@@ -165,38 +136,13 @@ export function makeGuide(opts: {
     stars.add(same[0].key);
   }
 
-  const plan = cleanPlan(opts.plan);
-  const rows: { id: string; name: string; list: typeof own; pages: number; quota: number; planned: number }[] = [];
-  for (const c of GUIDE_CHAPTERS) {
-    const p = plan.find((r) => r.id === c.id)!;
-    if (c.id === OPENING) {
-      rows.push({ id: OPENING, name: c.name, list: [], pages: 1, quota: p.photos, planned: 1 });
-      continue;
-    }
-    const g = groups.get(c.id);
-    if (g) rows.push({ ...g, pages: p.pages, quota: p.photos, planned: p.pages });
-  }
-  for (const g of groups.values()) if (!rows.some((r) => r.id === g.id)) rows.splice(Math.max(1, rows.length - 1), 0, { ...g, pages: 1, quota: Math.min(5, g.list.length), planned: 1 });
-
-  const wanted = Math.max(rows.length, Math.min(size.maxSpreads, opts.included ?? size.baseSpreads));
-  const inner = rows.filter((r) => r.id !== OPENING);
-  const dense = (r: (typeof rows)[number]) => (r.pages ? r.quota / r.pages : 4);
-  let sum = rows.reduce((n, r) => n + r.pages, 0);
-  while (sum < wanted && inner.length) {
-    const r = inner.reduce((a, b) => (b.planned / (b.pages + 1) > a.planned / (a.pages + 1) ? b : a));
-    r.quota = Math.round(r.quota + dense(r));
-    r.pages++;
-    sum++;
-  }
-  while (sum > wanted) {
-    const r = inner.filter((x) => x.pages > 1).reduce((a, b) => (b.pages / Math.max(1, b.planned) > a.pages / Math.max(1, a.planned) || (b.pages / Math.max(1, b.planned) === a.pages / Math.max(1, a.planned) && b.pages > a.pages) ? b : a));
-    r.quota = Math.max(r.pages - 1, Math.round(r.quota - dense(r)));
-    r.pages--;
-    sum--;
-  }
-
   const strip = (p: (typeof own)[number]): GuidePhoto => ({ key: p.key, ar: p.ar, set: p.set, ...(p.t ? { t: p.t } : {}) });
-  const chapters: GuideChapter[] = rows.map((r) => ({ id: r.id, name: r.name, photos: inTime(r.list).map(strip), pages: r.pages, quota: r.quota }));
+  const rows = GUIDE_CHAPTERS.flatMap((c) => {
+    const g = groups.get(c.id);
+    return c.id === OPENING ? [{ id: OPENING, name: c.name, the: c.the, list: [] as typeof own }] : g ? [{ ...g, the: c.the }] : [];
+  });
+  for (const g of groups.values()) if (!rows.some((r) => r.id === g.id)) rows.splice(Math.max(1, rows.length - 1), 0, { ...g, the: g.name });
+  const chapters: GuideChapter[] = rows.map((r) => ({ id: r.id, name: r.name, the: r.the, photos: inTime(r.list).map(strip) }));
   // The opening chooses from the studio's own selection, then the outdoor photos.
   const outdoor = chapters.find((c) => c.id === 'outdoor') ?? chapters[1];
   const opening = chapters.find((c) => c.id === OPENING);
@@ -300,18 +246,10 @@ function layPage(s: AlbumSpread, keys: string[], guide: Guide, before?: AlbumSpr
 const sameKeys = (a: string[], b: string[]) => a.length === b.length && a.every((k) => b.includes(k));
 
 export const pagesOf = (album: Album, chapter: string): number[] => album.spreads.flatMap((s, i) => (s.chapter === chapter ? [i] : []));
-export const quotaOf = (album: Album, chapter: string): number => album.spreads.reduce((n, s) => n + (s.chapter === chapter ? (s.cap ?? 0) : 0), 0);
 export const chosenIn = (album: Album, chapter: string): string[] => album.spreads.flatMap((s) => (s.chapter === chapter ? pagePhotos(s) : []));
 /** The page a photo is on, or -1. */
 export const pageOf = (album: Album, key: string): number => album.spreads.findIndex((s) => s.fills.some((f) => f.photo === key));
 export const chosenCount = (album: Album): number => album.spreads.reduce((n, s) => n + pagePhotos(s).length, 0);
-/** The opening is ready with two photos (one wide, one tall, beside the names); a third is up to the couple. */
-const OPENING_READY = 2;
-/** How many photos make a chapter ready: all it holds, except the opening. */
-export const enoughFor = (album: Album, chapter: string): number => (chapter === OPENING ? Math.min(OPENING_READY, quotaOf(album, chapter)) : quotaOf(album, chapter));
-export const quotaTotal = (album: Album): number =>
-  album.spreads.reduce((n, s) => n + (s.chapter === OPENING ? Math.max(pagePhotos(s).length, Math.min(OPENING_READY, s.cap ?? 0)) : (s.cap ?? 0)), 0);
-
 /** The layouts the pages use travel with the album (the print export and the full editor draw it from them). */
 function withLayouts(album: Album): Album {
   const own = new Map((album.custom ?? []).map((t) => [t.id, t]));
@@ -327,55 +265,172 @@ export function share(n: number, pages: number): number[] {
   return Array.from({ length: pages }, (_, i) => Math.round(((i + 1) * n) / pages) - Math.round((i * n) / pages));
 }
 
-/** Writes a chapter's photos on its pages: the pages arranged by hand keep theirs, the rest fill the others in time order. */
-function flow(album: Album, chapter: string, photos: string[], guide: Guide, perPage?: number[]): Album {
-  const pages = pagesOf(album, chapter);
-  const spreads = [...album.spreads];
-  const wanted = new Set(photos);
-  const held = new Map<number, string[]>();
-  for (const i of pages) if (spreads[i].fixed) held.set(i, pagePhotos(spreads[i]).filter((k) => wanted.has(k)));
-  const inHeld = new Set([...held.values()].flat());
-  const loose = photos.filter((k) => !inHeld.has(k)).sort(byRank(guide));
-  const free = pages.filter((i) => !held.has(i));
-  const room = free.map((i, n) => perPage?.[n] ?? spreads[i].cap ?? 4);
-  let at = 0;
-  const target = new Map<number, string[]>();
-  free.forEach((i, n) => {
-    target.set(i, loose.slice(at, at + room[n]));
-    at += room[n];
-  });
-  // More than the free pages hold: a page arranged by hand that lost a photo takes one, then any page with space.
-  for (const key of loose.slice(at)) {
-    const by = (i: number) => (target.get(i) ?? held.get(i))!;
-    const i = pages.find((p) => by(p).length < (spreads[p].cap ?? 4)) ?? pages.reduce((a, b) => (by(b).length < by(a).length ? b : a));
-    if (by(i).length < MAX_ON_PAGE) by(i).push(key);
-  }
-  for (const i of pages) {
-    const keys = [...(target.get(i) ?? held.get(i))!];
-    const holes = !spreads[i].fixed && keys.length > 0 && spreads[i].fills.some((f) => !f.photo);
-    if (!sameKeys(keys, pagePhotos(spreads[i])) || holes) spreads[i] = layPage(spreads[i], keys.sort(byRank(guide)), guide, spreads[i - 1]);
-  }
-  return withLayouts({ ...album, spreads });
+const newPage = (chapter: string, guide: Guide): AlbumSpread => layPage({ id: newId('s'), template: EMPTY_PAGE, fills: [], texts: [], chapter, cap: 1 }, [], guide);
+
+/** The middle photo's place in the wedding's time. */
+const middle = (guide: Guide, keys: string[]) => {
+  const at = keys.map((k) => guide.rank.get(k) ?? 1e9).sort((a, b) => a - b);
+  return at[at.length >> 1] ?? 1e9;
+};
+
+/** Where a chapter's pages go in the album. */
+function placeOf(album: Album, chapter: string, guide: Guide): number {
+  const own = pagesOf(album, chapter);
+  if (own.length) return own[0];
+  const order = guide.chapters.map((c) => c.id);
+  const before = order.slice(0, order.indexOf(chapter));
+  return album.spreads.reduce((at, s, i) => (before.includes(s.chapter ?? '') ? i + 1 : at), 0);
 }
 
-const newPage = (chapter: string, cap: number, guide: Guide): AlbumSpread => layPage({ id: newId('s'), template: EMPTY_PAGE, fills: [], texts: [], chapter, cap }, [], guide);
+/**
+ * A chapter with exactly these photos, on `count` pages. The pages arranged by hand keep their photos and their place;
+ * the others are filled again in the order the photos were taken.
+ */
+function layChapter(album: Album, chapter: string, photos: string[], guide: Guide, count: number): Album {
+  const own = pagesOf(album, chapter).map((i) => album.spreads[i]);
+  const wanted = new Set(photos);
+  let held = own.filter((s) => s.fixed).map((s) => ({ s, keys: pagePhotos(s).filter((k) => wanted.has(k)) })).filter((p) => p.keys.length);
+  const inHeld = () => new Set(held.flatMap((p) => p.keys));
+  let loose = photos.filter((k) => !inHeld().has(k)).sort(byRank(guide));
+  let free = Math.min(Math.max(0, count - held.length), loose.length);
+  // What the other pages have no room for joins the pages arranged by hand, by its time; no room there: all are filled again.
+  const over = Math.max(0, loose.length - free * MAX_PER_PAGE);
+  if (over > held.reduce((n, p) => n + Math.max(0, MAX_PER_PAGE - p.keys.length), 0)) {
+    held = [];
+    loose = [...photos].sort(byRank(guide));
+    free = Math.min(count, loose.length);
+  } else
+    for (const key of loose.splice(loose.length - over, over)) {
+      const at = guide.rank.get(key) ?? 1e9;
+      const near = held.filter((p) => p.keys.length < MAX_PER_PAGE).reduce((a, b) => (Math.abs(middle(guide, b.keys) - at) < Math.abs(middle(guide, a.keys) - at) ? b : a));
+      near.keys = [...near.keys, key];
+    }
+  const spare = own.filter((s) => !held.some((p) => p.s === s));
+  const pages = [...held];
+  let at = 0;
+  share(loose.length, free).forEach((n, i) => {
+    const keys = loose.slice(at, (at += n));
+    const { fixed: _fixed, ...s } = spare[i] ?? newPage(chapter, guide);
+    const next = pages.findIndex((p) => held.includes(p) && middle(guide, p.keys) > middle(guide, keys));
+    pages.splice(next < 0 ? pages.length : next, 0, { s, keys });
+  });
+  const start = placeOf(album, chapter, guide);
+  const rest = album.spreads.filter((s) => s.chapter !== chapter);
+  const head = album.spreads.slice(0, start).filter((s) => s.chapter !== chapter);
+  const laid: AlbumSpread[] = [];
+  for (const { s, keys } of pages) {
+    const whole = sameKeys(keys, pagePhotos(s)) && (s.fixed || s.fills.every((f) => f.photo));
+    const page = whole ? s : layPage(s, keys, guide, laid.at(-1) ?? head.at(-1));
+    laid.push(page.cap === keys.length ? page : { ...page, cap: keys.length });
+  }
+  return withLayouts({ ...album, spreads: [...head, ...laid, ...rest.slice(head.length)] });
+}
 
-/** A new album: every chapter's pages, with the couple's hearts already on them as far as each chapter has room. */
-export function startAlbum(guide: Guide, hearts: string[] = []): Album {
-  const spreads = guide.chapters.flatMap((c) => share(c.quota, c.pages).map((cap) => newPage(c.id, Math.max(1, cap), guide)));
-  let album: Album = { size: guide.size, spreads, guided: true, status: 'draft', updatedAt: new Date().toISOString() };
+/** Pages the album may have before one costs more: the included ones, or the largest album when nothing is charged. */
+export function freePages(album: Pick<Album, 'size'>, ordering: { includedSpreads: number | null } | null | undefined): number {
+  const size = albumSize(album.size);
+  return ordering ? Math.min(size.maxSpreads, ordering.includedSpreads ?? size.baseSpreads) : size.maxSpreads;
+}
+
+/** Pages of the other chapters; the opening has its page even before it has photos. */
+const pagesBeside = (album: Album, chapter: string) => album.spreads.filter((s) => s.chapter !== chapter).length + (pagesOf(album, OPENING).length ? 0 : 1);
+
+/**
+ * The couple's photos of a chapter, laid on as many pages as they need. The album never grows past `most` pages by itself
+ * (pages the couple already added stay): the photos get closer together instead, and 'full' = not even so.
+ */
+export function setChosen(album: Album, chapter: string, photos: string[], guide: Guide, most: number): Album | 'full' {
+  const had = chosenIn(album, chapter).length;
+  if (chapter === OPENING) {
+    if (photos.length > MAX_OPENING) return 'full';
+    const at = pagesOf(album, OPENING)[0];
+    const s = album.spreads[at] ?? newPage(OPENING, guide);
+    const page = { ...layPage(s, photos, guide), cap: Math.max(1, photos.length) };
+    return withLayouts({ ...album, spreads: at === undefined ? [page, ...album.spreads] : album.spreads.map((x, i) => (i === at ? page : x)) });
+  }
+  const own = pagesOf(album, chapter).length;
+  const count = Math.min(pagesFor(photos.length), Math.max(most - pagesBeside(album, chapter), own));
+  if (photos.length > had && photos.length > count * MAX_PER_PAGE) return 'full';
+  return layChapter(album, chapter, photos, guide, Math.max(count, Math.ceil(photos.length / MAX_PER_PAGE)));
+}
+
+/** A photo the couple chose; one that is in another chapter (the opening's choice) moves here. */
+export function addPhoto(album: Album, chapter: string, key: string, guide: Guide, most: number): Album | 'full' {
+  const from = pageOf(album, key);
+  if (from >= 0 && album.spreads[from].chapter === chapter) return album;
+  const without = from >= 0 ? removePhoto(album, key, guide, most) : album;
+  return setChosen(without, chapter, [...chosenIn(without, chapter), key], guide, most);
+}
+
+/** Takes a photo off the album; its chapter closes up. */
+export function removePhoto(album: Album, key: string, guide: Guide, most: number): Album {
+  const chapter = album.spreads[pageOf(album, key)]?.chapter;
+  if (chapter === undefined) return album;
+  const next = setChosen(album, chapter, chosenIn(album, chapter).filter((k) => k !== key), guide, most);
+  return next === 'full' ? album : next;
+}
+
+const loosen = (album: Album, chapter: string): Album => ({
+  ...album,
+  spreads: album.spreads.map((s) => {
+    if (s.chapter !== chapter || !s.fixed) return s;
+    const { fixed: _fixed, ...rest } = s;
+    return rest;
+  }),
+});
+
+/** How many more pages would give a chapter's photos their usual space. */
+export const pagesShort = (album: Album, chapter: string): number => (chapter === OPENING ? 0 : Math.max(0, pagesFor(chosenIn(album, chapter).length) - pagesOf(album, chapter).length));
+
+/** One more page for a chapter whose photos are close together; null at the largest album. */
+export function addPage(album: Album, chapter: string, guide: Guide): Album | null {
+  if (!pagesShort(album, chapter) || album.spreads.length >= albumSize(album.size).maxSpreads) return null;
+  return layChapter(loosen(album, chapter), chapter, chosenIn(album, chapter), guide, pagesOf(album, chapter).length + 1);
+}
+
+/** One page less, the photos closer together; null when they would not fit. */
+export function removePage(album: Album, chapter: string, guide: Guide): Album | null {
+  const left = pagesOf(album, chapter).length - 1;
+  const photos = chosenIn(album, chapter);
+  if (chapter === OPENING || left < 1 || photos.length > left * MAX_PER_PAGE) return null;
+  return layChapter(loosen(album, chapter), chapter, photos, guide, left);
+}
+
+/** Up to `want` pages freed for a chapter: the photos of the airiest other chapters get closer together. Null = none can. */
+export function makeRoom(album: Album, chapter: string, guide: Guide, want = 4): Album | null {
+  let out = album;
+  for (let i = 0; i < want; i++) {
+    const airy = (id: string) => chosenIn(out, id).length / pagesOf(out, id).length;
+    const from = guide.chapters.filter((c) => c.id !== chapter && removePage(out, c.id, guide)).sort((a, b) => airy(a.id) - airy(b.id))[0];
+    if (!from) break;
+    out = removePage(out, from.id, guide)!;
+  }
+  return out === album ? null : out;
+}
+
+/** A new album: the opening's page, and the photos hearted before on pages of their chapters, on `most` pages at the most. */
+export function startAlbum(guide: Guide, hearts: string[] = [], most = Infinity): Album {
+  let album: Album = { size: guide.size, spreads: [newPage(OPENING, guide)], guided: true, status: 'draft', updatedAt: new Date().toISOString() };
   const marked = new Map<string, string[]>();
   for (const key of hearts) {
-    if (!guide.ars.has(key) || hearts.includes(guide.twin.get(key) ?? '-') && !guide.stars.has(key)) continue;
+    if (!guide.ars.has(key) || (hearts.includes(guide.twin.get(key) ?? '-') && !guide.stars.has(key))) continue;
     const c = chapterOfPhoto(guide, key);
     if (c) marked.set(c, [...(marked.get(c) ?? []), key]);
   }
+  // More hearts than the pages hold at their usual space: every chapter gives up pages by its size, none loses them all.
+  const pages = new Map([...marked].map(([c, keys]) => [c, pagesFor(keys.length)]));
+  const total = () => [...pages.values()].reduce((a, b) => a + b, 1);
+  const limit = Math.max(pages.size + 1, Math.min(most, albumSize(guide.size).maxSpreads));
+  while (total() > limit) {
+    const airy = ([c, n]: [string, number]) => n / marked.get(c)!.length;
+    const [c, n] = [...pages].filter((p) => p[1] > 1).reduce((a, b) => (airy(b) > airy(a) ? b : a));
+    pages.set(c, n - 1);
+  }
   for (const [c, keys] of marked) {
-    const quota = quotaOf(album, c);
-    // More hearts than the chapter holds: spread over the whole chapter; the rest stay marked, to add or swap in.
     const list = keys.sort(byRank(guide));
-    const some = list.length <= quota ? list : pickSpread(list.map((key) => ({ key, ar: arOf(guide, key), set: '' })), [], quota, guide);
-    album = flow(album, c, some, guide);
+    const room = pages.get(c)! * MAX_PER_PAGE;
+    // The rest stay marked in the gallery.
+    album = layChapter(album, c, list.length <= room ? list : pickSpread(list, room), guide, pages.get(c)!);
   }
   return album;
 }
@@ -387,7 +442,7 @@ export function startAlbum(guide: Guide, hearts: string[] = []): Album {
 export function adoptAlbum(album: Album, guide: Guide): Album {
   // Photos the studio hid or replaced since: their pages close up, instead of an empty frame.
   const gone = album.spreads.flatMap(pagePhotos).filter((k) => !guide.ars.has(k));
-  return gone.reduce((a, k) => removePhoto(a, k, guide), withChapters(album, guide));
+  return gone.reduce((a, k) => takeOff(a, k, guide), withChapters(album, guide));
 }
 
 function withChapters(album: Album, guide: Guide): Album {
@@ -413,100 +468,37 @@ export function placedAs(album: Album, guide: Guide, key: string): string {
   return twin && pageOf(album, twin) >= 0 ? twin : '';
 }
 
-export type AddResult = { album: Album; page: number } | 'full';
-
-/** The couple marked a photo: onto its page in the chapter. 'full' = the chapter has its number of photos. */
-export function addPhoto(album: Album, chapter: string, key: string, guide: Guide): AddResult {
-  const have = chosenIn(album, chapter);
-  if (have.includes(key)) return { album, page: pageOf(album, key) };
-  if (have.length >= quotaOf(album, chapter)) return 'full';
-  const room = (i: number) => (album.spreads[i].cap ?? 0) - pagePhotos(album.spreads[i]).length;
-  const pages = pagesOf(album, chapter);
-  // A page arranged by hand that is still being filled (nothing after it yet), or that has the only space left: the
-  // photo goes there, after the ones it has, and nothing else moves.
-  const page = pages.find((i) => room(i) > 0);
-  if (page !== undefined && album.spreads[page].fixed && (!pages.some((i) => !album.spreads[i].fixed && room(i) > 0) || pages.every((i) => i <= page || !pagePhotos(album.spreads[i]).length))) {
-    const spreads = [...album.spreads];
-    spreads[page] = layPage(spreads[page], [...pagePhotos(spreads[page]), key], guide, spreads[page - 1]);
-    return { album: withLayouts({ ...album, spreads }), page };
-  }
-  const next = flow(album, chapter, [...have, key], guide);
-  return { album: next, page: pageOf(next, key) };
-}
-
-/** Takes a photo off. A page arranged by hand closes the gap itself; else the chapter's later photos move up. */
-export function removePhoto(album: Album, key: string, guide: Guide): Album {
+/** Takes a photo off its page and changes no other page (the studio's edit: the pages stay as many as were ordered). */
+export function takeOff(album: Album, key: string, guide: Guide): Album {
   const i = pageOf(album, key);
   if (i < 0) return album;
   const s = album.spreads[i];
-  if (s.fixed) {
-    const spreads = [...album.spreads];
-    spreads[i] = layPage(s, pagePhotos(s).filter((k) => k !== key), guide, spreads[i - 1]);
-    return withLayouts({ ...album, spreads });
-  }
-  return flow(album, s.chapter ?? '', chosenIn(album, s.chapter ?? '').filter((k) => k !== key), guide);
+  return withPage(album, i, layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[i - 1]));
 }
 
-/** Photos one more page of a chapter holds. */
-export function pageRoom(album: Album, chapter: string, guide: Guide): number {
-  const pages = pagesOf(album, chapter).length;
-  const c = guide.chapters.find((x) => x.id === chapter);
-  const per = pages ? quotaOf(album, chapter) / pages : c && c.pages ? c.quota / c.pages : 4;
-  return Math.max(1, Math.min(MAX_PER_PAGE, Math.ceil(per)));
+/** Puts a photo on the page of its chapter that is empty, or nearest in time; 'full' = none has room. */
+export function putOn(album: Album, chapter: string, key: string, guide: Guide): Album | 'full' {
+  const count = (i: number) => pagePhotos(album.spreads[i]).length;
+  const open = pagesOf(album, chapter).filter((i) => count(i) < (chapter === OPENING ? MAX_OPENING : MAX_PER_PAGE));
+  if (!open.length) return 'full';
+  const off = (i: number) => (count(i) ? Math.abs(middle(guide, pagePhotos(album.spreads[i])) - (guide.rank.get(key) ?? 1e9)) : -1);
+  const i = open.reduce((a, b) => (off(b) < off(a) ? b : a));
+  return withPage(album, i, layPage(album.spreads[i], [...pagePhotos(album.spreads[i]), key], guide, album.spreads[i - 1]));
 }
 
-/** One more page at the end of a chapter (the opening is always one page), or null at the album's largest size. */
-export function addPage(album: Album, chapter: string, guide: Guide): Album | null {
-  if (chapter === OPENING || album.spreads.length >= albumSize(album.size).maxSpreads) return null;
-  const order = guide.chapters.map((c) => c.id);
-  const upTo = order.slice(0, order.indexOf(chapter) + 1);
-  let at = 0;
-  album.spreads.forEach((s, i) => {
-    if (upTo.includes(s.chapter ?? '')) at = i + 1;
-  });
-  const own = pagesOf(album, chapter);
-  if (own.length) at = own[own.length - 1] + 1;
-  const spreads = [...album.spreads.slice(0, at), newPage(chapter, pageRoom(album, chapter, guide), guide), ...album.spreads.slice(at)];
-  return withLayouts({ ...album, spreads });
-}
-
-/** Which page of a chapter goes when one is taken off: an empty one, else the last one not arranged by hand. */
-function pageToDrop(album: Album, chapter: string): number {
-  const pages = pagesOf(album, chapter).reverse();
-  return pages.find((i) => pagePhotos(album.spreads[i]).length === 0) ?? pages.find((i) => !album.spreads[i].fixed) ?? pages[0] ?? -1;
-}
-
-/** How many photos must leave a chapter before one of its pages can go (0 = it can go now). */
-export function photosOverWithoutPage(album: Album, chapter: string): number {
-  const i = pageToDrop(album, chapter);
-  return i < 0 ? 0 : Math.max(0, chosenIn(album, chapter).length - (quotaOf(album, chapter) - (album.spreads[i].cap ?? 0)));
-}
-
-/** One page less in a chapter; its photos move to the chapter's other pages. Null when they have no room, or none is left. */
-export function removePage(album: Album, chapter: string, guide: Guide): Album | null {
-  const i = pageToDrop(album, chapter);
-  if (chapter === OPENING || i < 0 || photosOverWithoutPage(album, chapter) > 0) return null;
-  const have = chosenIn(album, chapter);
-  return flow({ ...album, spreads: album.spreads.filter((_, j) => j !== i) }, chapter, have, guide);
-}
-
-/** The chapter's photos over all of its pages (fewer photos than planned: airier pages instead of empty ones). */
-export function spreadOut(album: Album, chapter: string, guide: Guide): Album {
-  const free = pagesOf(album, chapter).filter((i) => !album.spreads[i].fixed);
-  const loose = free.reduce((n, i) => n + pagePhotos(album.spreads[i]).length, 0);
-  return flow(album, chapter, chosenIn(album, chapter), guide, share(loose, free.length));
-}
-
-/** Takes the pages with no photo off a chapter. */
-export function dropEmpty(album: Album, chapter: string): Album {
-  return { ...album, spreads: album.spreads.filter((s) => s.chapter !== chapter || chapter === OPENING || pagePhotos(s).length > 0) };
+/** The album without the pages that have no photo; `opening` = the opening's page too (when the album is sent). */
+export function dropEmpty(album: Album, opening = false): Album {
+  const spreads = album.spreads.filter((s) => pagePhotos(s).length > 0 || (!opening && s.chapter === OPENING));
+  return spreads.length === album.spreads.length ? album : withLayouts({ ...album, spreads });
 }
 
 export const emptyPages = (album: Album): number[] => album.spreads.flatMap((s, i) => (pagePhotos(s).length === 0 ? [i] : []));
 
-// ---------- the four things to do with a finished page ----------
+// ---------- what is done with a page ----------
 
-const setPage = (album: Album, i: number, s: AlbumSpread): Album => withLayouts({ ...album, spreads: album.spreads.map((x, j) => (j === i ? { ...s, fixed: true } : x)) });
+const withPage = (album: Album, i: number, s: AlbumSpread): Album => withLayouts({ ...album, spreads: album.spreads.map((x, j) => (j === i ? { ...s, cap: Math.max(1, pagePhotos(s).length) } : x)) });
+/** A page arranged by hand: it stays so when more photos are chosen. */
+const setPage = (album: Album, i: number, s: AlbumSpread): Album => withPage(album, i, { ...s, fixed: true });
 
 /** The layouts that fit a page's photos well, the best first. */
 function goodLayouts(s: AlbumSpread, guide: Guide): PageLayout[] {
@@ -620,14 +612,11 @@ export function moveToPage(album: Album, key: string, page: number, guide: Guide
   const [s, u] = [album.spreads[a], album.spreads[page]];
   if (!s || !u || a === page) return album;
   const there = pagePhotos(u);
-  if (there.length >= (u.chapter === OPENING ? 3 : MAX_PER_PAGE)) return 'full';
-  // The place goes with the photo, so the recommended total stays.
-  const grown = there.length + 1 > (u.cap ?? 0);
-  const left = { ...layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[a - 1]), ...(grown && (s.cap ?? 1) > 1 ? { cap: s.cap! - 1 } : {}) };
-  const next = { ...layPage(u, [...there, key], guide, album.spreads[page - 1]), ...(grown ? { cap: there.length + 1 } : {}) };
-  // A page left empty is a plain empty page again (the next photos fill it).
-  const out = pagePhotos(left).length ? setPage(album, a, left) : { ...album, spreads: album.spreads.map((x, j) => (j === a ? left : x)) };
-  return setPage(out, page, next);
+  if (there.length >= (u.chapter === OPENING ? MAX_OPENING : MAX_PER_PAGE)) return 'full';
+  const left = layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[a - 1]);
+  // A page left empty is a plain empty page again.
+  const out = pagePhotos(left).length ? setPage(album, a, left) : withPage(album, a, left);
+  return setPage(out, page, layPage(u, [...there, key], guide, album.spreads[page - 1]));
 }
 
 /** "להזיז במסגרת": which part of the photo its frame shows. */
@@ -639,70 +628,8 @@ export function cropPhoto(album: Album, page: number, key: string, crop: Pick<Sl
 /** Where a photo sits in its frame before anybody moves it. */
 export const plainCrop = (key: string) => fillOf(key);
 
-// ---------- suggestions ----------
-
-/** `need` photos spread over the chapter's time, not next to one another; `prefer` first among neighbours. */
-function pickSpread(pool: GuidePhoto[], have: string[], need: number, guide: Guide, prefer: (key: string) => number = () => 0): string[] {
-  const chosen = new Set(have);
-  const all = pool.map((p, i) => ({ ...p, i }));
-  const taken = all.filter((p) => chosen.has(p.key) || chosen.has(guide.twin.get(p.key) ?? '')).map((p) => p.i);
-  const out: string[] = [];
-  const near = new Set<number>(taken);
-  const free = () => all.filter((p) => !near.has(p.i));
-  for (let k = 0; k < need; k++) {
-    const left = free();
-    if (!left.length) break;
-    // The widest gap in the chapter so far; inside it, near its middle, the preferred photo.
-    const marks = [-1, ...[...near].sort((a, b) => a - b), all.length];
-    let lo = -1;
-    let hi = all.length;
-    let widest = 0;
-    for (let m = 1; m < marks.length; m++)
-      if (marks[m] - marks[m - 1] > widest) {
-        widest = marks[m] - marks[m - 1];
-        lo = marks[m - 1];
-        hi = marks[m];
-      }
-    const mid = (lo + hi) / 2;
-    const span = Math.max(1, hi - lo);
-    const best = left.filter((p) => p.i > lo && p.i < hi).reduce((a, b) => (Math.abs(b.i - mid) / span - prefer(b.key) < Math.abs(a.i - mid) / span - prefer(a.key) ? b : a));
-    near.add(best.i);
-    out.push(best.key);
-  }
-  return out;
-}
-
-/** "השלימו לי את הפרק": the couple's own hearts first, then the studio's selection, spread over the chapter. */
-export function completeChapter(album: Album, chapter: string, guide: Guide, hearts: ReadonlySet<string> = new Set()): { album: Album; added: string[] } {
-  const c = guide.chapters.find((x) => x.id === chapter);
-  const have = chosenIn(album, chapter);
-  const need = enoughFor(album, chapter) - have.length;
-  if (!c || need <= 0) return { album, added: [] };
-  const inAlbum = new Set(album.spreads.flatMap(pagePhotos));
-  const isUsed = (k: string) => inAlbum.has(k) || inAlbum.has(guide.twin.get(k) ?? '');
-  const pool = c.photos.filter((p) => !isUsed(p.key) || have.includes(p.key));
-  if (chapter === OPENING) {
-    // One wide and one tall leave the names their space.
-    const added: string[] = [];
-    while (added.length < need) {
-      const now = [...have, ...added];
-      const tall = now.some((k) => arOf(guide, k) >= 1) && !now.some((k) => arOf(guide, k) < 1);
-      const left = pool.filter((p) => !now.includes(p.key));
-      const shaped = left.filter((p) => (now.length === 0 || !tall ? p.ar >= 1 : p.ar < 1));
-      const from = shaped.length ? shaped : left;
-      const liked = from.filter((p) => hearts.has(p.key));
-      const [key] = pickSpread(liked.length ? liked : from, [], 1, guide, (k) => (guide.stars.has(k) || guide.twin.has(k) ? 0.35 : 0));
-      if (!key) break;
-      added.push(key);
-    }
-    return { album: flow(album, chapter, [...have, ...added], guide), added };
-  }
-  const marked = pool.filter((p) => hearts.has(p.key) && !have.includes(p.key));
-  const first = marked.length <= need ? marked.map((p) => p.key) : pickSpread(marked, [], need, guide);
-  const rest = pickSpread(pool, [...have, ...first], need - first.length, guide, (k) => (guide.stars.has(k) ? 0.35 : 0));
-  const added = [...first, ...rest];
-  return { album: flow(album, chapter, [...have, ...added], guide), added };
-}
+/** `n` of these photos, spread evenly over them. */
+const pickSpread = (list: string[], n: number): string[] => Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
 
 /** Photos to swap a photo with: the same moment first, then the rest of the chapter by how near they are. */
 export function swapOptions(album: Album, chapter: string, key: string, guide: Guide): GuidePhoto[] {

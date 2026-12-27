@@ -1532,15 +1532,14 @@ const STUDIO_ALBUM_WORDS = 'הדף הזה נפתח מתוך המערכת של ה
 const guideOn = (g: Gallery, films: FilmsStudio) => g.albumGuide === true || films.albumGuide?.all === true;
 
 /**
- * What the couple's album page needs for it: each chapter's photos and pages, and when each photo was taken (the
- * gallery's own list doesn't tell it). `on` false = switched off: an album already built this way goes on, no new one
+ * What the couple's album page needs for it: when each photo was taken (the gallery's own list doesn't tell it). `on` false = switched off: an album already built this way goes on, no new one
  * starts. Best effort, like the order's state: without it the couple gets the full editor.
  */
 async function albumGuideOf(store: Store, g: Gallery) {
   try {
     const [films, doc] = await Promise.all([store.getFilmsStudio(g.tenantId), photoDoc(store, g)]);
     const times = Object.fromEntries((doc?.data.items ?? []).filter((i) => !i.hidden && i.t).map((i) => [i.key, i.t!]));
-    return { on: guideOn(g, films), plan: cleanGuide(films.albumGuide).plan, times };
+    return { on: guideOn(g, films), times };
   } catch (e) {
     console.error('[films] album guide failed:', (e as Error).message);
     return null;
@@ -1694,7 +1693,7 @@ route('GET', '/api/admin/galleries/:id/album', async ({ request, env, store, par
   return json({ album, summary: albumSummary(album, orderingOf(state)), order, print, ...(orderMissing ? { orderMissing } : {}) });
 });
 
-// "להתחיל מחדש" (Avira, §12קעו): an album built chapter by chapter goes back to its empty pages, by today's numbers. The
+// "להתחיל מחדש" (Avira, §12קעו): an album built chapter by chapter goes back to its start, the opening's empty page. The
 // hearts its photos got go too, whoever gave them, unless the couple sent only a choice of photos and locked it.
 route('POST', '/api/admin/galleries/:id/album/reset', async ({ request, store, params }) => {
   const { g } = await ownedPhotoGallery(request, store, params.id, true);
@@ -1709,8 +1708,6 @@ route('POST', '/api/admin/galleries/:id/album/reset', async ({ request, store, p
     photos: items,
     sets,
     times: Object.fromEntries(items.filter((i) => i.t).map((i) => [i.key, i.t!])),
-    plan: cleanGuide(films.albumGuide).plan,
-    included: orderingOf(state)?.includedSpreads,
     coupleName: g.coupleName,
     date: d ? `${Number(d)}.${Number(m)}.${y.slice(2)}` : '',
   });

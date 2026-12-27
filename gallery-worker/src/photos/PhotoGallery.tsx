@@ -204,8 +204,8 @@ export function Lightbox({
   lists?: { items: { id: string; name: string; keys: string[] }[]; toggle: (listId: string, key: string) => void; create: (key: string) => void };
   /** Past the last photo of a set (or before its first): on to the next set, when there is one. */
   onPast?: { next?: () => void; prev?: () => void };
-  /** The couple's album under the photo (AlbumLive.tsx draws it there); `shut` = its page is hidden. */
-  album?: { place: (el: HTMLElement | null) => void; shut: boolean };
+  /** A couple that builds the album: one button under the photo (AlbumLive.tsx draws it there) instead of the heart. */
+  album?: (el: HTMLElement | null) => void;
 }) {
   const p = items[index];
   const box = useRef<HTMLDivElement>(null);
@@ -260,7 +260,7 @@ export function Lightbox({
   return (
     <div
       ref={box}
-      className={`pg-lightbox${album ? ` with-album${album.shut ? ' shut' : ''}` : ''}`}
+      className={`pg-lightbox${album ? ' with-album' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={name}
@@ -279,7 +279,7 @@ export function Lightbox({
           {index + 1} / {items.length}
         </span>
         <div className="pg-lb-actions">
-          {onFav && (
+          {onFav && !album && (
             <button type="button" className={`pg-icon${favs.has(p.key) ? ' on' : ''}`} onClick={() => onFav(p.key)} aria-label="אהבתי" aria-pressed={favs.has(p.key)} data-testid="lb-fav">
               <Heart on={favs.has(p.key)} />
             </button>
@@ -318,7 +318,7 @@ export function Lightbox({
           </button>
         </div>
       )}
-      {album && <div className="pg-lb-album" ref={album.place} />}
+      {album && <div className="pg-lb-album" ref={album} />}
       {!album && (onFav || onInsta) && (
         <div className="pg-lb-keys" aria-hidden="true">
           {onFav && <span><kbd>1</kbd> מועדפים</span>}
@@ -740,21 +740,6 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
   /** Hearts tapped before the album was read. */
   const waiting = useRef<string[]>([]);
   const [stripBox, setStripBox] = useState<HTMLElement | null>(null);
-  const [stripShut, setStripShut] = useState(() => {
-    try {
-      return localStorage.getItem('album-strip') === 'shut';
-    } catch {
-      return false;
-    }
-  });
-  const shutStrip = (shut: boolean) => {
-    setStripShut(shut);
-    try {
-      localStorage.setItem('album-strip', shut ? 'shut' : 'open');
-    } catch {
-      /* private mode */
-    }
-  };
   const hearted = useMemo(() => new Set(Object.keys(favBy)), [favBy]);
   // What is in the album is a favourite too.
   const favs = useMemo(() => (look ? new Set([...hearted, ...look.keys]) : hearted), [hearted, look]);
@@ -1031,12 +1016,6 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
     }
     setOpenKey(key);
     writeUrl(set, key, false);
-  };
-  const showPhoto = (key: string) => {
-    const p = photos.items.find((x) => x.key === key);
-    if (!p) return;
-    if (shown.some((x) => x.key === key)) showIn(tab, key);
-    else showIn(p.set || (photos.sets.length ? OTHER : ALL), key, setNames.get(p.set));
   };
   const albumPath = `${location.pathname.replace(/\/$/, '')}/album`;
 
@@ -1460,7 +1439,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           </div>
         )}
         <div className={`pg-favbar ${choiceLocked ? 'reached' : look || reading ? 'under' : msg.level}`} data-testid="pg-favbar" hidden={guest || picking}>
-          <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : look ? (look.sent ? 'האלבום נשלח לסטודיו ✓' : `באלבום ${look.count} מתוך ${look.quota} תמונות`) : reading ? 'פותחים את האלבום שלכם…' : msg.text}
+          <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : look ? (look.sent ? 'האלבום נשלח לסטודיו ✓' : look.count === 0 ? 'סמנו בלב כל תמונה שתרצו באלבום' : look.count === 1 ? 'תמונה אחת באלבום שלכם' : `${look.count.toLocaleString('he-IL')} תמונות באלבום שלכם`) : reading ? 'פותחים את האלבום שלכם…' : msg.text}
           {/* This couple builds the album themselves (Avira, 0126): the hearts go into its pages, nothing is sent from here. */}
           {data.albumGuide && !preview && (
             <Link className="pg-me pg-done" to={albumPath} data-testid="pg-build-album">
@@ -1517,9 +1496,9 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           onMove={moveTo}
           label={photoLabel}
           showOriginal={!data.downloadLocked}
-          lists={guest ? undefined : { items: lists, toggle: toggleInList, create: (key) => setListAsk({ keys: [key], fresh: true }) }}
+          lists={guest || look ? undefined : { items: lists, toggle: toggleInList, create: (key) => setListAsk({ keys: [key], fresh: true }) }}
           onPast={look ? { next: pastSet(1), prev: pastSet(-1) } : undefined}
-          album={look ? { place: setStripBox, shut: stripShut } : undefined}
+          album={look ? setStripBox : undefined}
         />
       )}
       {AlbumLive && (
@@ -1532,9 +1511,6 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           onLook={setLook}
           photo={open !== null ? (shown[open]?.key ?? null) : null}
           strip={stripBox}
-          shut={stripShut}
-          onShut={shutStrip}
-          onShow={showPhoto}
           albumPath={albumPath}
         />
       )}

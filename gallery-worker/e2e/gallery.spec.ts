@@ -1735,7 +1735,7 @@ test('P65: a film gone from the cloud says so to the couple; the opening clip di
 
 // ---------- the album the couple builds chapter by chapter (Avira, §12קעה) ----------
 
-test('guided album: on for one couple, a photo goes to its page, extra page with its price, sent; off = the full editor', async ({ browser, request }) => {
+test('guided album: on for one couple, one photo at a time, the chapter as it is in the album, sent; off = the full editor', async ({ browser, request }) => {
   const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
   const g = await (await request.post('/api/admin/galleries', { headers: OWNER, data: { kind: 'photos', coupleName: 'נועה & איתי', date: '2026-09-18' } })).json();
   await request.post(`/api/admin/galleries/${g.id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
@@ -1751,29 +1751,37 @@ test('guided album: on for one couple, a photo goes to its page, extra page with
   g.id = id;
   await phone.goto(`/watch/${id}/album`);
   await phone.getByTestId('ga-begin').click();
-  const chapter = (name: string) => phone.locator(`[data-testid=ga-chapter][data-id=${name}]`);
-  await chapter('outdoor').click();
-  await phone.getByTestId('ga-tile').first().locator('.ga-tap').click();
-  await expect(phone.getByTestId('ga-spot')).toHaveCount(1);
-  await expect(phone.getByTestId('ga-tile').first()).toContainText('דף 5');
-  await expect(chapter('outdoor')).toContainText('1/28');
+  // One photo and one button; as many as they like, then the chapter as it is in the album.
+  await expect(phone.getByTestId('ga-count')).toContainText('שתיים או שלוש');
+  await phone.locator('[data-testid=ga-chapter][data-id=outdoor]').click();
+  const pick = async (n: number) => {
+    for (let i = 0; i < n; i++) {
+      await phone.getByTestId('ga-toggle').click();
+      await expect(phone.getByTestId('ga-toggle')).toHaveAttribute('aria-pressed', 'true');
+      await phone.getByTestId('ga-next-photo').click();
+    }
+  };
+  await expect(phone.getByTestId('ga-done')).toContainText('לדלג על צילומי החוץ');
+  await pick(3);
+  await expect(phone.getByTestId('ga-count')).toHaveText('בחרתם 3 תמונות');
   await expect(phone.getByTestId('ga-save')).toHaveText('✓ נשמר');
   // The heart follows the album.
-  await expect.poll(async () => (await (await request.get(`/api/watch/${id}`)).json()).favorites.length).toBe(1);
+  await expect.poll(async () => (await (await request.get(`/api/watch/${id}`)).json()).favorites.length).toBe(3);
+  await phone.getByTestId('ga-done').click();
+  const spots = phone.getByTestId('ga-show').getByTestId('ga-spot');
+  await expect(phone.getByTestId('ga-shown-page')).toHaveCount(1);
+  await expect(spots).toHaveCount(3);
 
-  // A full chapter: one more photo offers another page, with its price before it is added.
-  await phone.getByTestId('ga-complete').click();
-  await expect(chapter('outdoor')).toContainText('✓ 28');
-  await phone.locator('[data-testid=ga-tile]:not(.in) .ga-tap').first().click();
-  await expect(phone.getByTestId('ga-full-add')).toContainText('52 ₪');
-  await phone.getByTestId('ga-full-add').click();
-  await expect(chapter('outdoor')).toContainText('29/');
-
-  // A photo dragged onto another one on the page changes places with it.
-  const spots = phone.getByTestId('ga-stage').getByTestId('ga-spot');
+  // One photo tapped, then another: they change places; dragging does the same.
   const places = () => spots.evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.key));
-  await phone.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   const was = await places();
+  await spots.nth(0).click();
+  await expect(phone.getByTestId('ga-tools')).toBeVisible();
+  await spots.nth(1).click();
+  await expect.poll(places).not.toEqual(was);
+  await expect(phone.getByTestId('ga-tools')).toHaveCount(0);
+  const now = await places();
+  expect([...now].sort()).toEqual([...was].sort());
   const at = async (i: number) => {
     const b = (await spots.nth(i).boundingBox())!;
     return [b.x + b.width / 2, b.y + b.height / 2] as const;
@@ -1782,27 +1790,28 @@ test('guided album: on for one couple, a photo goes to its page, extra page with
   await phone.mouse.down();
   await phone.mouse.move(...(await at(1)), { steps: 6 });
   await phone.mouse.up();
-  await expect.poll(places).not.toEqual(was);
-  expect((await places()).sort()).toEqual([...was].sort());
+  await expect.poll(places).not.toEqual(now);
   await expect(phone.getByTestId('ga-tools')).toHaveCount(0);
 
-  // Empty pages are not sent; everything missing is filled in one tap.
-  await phone.getByTestId('ga-to-review').click();
+  // On to the next chapter, or straight to the whole album; the pages and the price of more are said before sending.
+  await expect(phone.getByTestId('ga-save')).toHaveText('✓ נשמר');
+  await phone.getByTestId('ga-next').click();
+  await expect(phone.getByTestId('ga-choosing')).toBeVisible();
+  await phone.getByTestId('ga-to-album').click();
+  await expect(phone.getByTestId('ga-price')).toContainText('מתוך 30 שכלולים במחיר');
+  await expect(phone.getByTestId('ga-album')).toContainText('52 ₪');
   await phone.getByTestId('ga-finish').click();
-  await expect(phone.getByTestId('ga-send')).toHaveCount(0);
-  await phone.getByTestId('ga-complete-all').click();
-  await expect(phone.getByTestId('ga-blank')).toHaveCount(0);
-  await phone.getByTestId('ga-finish').click();
-  await expect(phone.getByTestId('ga-send-extra')).toContainText('52 ₪');
+  await expect(phone.getByTestId('ga-send-blank')).toBeVisible();
   await phone.getByTestId('ga-send-yes').click();
   await expect(phone).toHaveURL(/\/album\/[A-Za-z0-9_-]{40,}$/);
   const album = await saved();
   expect(album).toMatchObject({ status: 'submitted', guided: true });
-  expect(album.spreads).toHaveLength(31);
+  // Three photos, one page: nothing to fill, and no empty page is sent.
+  expect(album.spreads).toHaveLength(1);
   await phone.context().close();
 });
 
-test('guided album in the gallery: 1 puts the photo on its page under it, on to the next set; the opening; the studio edits what was sent', async ({ browser, request }) => {
+test('guided album in the gallery: 1 puts the photo in the album, on to the next set; the opening; the studio edits what was sent', async ({ browser, request }) => {
   const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
   const id = await quickPhotoGallery(request, 'שירה & עידו');
   await request.post(`/api/admin/galleries/${id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
@@ -1817,12 +1826,12 @@ test('guided album in the gallery: 1 puts the photo on its page under it, on to 
   await page.getByTestId('enter').click();
   await page.getByTestId('pg-enter').click();
   await page.getByTestId('pg-tab').nth(0).click();
-  await expect(page.getByTestId('pg-favbar')).toContainText('באלבום 0 מתוך');
+  await expect(page.getByTestId('pg-favbar')).toContainText('סמנו בלב');
   await page.getByTestId('pg-photo').first().click();
-  await expect(page.getByTestId('album-strip')).toBeVisible();
+  await expect(page.getByTestId('al-toggle')).toHaveText('לאלבום');
+  await expect(page.getByTestId('lb-lists')).toHaveCount(0);
   await page.keyboard.press('1');
-  await expect(page.getByTestId('al-where')).toContainText('✓ באלבום, דף 2');
-  await expect(page.getByTestId('lb-fav')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('al-toggle')).toHaveText('✓ באלבום');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('1');
   await expect.poll(inside).toBe(2);
@@ -1841,17 +1850,15 @@ test('guided album in the gallery: 1 puts the photo on its page under it, on to 
 
   // The opening: two photos are enough, and its names, font and layout are right there.
   await page.getByTestId('pg-build-album').click();
-  const opening = page.locator('[data-testid=ga-chapter][data-id=open]');
-  await opening.click();
-  await page.getByTestId('ga-complete').click();
-  await expect(opening).toContainText('✓ 2');
+  await expect(page.getByTestId('ga-choosing')).toBeVisible();
+  for (const key of ['1', 'ArrowLeft', '1']) await page.keyboard.press(key);
+  await page.getByTestId('ga-done').click();
+  await expect(page.getByTestId('ga-show').getByTestId('ga-spot')).toHaveCount(2);
   await page.getByTestId('guide-names').fill('שירה ועידו');
   await page.locator('[data-testid=ga-font][data-font="David Libre"]').click();
   await page.getByTestId('ga-layout-choice').nth(1).click();
   await expect.poll(async () => (await album()).spreads[0].texts.map((t: { text: string; font: string }) => `${t.text}|${t.font}`)[0]).toBe('שירה ועידו|David Libre');
 
-  await page.getByTestId('ga-to-review').click();
-  await page.getByTestId('ga-complete-all').click();
   await expect(page.getByTestId('ga-save')).toHaveText('✓ נשמר');
   await request.post(`/api/watch/${id}/album/submit`, { data: {} });
 
@@ -1864,7 +1871,7 @@ test('guided album in the gallery: 1 puts the photo on its page under it, on to 
   await expect(studio.getByTestId('ga-studio')).toBeVisible();
   await expect(studio.getByTestId('ga-finish')).toHaveCount(0);
   const before = await album();
-  await studio.getByTestId('ga-review-page').nth(1).getByTestId('ga-spot').first().click();
+  await studio.getByTestId('ga-shown-page').first().getByTestId('ga-spot').first().click();
   await studio.getByTestId('ga-layout').click();
   await expect.poll(async () => (await album()).rev).toBeGreaterThan(before.rev);
   const after = await album();

@@ -1,7 +1,7 @@
 // The album the couple builds chapter by chapter (Avira, §12קעה), through the Worker: who gets it, what it is told, and
 // that what the couple built comes back as it was, is sent, and is priced as shown.
 import { describe, expect, it } from 'vitest';
-import { addPage, completeChapter, DEFAULT_PLAN, makeGuide, priceOf, startAlbum } from '../shared/album-guide';
+import { addPage, makeGuide, OPENING, priceOf, setChosen, startAlbum, type Guide } from '../shared/album-guide';
 import type { Album } from '../shared/album';
 import worker from '../worker/index';
 import { storeFor } from '../worker/store';
@@ -10,6 +10,16 @@ import type { Env } from '../worker/types';
 import { fakeEnv } from './fake-kv';
 
 const SETS = ['התארגנות', 'צילומי חוץ', 'משפחות', 'טקס חופה', 'מסיבה'].map((name, i) => ({ id: `s${i}`, name }));
+
+/** `n` photos of every chapter, two beside the names. */
+function built(g: Guide, n: number, chapters = g.chapters.map((c) => c.id)): Album {
+  return g.chapters.filter((c) => chapters.includes(c.id)).reduceRight((a, c) => {
+    const used = a.spreads.flatMap((s) => s.fills.map((f) => f.photo));
+    const next = setChosen(a, c.id, c.photos.map((p) => p.key).filter((k) => !used.includes(k)).slice(0, c.id === OPENING ? 2 : n), g, 30);
+    if (next === 'full') throw new Error('full');
+    return next;
+  }, startAlbum(g));
+}
 
 async function studio(n: number) {
   const env = { ...fakeEnv(), CLOUD_MOCK: '1', HUB_URL: 'https://hub.example' } as unknown as Env;
@@ -38,17 +48,16 @@ describe('the album the couple builds, through the Worker', () => {
     expect((await call('GET', `/api/watch/${id}`)).data.albumGuide).toBe(true);
     expect((await call('GET', `/api/watch/${guest}`)).data.albumGuide).toBeUndefined();
     const { guide } = (await call('GET', `/api/watch/${id}/album`)).data;
-    expect(guide).toMatchObject({ on: true, plan: DEFAULT_PLAN });
+    expect(guide.on).toBe(true);
     // Each photo's time, and nothing about a hidden one.
     expect(guide.times['00000001']).toBe(1e12 + 1000);
     expect(guide.times['00000005']).toBeUndefined();
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: false }, owner);
     expect((await call('GET', `/api/watch/${id}`)).data.albumGuide).toBeUndefined();
-    const saved = (await call('PUT', '/api/admin/settings', { albumGuide: { all: true, plan: [{ id: 'party', photos: 400, pages: 5 }] } }, owner)).data.albumGuide;
-    expect(saved.all).toBe(true);
-    expect(saved.plan.find((r: { id: string }) => r.id === 'party')).toEqual({ id: 'party', photos: 40, pages: 5 });
+    const saved = (await call('PUT', '/api/admin/settings', { albumGuide: { all: true, plan: [] } }, owner)).data.albumGuide;
+    expect(saved).toEqual({ all: true });
     expect((await call('GET', `/api/watch/${id}`)).data.albumGuide).toBe(true);
-    // Another setting saved later leaves the numbers as they are.
+    // Another setting saved later leaves it as it is.
     expect((await call('PUT', '/api/admin/settings', { contactLine: 'x' }, owner)).data.albumGuide).toEqual(saved);
   });
 
@@ -57,10 +66,11 @@ describe('the album the couple builds, through the Worker', () => {
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
     const { photos, coupleName } = (await call('GET', `/api/watch/${id}`)).data;
     const { guide, ordering } = (await call('GET', `/api/watch/${id}/album`)).data;
-    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, plan: guide.plan, included: ordering?.includedSpreads, coupleName, date: '1.9.26' });
-    let a: Album = startAlbum(g);
-    a = addPage(addPage(a, 'outdoor', g)!, 'party', g)!;
-    for (const c of g.chapters) a = completeChapter(a, c.id, g).album;
+    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, coupleName, date: '1.9.26' });
+    // 5 chapters of 30 on the 29 pages beside the opening: one of them is close together, and gets one more.
+    let a = built(g, 30);
+    expect(a.spreads).toHaveLength(30);
+    a = addPage(a, g.chapters.find((c) => addPage(a, c.id, g))!.id, g)!;
     const put = await call('PUT', `/api/watch/${id}/album`, { album: a, rev: 0 });
     expect(put.status).toBe(200);
     const back = (await call('GET', `/api/watch/${id}/album`)).data.album as Album;
@@ -69,23 +79,23 @@ describe('the album the couple builds, through the Worker', () => {
     const sent = await call('POST', `/api/watch/${id}/album/submit`, { rev: back.rev });
     expect(sent.status).toBe(200);
     const shown = priceOf(a, ordering);
-    expect(shown.extra).toBe(2);
-    expect(sent.data.summary).toMatchObject({ empty: 0, extraSpreads: 2, extraCost: shown.cost });
+    expect(shown.extra).toBe(1);
+    expect(sent.data.summary).toMatchObject({ empty: 0, extraSpreads: 1, extraCost: shown.cost });
     expect(sent.data.album.spreads.map((s: { chapter: string }) => s.chapter)).toEqual(a.spreads.map((s) => s.chapter));
     // Switched off later: this album still opens the way it was built.
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: false }, owner);
     expect((await call('GET', `/api/watch/${id}/album`)).data.guide.on).toBe(false);
   });
 
-  it('the studio starts it over: empty pages, no hearts from it, and an open page of the couple is told', async () => {
+  it('the studio starts it over: an empty album, no hearts from it, and an open page of the couple is told', async () => {
     const { id, owner, call, store, tid } = await studio(3);
     const reset = () => call('POST', `/api/admin/galleries/${id}/album/reset`, {}, owner);
     expect((await reset()).status).toBe(404);
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
     const { photos, coupleName } = (await call('GET', `/api/watch/${id}`)).data;
     const { guide } = (await call('GET', `/api/watch/${id}/album`)).data;
-    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, plan: guide.plan, coupleName, date: '1.9.26' });
-    const a = completeChapter(startAlbum(g), 'party', g).album;
+    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, coupleName, date: '1.9.26' });
+    const a = built(g, 30, ['party']);
     const { rev } = (await call('PUT', `/api/watch/${id}/album`, { album: a, rev: 0 })).data.album ?? { rev: 1 };
     const inside = a.spreads.flatMap((s) => s.fills.map((f) => f.photo)).filter(Boolean);
     const loose = photos.items.find((p: { key: string }) => !inside.includes(p.key)).key;
@@ -133,9 +143,8 @@ describe('the album the couple builds, through the Worker', () => {
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
     const { photos, coupleName } = (await call('GET', `/api/watch/${id}`)).data;
     const { guide } = (await call('GET', `/api/watch/${id}/album`)).data;
-    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, plan: guide.plan, coupleName, date: '1.9.26' });
-    let a: Album = startAlbum(g);
-    for (const c of g.chapters) a = completeChapter(a, c.id, g).album;
+    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, coupleName, date: '1.9.26' });
+    const a = built(g, 25);
     const saved = (await call('PUT', `/api/watch/${id}/album`, { album: a, rev: 0 })).data.album as Album;
     const pt = (await call('GET', `/api/admin/galleries/${id}`, undefined, owner)).data.previewToken as string;
     const as = { Cookie: `gstudio_${id}=${pt}` };
@@ -161,7 +170,7 @@ describe('the album the couple builds, through the Worker', () => {
     // An older copy, or another number of pages: refused, nothing changes.
     expect((await call('PUT', path, { album: was, rev: was.rev }, as)).status).toBe(409);
     expect((await call('PUT', path, { album: { ...next, spreads: next.spreads.slice(1) }, rev: put.data.album.rev }, as)).data.code).toBe('pages_fixed');
-    expect((await store.getAlbum(id))!.spreads).toHaveLength(30);
+    expect((await store.getAlbum(id))!.spreads).toHaveLength(a.spreads.length);
     // The couple's page still can't change it, and it can still be reopened for them.
     expect((await call('PUT', `/api/watch/${id}/album`, { album: next, rev: put.data.album.rev })).status).toBe(409);
     expect((await call('POST', `/api/admin/galleries/${id}/album/unlock`, {}, owner)).status).toBe(200);
