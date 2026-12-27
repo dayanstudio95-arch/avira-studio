@@ -730,6 +730,22 @@ export class MemoryStore implements Store {
     o.spreads = spreads;
     return { id: o.id, spreads, before };
   }
+  private closingTold = new Map<string, string>();
+  /** As films_album_closing_bell (Avira 0127). */
+  async albumClosingBell(days: number) {
+    this.calls++;
+    let n = 0;
+    for (const g of this.galleries.values()) {
+      const a = this.albums.get(g.id);
+      const left = Date.parse(g.expiresAt) - Date.now();
+      const photos = a?.spreads.reduce((k, s) => k + s.fills.filter((f) => f.photo).length, 0) ?? 0;
+      if (!a?.guided || a.status !== 'draft' || !photos || g.deletedAt || left <= 0 || left > days * 86_400_000 || this.closingTold.get(g.id) === g.expiresAt) continue;
+      this.closingTold.set(g.id, g.expiresAt);
+      this.notices.push({ tenantId: g.tenantId, type: 'gallery_album_closing', title: g.coupleName, body: String(photos) });
+      n++;
+    }
+    return n;
+  }
   /** As films_print_links_expire (0140). */
   async expirePrintLinks(days: number) {
     this.calls++;

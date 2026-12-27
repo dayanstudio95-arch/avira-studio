@@ -1107,6 +1107,8 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
   const [order, setOrder] = useState(null);
   // A sent album whose order was not made (fix plan P57: the send failed half way; the couple's "להמשך ההזמנה" makes it).
   const [orderMissing, setOrderMissing] = useState(false);
+  // Built chapter by chapter (0126): the studio may start it over.
+  const [guided, setGuided] = useState(false);
   const [shopLink, setShopLink] = useState("");
   // The link's dates and state (fix plan P55): made, ends 30 days on (renewable), passed, paused.
   const [shop, setShop] = useState(null);
@@ -1116,6 +1118,7 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
     filmsApi("GET", `/api/admin/galleries/${galleryId}/album`)
       .then((r) => {
         setInfo(r.summary);
+        setGuided(r.album?.guided === true);
         setOrder(r.order || null);
         setOrderMissing(Boolean(r.orderMissing));
       })
@@ -1172,6 +1175,23 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
       setInfo(r.summary);
       if (r.printPaused) setShop((x) => (x ? { ...x, paused: "album_open" } : x));
       toast.success(r.warning ? `האלבום נפתח לעריכה. ${r.warning}` : "האלבום נפתח לעריכה");
+    } catch (e) {
+      toast.error(e.message);
+    }
+  };
+  // The couple's album back to empty pages (docs/FEATURES.md §12קעו): only while it is not sent.
+  const startOver = async () => {
+    const ok = await confirmDialog({
+      title: "להתחיל את האלבום של הזוג מחדש?",
+      message: `${info.photos === 1 ? "התמונה שבאלבום תצא" : `${info.photos} התמונות שבאלבום ייצאו`} מהדפים, והלב שלהן יירד (אם הזוג כבר לחץ "סיימנו לבחור", הלבבות נשארים). אי אפשר לשחזר. התמונות עצמן נשארות בגלריה.`,
+      confirmText: "להתחיל מחדש",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const r = await filmsApi("POST", `/api/admin/galleries/${galleryId}/album/reset`);
+      setInfo(r.summary);
+      toast.success("האלבום ריק. הזוג יכול להתחיל מחדש.");
     } catch (e) {
       toast.error(e.message);
     }
@@ -1233,6 +1253,11 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
             {info.status === "submitted" && (
               <Button type="button" size="sm" variant="outline" className={btn} onClick={unlock} data-testid="unlock-album">
                 פתיחה לעריכה מחדש
+              </Button>
+            )}
+            {guided && info.status !== "submitted" && info.photos > 0 && (
+              <Button type="button" size="sm" variant="outline" className="border-red-500/40 bg-gray-800 text-red-300 hover:bg-gray-700" onClick={startOver} data-testid="reset-album">
+                להתחיל מחדש
               </Button>
             )}
           </div>

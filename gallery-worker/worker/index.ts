@@ -9,10 +9,10 @@ import { staffPagesRun } from './staffPages';
 import { dashboard } from './dashboard';
 import { addFacesChunk, FACE_CONSENT, FACE_SEARCHES_PER_HOUR, FACE_TOKEN_SECONDS, faceToken, faceTokenValid, guestChunk, removeFacePhotos, removePerson, type PersonFace } from './faces';
 import { DESIGN_BANK_LIMITS, DESIGNER_ROLES, designerGalleries, designerPhotos, pixelSize } from './albumDesigner';
-import { albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, submitAlbum, unlockAlbum } from './albums';
+import { albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, resetAlbum, submitAlbum, unlockAlbum } from './albums';
 import { cleanCustom, MAX_ALBUM_BYTES, usedPhotos, type Album } from '../shared/album';
 import { accessOf, ensureGuestId, isStudioPreview, NO_ACCESS_VERSION, previewToken, requireView, rotateGuestId, studioCookieFor, thumbsToken, unlockCookie, viewerGallery, type Role } from './access';
-import { cleanGuide } from '../shared/album-guide';
+import { canGuide, cleanGuide, makeGuide, startAlbum } from '../shared/album-guide';
 import { cleanDesign, effectiveDesign } from '../shared/design';
 import { coverPath, forgetCover, getCover, putCover } from './covers';
 import { manifestFor, pageWithMeta } from './pages';
@@ -1664,6 +1664,31 @@ route('GET', '/api/admin/galleries/:id/album', async ({ request, env, store, par
   // P55: what the print shop gets (the copy as sent) and why it is paused; 'pages_changed' → the hub's 'אישור מספר הדפים'.
   const print = { sentSpreads: copy?.album?.spreads.length ?? null, paused: printBlock(copy, state) };
   return json({ album, summary: albumSummary(album, orderingOf(state)), order, print, ...(orderMissing ? { orderMissing } : {}) });
+});
+
+// "להתחיל מחדש" (Avira, §12קעו): an album built chapter by chapter goes back to its empty pages, by today's numbers. The
+// hearts its photos got go too, unless the couple already locked their choice.
+route('POST', '/api/admin/galleries/:id/album/reset', async ({ request, store, params }) => {
+  const { g } = await ownedPhotoGallery(request, store, params.id, true);
+  const [album, films, doc, state] = await Promise.all([store.getAlbum(g.id), store.getFilmsStudio(g.tenantId), photoDoc(store, g), store.albumOrderState(g.id)]);
+  if (!album) throw new HttpError(404, 'אין אלבום לגלריה הזו');
+  if (album.status === 'submitted') throw new HttpError(409, 'האלבום כבר נשלח. כדי להתחיל מחדש, פתחו אותו קודם לעריכה.', 'album_submitted');
+  const items = (doc?.data.items ?? []).filter((i) => !i.hidden).map((i) => ({ key: i.key, ar: i.ar ?? 1.5, set: i.set ?? '', t: i.t }));
+  const sets = doc?.data.sets ?? [];
+  if (!album.guided || !canGuide(items, sets)) throw new HttpError(409, 'האלבום הזה לא נבנה לפי פרקים');
+  const [y, m, d] = (g.date ?? '').split('-');
+  const guide = makeGuide({
+    photos: items,
+    sets,
+    times: Object.fromEntries(items.filter((i) => i.t).map((i) => [i.key, i.t!])),
+    plan: cleanGuide(films.albumGuide).plan,
+    included: orderingOf(state)?.includedSpreads,
+    coupleName: g.coupleName,
+    date: d ? `${Number(d)}.${Number(m)}.${y.slice(2)}` : '',
+  });
+  const done = await resetAlbum(store, g.tenantId, g.id, startAlbum(guide));
+  if (!g.choiceDoneAt) await store.setHearts(g.tenantId, g.id, done.was, false, '');
+  return json({ album: done.album, summary: albumSummary(done.album, orderingOf(state)) });
 });
 
 route('POST', '/api/admin/galleries/:id/album/unlock', async ({ request, store, params }) => {

@@ -412,6 +412,8 @@ export interface Store {
   confirmAlbumSpreads(galleryId: string, spreads: number): Promise<{ id: string; spreads: number; before: number | null } | null>;
   /** The clean-up (P55): print links past their `days` go (films_print_links_expire). How many. */
   expirePrintLinks(days: number): Promise<number>;
+  /** Avira 0127: the studio's bell for galleries closing within `days` while the couple's album is not sent; once per closing time. How many. */
+  albumClosingBell(days: number): Promise<number>;
   /**
    * The clean-up (P55, decision D17(3)): the public galleries of studios cancelled more than `graceDays` (at least 30)
    * ago close and their print links go (films_close_lapsed_studios). Called only from the clean-up.

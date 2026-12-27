@@ -261,9 +261,19 @@ function openingTexts(texts: AlbumText[], t: AlbumTemplate, guide: Guide): Album
 
 const layoutsOf = (guide: Guide, keys: string[], opening: boolean) => pageLayouts(keys.map((key) => ({ key, ar: arOf(guide, key) })), { opening, sizeKey: guide.size });
 
+/** A photo the couple moved inside its frame keeps that in a frame of about the same shape; elsewhere it starts over. */
+function keepCrop(s: AlbumSpread, key: string, to: number, guide: Guide): SlotFill {
+  const i = s.fills.findIndex((f) => f.photo === key);
+  const r = i >= 0 ? template(s.template).slots[i] : undefined;
+  if (!r) return fillOf(key);
+  const from = slotAspect(r, albumSize(guide.size));
+  return Math.min(from / to, to / from) > 0.87 ? s.fills[i] : fillOf(key);
+}
+
 function applyLayout(s: AlbumSpread, l: PageLayout, guide: Guide): AlbumSpread {
   registerTemplates([l.template]);
-  const next = { ...s, template: l.template.id, fills: l.keys.map(fillOf) };
+  const size = albumSize(guide.size);
+  const next = { ...s, template: l.template.id, fills: l.keys.map((key, i) => keepCrop(s, key, slotAspect(l.template.slots[i], size), guide)) };
   return s.chapter === OPENING ? { ...next, texts: openingTexts(s.texts, l.template, guide) } : next;
 }
 
@@ -395,14 +405,13 @@ export function addPhoto(album: Album, chapter: string, key: string, guide: Guid
   if (have.length >= quotaOf(album, chapter)) return 'full';
   const room = (i: number) => (album.spreads[i].cap ?? 0) - pagePhotos(album.spreads[i]).length;
   const pages = pagesOf(album, chapter);
-  // The only space left is on a page arranged by hand: it goes there, and nothing else moves.
-  if (!pages.some((i) => !album.spreads[i].fixed && room(i) > 0)) {
-    const page = pages.find((i) => room(i) > 0);
-    if (page !== undefined) {
-      const spreads = [...album.spreads];
-      spreads[page] = layPage(spreads[page], [...pagePhotos(spreads[page]), key].sort(byRank(guide)), guide, spreads[page - 1]);
-      return { album: withLayouts({ ...album, spreads }), page };
-    }
+  // A page arranged by hand that is still being filled (nothing after it yet), or that has the only space left: the
+  // photo goes there, after the ones it has, and nothing else moves.
+  const page = pages.find((i) => room(i) > 0);
+  if (page !== undefined && album.spreads[page].fixed && (!pages.some((i) => !album.spreads[i].fixed && room(i) > 0) || pages.every((i) => i <= page || !pagePhotos(album.spreads[i]).length))) {
+    const spreads = [...album.spreads];
+    spreads[page] = layPage(spreads[page], [...pagePhotos(spreads[page]), key], guide, spreads[page - 1]);
+    return { album: withLayouts({ ...album, spreads }), page };
   }
   const next = flow(album, chapter, [...have, key], guide);
   return { album: next, page: pageOf(next, key) };
@@ -531,6 +540,72 @@ export function swapPhoto(album: Album, page: number, key: string, other: string
   if (alike) return setPage(album, page, { ...s, fills: s.fills.map((f) => (f.photo === key ? fillOf(other) : f)) });
   return setPage(album, page, layPage(s, pagePhotos(s).map((k) => (k === key ? other : k)).sort(byRank(guide)), guide, album.spreads[page - 1]));
 }
+
+/** How much of a photo its frame still shows (1 = all of it). */
+const shows = (guide: Guide, key: string, r: { x: number; y: number; w: number; h: number }) => {
+  const a = slotAspect(r, albumSize(guide.size));
+  return Math.min(a / arOf(guide, key), arOf(guide, key) / a);
+};
+const FITS = 0.6;
+
+/** One photo dragged onto another: the two change places, on one page or between two. */
+export function tradePlaces(album: Album, key: string, other: string, guide: Guide): Album {
+  const a = pageOf(album, key);
+  const b = pageOf(album, other);
+  if (a < 0 || b < 0 || key === other) return album;
+  const [s, u] = [album.spreads[a], album.spreads[b]];
+  const [ts, tu] = [template(s.template), template(u.template)];
+  const i = s.fills.findIndex((f) => f.photo === key);
+  const k = u.fills.findIndex((f) => f.photo === other);
+  const [from, to] = [ts.slots[i], tu.slots[k]];
+  const fits = shows(guide, key, to) > FITS && shows(guide, other, from) > FITS;
+  const size = albumSize(guide.size);
+  const alike = Math.min(slotAspect(from, size) / slotAspect(to, size), slotAspect(to, size) / slotAspect(from, size)) > 0.87;
+  const fill = (f: SlotFill) => (alike ? f : fillOf(f.photo));
+  if (a !== b) {
+    const put = (page: AlbumSpread, n: number, f: SlotFill, i: number) =>
+      fits ? { ...page, fills: page.fills.map((x, j) => (j === n ? fill(f) : x)) } : layPage(page, page.fills.flatMap((x, j) => (j === n ? [f.photo] : x.photo ? [x.photo] : [])), guide, album.spreads[i - 1]);
+    return setPage(setPage(album, a, put(s, i, u.fills[k], a)), b, put(u, k, s.fills[i], b));
+  }
+  const straight = { ...s, fills: s.fills.map((f, j) => (j === i ? fill(s.fills[k]) : j === k ? fill(s.fills[i]) : f)) };
+  if (fits) return setPage(album, a, straight);
+  // A tall photo onto a wide one: the layout of the same photos where each comes nearest to the other's place.
+  const mid = (r: typeof from) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+  const far = (r: typeof from, q: typeof from) => Math.hypot(2 * (mid(r).x - mid(q).x), mid(r).y - mid(q).y);
+  const now = far(from, to);
+  const keys = pagePhotos(s);
+  const best = [keys, straight.fills.flatMap((f) => f.photo || [])]
+    .flatMap((list) => layoutsOf(guide, list, s.chapter === OPENING))
+    .map((l) => ({ l, off: far(l.template.slots[l.keys.indexOf(key)], to) + far(l.template.slots[l.keys.indexOf(other)], from) }))
+    .filter((x) => x.off < now * 0.9)
+    .sort((x, y) => x.l.cost + 1.5 * x.off - (y.l.cost + 1.5 * y.off))[0];
+  return setPage(album, a, best && best.l.cost < 1.6 ? applyLayout(s, best.l, guide) : straight);
+}
+
+/** A photo dragged to another page, not onto a photo there. 'full' = no more photos fit on that page. */
+export function moveToPage(album: Album, key: string, page: number, guide: Guide): Album | 'full' {
+  const a = pageOf(album, key);
+  const [s, u] = [album.spreads[a], album.spreads[page]];
+  if (!s || !u || a === page) return album;
+  const there = pagePhotos(u);
+  if (there.length >= (u.chapter === OPENING ? 3 : MAX_PER_PAGE)) return 'full';
+  // The place goes with the photo, so the recommended total stays.
+  const grown = there.length + 1 > (u.cap ?? 0);
+  const left = { ...layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[a - 1]), ...(grown && (s.cap ?? 1) > 1 ? { cap: s.cap! - 1 } : {}) };
+  const next = { ...layPage(u, [...there, key], guide, album.spreads[page - 1]), ...(grown ? { cap: there.length + 1 } : {}) };
+  // A page left empty is a plain empty page again (the next photos fill it).
+  const out = pagePhotos(left).length ? setPage(album, a, left) : { ...album, spreads: album.spreads.map((x, j) => (j === a ? left : x)) };
+  return setPage(out, page, next);
+}
+
+/** "להזיז במסגרת": which part of the photo its frame shows. */
+export function cropPhoto(album: Album, page: number, key: string, crop: Pick<SlotFill, 'zoom' | 'cx' | 'cy'>): Album {
+  const s = album.spreads[page];
+  return setPage(album, page, { ...s, fills: s.fills.map((f) => (f.photo === key ? { ...f, ...crop } : f)) });
+}
+
+/** Where a photo sits in its frame before anybody moves it. */
+export const plainCrop = (key: string) => fillOf(key);
 
 // ---------- suggestions ----------
 

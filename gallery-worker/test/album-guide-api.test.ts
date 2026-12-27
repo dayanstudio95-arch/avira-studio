@@ -26,7 +26,7 @@ async function studio(n: number) {
     const r = await worker.fetch(new Request(`https://films.test${path}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} } as never);
     return { status: r.status, data: (await r.json()) as any }; // eslint-disable-line @typescript-eslint/no-explicit-any
   };
-  return { id, guest, owner, call };
+  return { id, guest, owner, call, store, tid };
 }
 
 describe('the album the couple builds, through the Worker', () => {
@@ -75,5 +75,37 @@ describe('the album the couple builds, through the Worker', () => {
     // Switched off later: this album still opens the way it was built.
     await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: false }, owner);
     expect((await call('GET', `/api/watch/${id}/album`)).data.guide.on).toBe(false);
+  });
+
+  it('the studio starts it over: empty pages, no hearts from it, and an open page of the couple is told', async () => {
+    const { id, owner, call, store, tid } = await studio(3);
+    const reset = () => call('POST', `/api/admin/galleries/${id}/album/reset`, {}, owner);
+    expect((await reset()).status).toBe(404);
+    await call('PUT', `/api/admin/galleries/${id}`, { albumGuide: true }, owner);
+    const { photos, coupleName } = (await call('GET', `/api/watch/${id}`)).data;
+    const { guide } = (await call('GET', `/api/watch/${id}/album`)).data;
+    const g = makeGuide({ photos: photos.items, sets: photos.sets, times: guide.times, plan: guide.plan, coupleName, date: '1.9.26' });
+    const a = completeChapter(startAlbum(g), 'party', g).album;
+    const { rev } = (await call('PUT', `/api/watch/${id}/album`, { album: a, rev: 0 })).data.album ?? { rev: 1 };
+    const inside = a.spreads.flatMap((s) => s.fills.map((f) => f.photo)).filter(Boolean);
+    const loose = photos.items.find((p: { key: string }) => !inside.includes(p.key)).key;
+    await store.setHearts(tid, id, [...inside, loose], true, '');
+    // Nobody but the studio.
+    expect((await call('POST', `/api/admin/galleries/${id}/album/reset`, {})).status).toBeGreaterThanOrEqual(401);
+    const r = await reset();
+    expect(r.status).toBe(200);
+    expect(r.data.summary.photos).toBe(0);
+    const now = (await call('GET', `/api/watch/${id}/album`)).data.album as Album;
+    expect(now.guided).toBe(true);
+    const plain = (x: Album) => x.spreads.map(({ id: _id, ...rest }) => rest);
+    expect(plain(now)).toEqual(plain(startAlbum(g)));
+    expect(Object.keys(await store.listHearts(id))).toEqual([loose]);
+    expect((await call('PUT', `/api/watch/${id}/album`, { album: a, rev })).status).toBe(409);
+    // A sent one is not touched.
+    const again = await call('PUT', `/api/watch/${id}/album`, { album: a, rev: now.rev });
+    expect(again.status).toBe(200);
+    expect((await call('POST', `/api/watch/${id}/album/submit`, {})).status).toBe(200);
+    expect((await reset()).status).toBe(409);
+    expect((await store.getAlbum(id))!.status).toBe('submitted');
   });
 });

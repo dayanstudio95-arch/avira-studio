@@ -73,6 +73,9 @@ export function subrequestBudget(env: Env): number {
 
 const message = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 300);
 
+/** How long before a gallery closes its studio hears that the couple's album is not sent (Avira 0127). */
+export const ALBUM_CLOSING_DAYS = 7;
+
 export async function nightly(store: Store, env: Env, now = Date.now()): Promise<NightlyReport> {
   const started = Date.now();
   const budget = subrequestBudget(env);
@@ -146,6 +149,10 @@ export async function nightly(store: Store, env: Env, now = Date.now()): Promise
   // 0. Print links past their days, then the galleries of studios cancelled past their grace (one call each).
   report.printLinksExpired = await store.expirePrintLinks(PRINT_LINK_DAYS).catch((e) => (fail('print-links', undefined, e), 0));
   report.lapsed = await store.closeLapsedStudios(LAPSED_STUDIO_GRACE_DAYS).catch((e) => (fail('lapsed-studios', undefined, e), report.lapsed));
+
+  // 0b. In the daytime: galleries closing within a week while the couple is still building their album (Avira 0127).
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jerusalem' }).format(now));
+  if (hour >= 9 && hour < 20) await store.albumClosingBell(ALBUM_CLOSING_DAYS).catch((e) => fail('album-closing', undefined, e));
 
   // 1. Face data first (privacy), leaving room for one gallery from the trash.
   report.pendingFaces = await drain(

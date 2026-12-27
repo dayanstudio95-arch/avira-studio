@@ -1769,6 +1769,23 @@ test('guided album: on for one couple, a photo goes to its page, extra page with
   await phone.getByTestId('ga-full-add').click();
   await expect(chapter('outdoor')).toContainText('29/');
 
+  // A photo dragged onto another one on the page changes places with it.
+  const spots = phone.getByTestId('ga-stage').getByTestId('ga-spot');
+  const places = () => spots.evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.key));
+  await phone.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  const was = await places();
+  const at = async (i: number) => {
+    const b = (await spots.nth(i).boundingBox())!;
+    return [b.x + b.width / 2, b.y + b.height / 2] as const;
+  };
+  await phone.mouse.move(...(await at(0)));
+  await phone.mouse.down();
+  await phone.mouse.move(...(await at(1)), { steps: 6 });
+  await phone.mouse.up();
+  await expect.poll(places).not.toEqual(was);
+  expect((await places()).sort()).toEqual([...was].sort());
+  await expect(phone.getByTestId('ga-tools')).toHaveCount(0);
+
   // Empty pages are not sent; everything missing is filled in one tap.
   await phone.getByTestId('ga-to-review').click();
   await phone.getByTestId('ga-finish').click();

@@ -710,6 +710,11 @@ export class SupabaseStore implements Store {
     return Number((await res.json()) ?? 0);
   }
 
+  async albumClosingBell(days: number): Promise<number> {
+    const res = await this.write('/rest/v1/rpc/films_album_closing_bell', 'POST', { p_days: days });
+    return Number((await res.json()) ?? 0);
+  }
+
   async closeLapsedStudios(graceDays: number) {
     const res = await this.write('/rest/v1/rpc/films_close_lapsed_studios', 'POST', { p_grace_days: graceDays });
     const r = ((await res.json()) ?? {}) as { studios?: number; galleries?: number; printLinks?: number };

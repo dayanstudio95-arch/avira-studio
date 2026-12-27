@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
 import { AlbumEditor } from './AlbumEditor';
-import { GuidedAlbum } from './GuidedAlbum';
+import { ClosingNote, GuidedAlbum } from './GuidedAlbum';
 
 /** The studio's album numbers (fix plan P53): its extra-page price and included pages, null when not set. */
 type Ordering = { extraSpreadPrice: number | null; includedSpreads: number | null; status: string };
@@ -84,8 +84,10 @@ export function AlbumPage() {
         if (r.guide && (r.guide.on || r.album?.guided) && canGuide(d.photos.items, d.photos.sets)) {
           const g = makeGuide({ photos: d.photos.items, sets: d.photos.sets, times: r.guide.times, plan: r.guide.plan, included: r.ordering?.includedSpreads, coupleName: d.coupleName, date: formatDate(d.date) });
           setGuide(g);
-          setOffer(!r.album || (!r.album.guided && r.album.status === 'draft'));
-          setAlbum(r.album ? (r.album.guided ? adoptAlbum(r.album, g) : r.album) : startAlbum(g, d.favorites ?? []));
+          // Nothing in it (never started, or started over): the opening screen, with the hearts there are now.
+          const blank = !r.album || (r.album.guided && r.album.status === 'draft' && chosenCount(r.album) === 0);
+          setOffer(blank || (!r.album?.guided && r.album?.status === 'draft'));
+          setAlbum(blank ? { ...startAlbum(g, d.favorites ?? []), rev: r.album?.rev } : r.album!.guided ? adoptAlbum(r.album!, g) : r.album!);
           return;
         }
         if (r.album) setAlbum(r.album);
@@ -150,6 +152,7 @@ export function AlbumPage() {
       <div className="ga ga-start" data-testid="ga-start">
         <div>
           <h1>בונים את האלבום שלכם</h1>
+          <ClosingNote closes={data.expiresAt} />
           <ol>
             <li>עוברים פרק אחרי פרק, לפי הסדר של החתונה.</li>
             <li>לוחצים על תמונה שאהבתם, והיא נכנסת מיד לדף שלה באלבום.</li>
@@ -204,6 +207,7 @@ export function AlbumPage() {
         favorites={favs}
         onFavorites={(keys) => setFavs(new Set(keys))}
         heartsLocked={Boolean(data.choiceDoneAt)}
+        closes={data.expiresAt}
         ordering={ordering}
         onOrder={goToOrder}
         onBack={back}

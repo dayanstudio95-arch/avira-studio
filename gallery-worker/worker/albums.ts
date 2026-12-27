@@ -119,6 +119,20 @@ export async function orderLink(secret: string, hub: string, galleryId: string, 
   return { error: 'הסטודיו שלח לכם קישור אחר להזמנה. השתמשו בו, או פנו לסטודיו.', status: 409 };
 }
 
+/**
+ * The studio starts a couple's album over (Avira, §12קעו): `blank` replaces the draft as one more revision, so a page
+ * the couple still has open is told and shows it. A sent album is refused (it is reopened first). `was` = its photos.
+ */
+export async function resetAlbum(store: Store, tenantId: string, galleryId: string, blank: Album): Promise<{ album: Album; was: string[] }> {
+  for (let attempt = 0; ; attempt++) {
+    const album = await store.getAlbum(galleryId);
+    if (!album) throw new HttpError(404, 'אין אלבום לגלריה הזו');
+    const w = await store.putAlbum(tenantId, galleryId, blank, { rev: album.rev ?? 0, draftOnly: true });
+    if (w.ok) return { album: { ...blank, rev: w.rev }, was: [...usedPhotos(album)] };
+    if (w.reason !== 'conflict' || attempt >= 2) throw albumRefused(w);
+  }
+}
+
 export async function unlockAlbum(store: Store, tenantId: string, galleryId: string): Promise<Album> {
   for (let attempt = 0; ; attempt++) {
     const album = await store.getAlbum(galleryId);

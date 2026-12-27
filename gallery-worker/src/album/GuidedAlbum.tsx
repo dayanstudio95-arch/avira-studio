@@ -10,9 +10,11 @@ import {
   chosenCount,
   chosenIn,
   completeChapter,
+  cropPhoto,
   dropEmpty,
   emptyPages,
   enlargePhoto,
+  moveToPage,
   nextLayout,
   OPENING,
   pageOf,
@@ -26,13 +28,17 @@ import {
   removePage,
   removePhoto,
   spreadOut,
+  startAlbum,
   swapOptions,
   swapPhoto,
+  tradePlaces,
   type Guide,
   type GuidePhoto,
 } from '../../shared/album-guide';
 import { useDialog } from '../lib/dialog';
 import { justify } from '../photos/justify';
+import { FramePhoto } from './FramePhoto';
+import { photoDrag } from './photoDrag';
 import { SpreadView } from './SpreadView';
 import { useAlbumDraft } from './useAlbumDraft';
 
@@ -47,6 +53,8 @@ interface Props {
   onFavorites: (keys: string[]) => void;
   /** The hearts were already sent to the studio ("סיימנו לבחור"): the album no longer changes them. */
   heartsLocked: boolean;
+  /** When the gallery closes (ISO): said on the page in its last week. */
+  closes: string;
   ordering: Ordering;
   onOrder: () => Promise<void>;
   onBack: () => void;
@@ -56,11 +64,23 @@ interface Props {
   onReplaced: (album: Album) => void;
 }
 
-type Sheet = { kind: 'full'; key: string } | { kind: 'pages' } | { kind: 'swap'; page: number; key: string } | { kind: 'photo'; key: string } | { kind: 'send' } | null;
+type Sheet = { kind: 'full'; key: string } | { kind: 'pages' } | { kind: 'swap'; page: number; key: string } | { kind: 'photo'; key: string } | { kind: 'frame'; page: number; key: string } | { kind: 'send' } | { kind: 'restart' } | null;
 
 const photosWord = (n: number) => (n === 1 ? 'תמונה אחת' : `${n} תמונות`);
 const pagesWord = (n: number) => (n === 1 ? 'דף אחד' : `${n} דפים`);
 const shekel = (n: number) => `${n.toLocaleString('he-IL')} ₪`;
+
+/** "The gallery closes on 30.12", in its last week; nothing before that. */
+export function ClosingNote({ closes }: { closes: string }) {
+  const end = new Date(closes);
+  const days = Math.ceil((end.getTime() - Date.now()) / 86_400_000);
+  if (!(days > 0 && days <= 7)) return null;
+  return (
+    <p className="ga-closing" data-testid="ga-closing">
+      <b>הגלריה נסגרת ב-{end.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', timeZone: 'Asia/Jerusalem' })}.</b> כדאי לשלוח את האלבום עד אז. צריכים עוד זמן? כתבו לנו.
+    </p>
+  );
+}
 
 function Heart() {
   return (
@@ -89,11 +109,11 @@ function Sheet({ title, onClose, children, testid }: { title: string; onClose: (
 }
 
 /** One page as it will be printed, with its photos to tap. */
-function Page({ spread, guide, base, mini, selected, fresh, onPick }: { spread: AlbumSpread; guide: Guide; base: string; mini?: boolean; selected?: string; fresh?: string; onPick?: (key: string) => void }) {
+function Page({ spread, index, guide, base, mini, selected, fresh, onPick, onDrop }: { spread: AlbumSpread; index: number; guide: Guide; base: string; mini?: boolean; selected?: string; fresh?: string; onPick?: (key: string) => void; onDrop?: (key: string, to: { page: number; key?: string }) => void }) {
   const slots = template(spread.template).slots;
   const empty = pagePhotos(spread).length === 0;
   return (
-    <div className={`ga-page${empty ? ' empty' : ''}`}>
+    <div className={`ga-page${empty ? ' empty' : ''}`} data-drop-page={onDrop ? index : undefined}>
       <SpreadView spread={spread} sizeKey={guide.size} ars={guide.ars} base={base} editable={false} mini={mini} />
       {empty && <span className="ga-page-empty">כאן ייכנסו התמונות הבאות שתסמנו</span>}
       {onPick &&
@@ -107,6 +127,7 @@ function Page({ spread, guide, base, mini, selected, fresh, onPick }: { spread: 
                 className={`ga-spot${selected === f.photo ? ' on' : ''}${fresh === f.photo ? ' fresh' : ''}`}
                 style={{ left: `${slots[i].x * 100}%`, top: `${slots[i].y * 100}%`, width: `${slots[i].w * 100}%`, height: `${slots[i].h * 100}%` }}
                 onClick={() => onPick(f.photo)}
+                {...(onDrop ? photoDrag(`${base}/${f.photo}?s=m`, (to) => onDrop(f.photo, to)) : {})}
                 aria-label="תמונה בדף: לחצו כדי לשנות"
                 aria-pressed={selected === f.photo}
                 data-testid="ga-spot"
@@ -147,7 +168,7 @@ function Rows({ photos, tile }: { photos: GuidePhoto[]; tile: (p: GuidePhoto) =>
   );
 }
 
-export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavorites, heartsLocked, ordering, onOrder, onBack, onAdvanced, onReplaced }: Props) {
+export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavorites, heartsLocked, closes, ordering, onOrder, onBack, onAdvanced, onReplaced }: Props) {
   const [notice, setNotice] = useState('');
   const flash = (text: string) => {
     setNotice(text);
@@ -310,6 +331,9 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
       >
         להגדיל
       </button>
+      <button type="button" onClick={() => setSheet({ kind: 'frame', page: picked.page, key: picked.key })} data-testid="ga-move">
+        להזיז
+      </button>
       <button type="button" onClick={() => setSheet({ kind: 'swap', page: picked.page, key: picked.key })} data-testid="ga-swap">
         להחליף
       </button>
@@ -325,6 +349,17 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
       </button>
     </div>
   );
+  /** A photo dragged onto another one changes places with it; onto a page, it moves there. */
+  const drop = (key: string, to: { page: number; key?: string }) => {
+    setPicked(null);
+    if (to.key) {
+      if (to.key !== key) change(tradePlaces(album, key, to.key, guide));
+      return;
+    }
+    const r = moveToPage(album, key, to.page, guide);
+    if (r === 'full') flash(`דף ${to.page + 1} מלא. גררו את התמונה על אחת התמונות שבו, והן יתחלפו.`);
+    else change(r);
+  };
   const pick = (i: number) => (key: string) => setPicked((p) => (p?.key === key ? null : { page: i, key }));
 
   const send = async () => {
@@ -378,6 +413,8 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
         )}
       </header>
 
+      {!sent && <ClosingNote closes={closes} />}
+
       {!sent && (
         <nav className="ga-chapters" ref={strip} aria-label="פרקי האלבום">
           {guide.chapters.map((c) => {
@@ -410,7 +447,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
               <button type="button" className="ga-arrow" onClick={() => (setPage(Math.max(0, at - 1)), setPicked(null))} disabled={at === 0} aria-label="הדף הקודם">
                 ›
               </button>
-              <Page spread={spread} guide={guide} base={base} selected={picked?.key} fresh={fresh} onPick={pick(at)} />
+              <Page spread={spread} index={at} guide={guide} base={base} selected={picked?.key} fresh={fresh} onPick={pick(at)} onDrop={drop} />
               <button type="button" className="ga-arrow" onClick={() => (setPage(Math.min(album.spreads.length - 1, at + 1)), setPicked(null))} disabled={at === album.spreads.length - 1} aria-label="הדף הבא">
                 ‹
               </button>
@@ -436,6 +473,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
                 : quota === 0
                   ? 'אין לפרק הזה דפים באלבום. אפשר להוסיף לו דף למטה.'
                   : `סימנתם ${have} מתוך ${quota}. לחיצה על תמונה מכניסה אותה לדף, ולחיצה נוספת מוציאה.`}
+              {pagePhotos(spread).length > 1 && ' להחלפת מקום בדף, גררו תמונה על תמונה (בטלפון: לחיצה ארוכה ואז גרירה).'}
             </p>
           </div>
           <Rows
@@ -506,7 +544,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
                   השלימו לי את כל מה שחסר <small>עוד {photosWord(Math.max(0, quotaTotal(album) - chosenCount(album)))}</small>
                 </button>
               )}
-              <p className="ga-soft">לחיצה על תמונה מאפשרת להגדיל אותה, להחליף, להוציא או לסדר את הדף אחרת.</p>
+              <p className="ga-soft">לחיצה על תמונה פותחת את האפשרויות שלה. כדי להחליף מקום בין שתי תמונות, גם מדפים שונים, גררו אחת על השנייה (בטלפון: לחיצה ארוכה ואז גרירה).</p>
               {price.next !== null && (
                 <button type="button" className="ga-btn gold" onClick={() => setSheet({ kind: 'pages' })} data-testid="ga-pages">
                   + הוספת דפים לאלבום <small>{priced ? `${shekel(price.next)} לדף` : nextPageWord}</small>
@@ -547,7 +585,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
                 <div className="ga-pages">
                   {pages.map((i) => (
                     <figure key={album.spreads[i].id} data-testid="ga-review-page">
-                      <Page spread={album.spreads[i]} guide={guide} base={base} mini selected={picked?.page === i ? picked.key : undefined} onPick={sent ? undefined : pick(i)} />
+                      <Page spread={album.spreads[i]} index={i} guide={guide} base={base} mini selected={picked?.page === i ? picked.key : undefined} onPick={sent ? undefined : pick(i)} onDrop={sent ? undefined : drop} />
                       {picked?.page === i ? tools : <figcaption>דף {i + 1}</figcaption>}
                     </figure>
                   ))}
@@ -563,7 +601,10 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
                 onClick={() => void draft.saveNow().then(() => onAdvanced(draft.current())).catch(() => {})}
                 data-testid="ga-advanced"
               >
-                עריכה מתקדמת (לכתוב טקסטים, להזיז תמונה בתוך המשבצת ועוד)
+                עריכה מתקדמת (לכתוב טקסטים, לבנות דף מאפס ועוד)
+              </button>
+              <button type="button" className="ga-link ga-advanced" onClick={() => setSheet({ kind: 'restart' })} data-testid="ga-restart">
+                להתחיל מחדש
               </button>
               <footer className="ga-foot">
                 <span className="ga-ok">{priceLine}</span>
@@ -701,6 +742,50 @@ export function GuidedAlbum({ galleryId, guide, base, initial, favorites, onFavo
                 ),
               )}
           </div>
+        </Sheet>
+      )}
+
+      {sheet?.kind === 'frame' && album.spreads[sheet.page] && (
+        <Sheet title="להזיז את התמונה במסגרת" onClose={() => setSheet(null)} testid="ga-frame-sheet">
+          <FramePhoto
+            spread={album.spreads[sheet.page]}
+            photo={sheet.key}
+            sizeKey={guide.size}
+            ar={guide.ars.get(sheet.key) ?? 1.5}
+            base={base}
+            onSave={(crop) => {
+              change(cropPhoto(album, sheet.page, sheet.key, crop));
+              setSheet(null);
+            }}
+          />
+        </Sheet>
+      )}
+
+      {sheet?.kind === 'restart' && (
+        <Sheet title="להתחיל את האלבום מחדש?" onClose={() => setSheet(null)} testid="ga-restart-sheet">
+          <p>
+            כל {photosWord(chosenCount(album))} {chosenCount(album) === 1 ? 'תצא' : 'ייצאו'} מהאלבום{heartsLocked ? '' : ' והלב שלהן יירד'}, והדפים יחזרו להיות ריקים. התמונות עצמן נשארות בגלריה. אם תתחרטו, "ביטול" למעלה מחזיר הכול.
+          </p>
+          <button
+            type="button"
+            className="ga-btn dark wide"
+            onClick={() => {
+              const blank = startAlbum(guide);
+              change({ ...blank, rev: album.rev });
+              setSheet(null);
+              setChapter(guide.chapters[0].id);
+              setPage(0);
+              setPicked(null);
+              setReview(false);
+              toTop();
+            }}
+            data-testid="ga-restart-yes"
+          >
+            כן, להתחיל מחדש
+          </button>
+          <button type="button" className="ga-btn wide" onClick={() => setSheet(null)}>
+            לא, להשאיר
+          </button>
         </Sheet>
       )}
 
