@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
 import {
   usageCounts, addPage, insertPageAt, removePage, duplicatePage, movePage, setTemplate, setTemplateAssigned, toggleFlip, setTitle, setPageCells,
   placeAsset, clearSlot, updateSlot, swapSlots, setPageProps, addHealPatch, tagAssets, moveSlot, pasteSlot,
@@ -11,6 +11,8 @@ import SpreadView, { AdjustmentDefs } from "./SpreadView";
 import PhotoBank from "./PhotoBank";
 import SpreadStrip from "./SpreadStrip";
 import PagePanel from "./PagePanel";
+import FixRequestBar from "./FixRequestBar";
+import { placeRequests } from "@/lib/albumFixRequests";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 
 const BANK_W_KEY = "albumBankWidth";
@@ -25,7 +27,7 @@ const readBankW = () => {
 // The editor's working area — bank | spread | tools, and the strip of spreads — shared by the
 // studio editor and the couple's editor (2026-10-08). `doc` is the display copy (signed URLs on
 // uploaded photos); every change goes through `edit(fn, mergeKey)` (undo + autosave).
-export default function EditorWorkspace({ doc, edit, undo, redo, locked = false, currentId, setCurrentId, bankProps = {}, studio = false, branding = null, brandingReady = false, onEnlarge = null }) {
+export default function EditorWorkspace({ doc, edit, undo, redo, locked = false, currentId, setCurrentId, bankProps = {}, studio = false, branding = null, brandingReady = false, onEnlarge = null, fixes = null }) {
   const [selectedSlot, setSelectedSlot] = useState(null);
   const [multiSel, setMultiSel] = useState([]); // ⌘+click on several photos of this spread → move them together
   const [heal, setHeal] = useState({ on: false, size: 4, offset: null });
@@ -57,6 +59,10 @@ export default function EditorWorkspace({ doc, edit, undo, redo, locked = false,
   const usage = useMemo(() => usageCounts(doc), [doc]);
   const page = doc.pages.find((p) => p.id === currentId) || doc.pages[0];
   const pageIndex = doc.pages.indexOf(page);
+  // what the couple asked to fix, on the pages as they are now (studio only)
+  const { placed, gone } = useMemo(() => placeRequests(fixes?.requests || [], doc.pages), [fixes?.requests, doc.pages]);
+  const fixPages = useMemo(() => new Set(fixes?.open ? placed.map((r) => r.pageId) : []), [fixes?.open, placed]);
+  const pins = fixes?.open ? placed.filter((r) => r.pageId === page?.id && r.x != null && r.y != null) : [];
 
   // A spread that was removed / undone away → fall back to the first.
   useEffect(() => {
@@ -341,12 +347,13 @@ export default function EditorWorkspace({ doc, edit, undo, redo, locked = false,
               דף {pageIndex + 1} מתוך {doc.pages.length}{pageIndex === 0 && page.title ? " (פתיחה)" : ""}
               {Object.keys(faces).length > 0 && <span className="mr-2 rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">⚠️ פנים על הקפל</span>}
             </div>
+            {fixes && <FixRequestBar fixes={fixes} placed={placed} gone={gone} page={page} names={fixes.names} onGo={goTo} />}
             {dragging && !locked && (
               <div className={`w-full max-w-[1400px] rounded-lg border-2 border-dashed px-3 py-2 text-center text-xs transition ${areaOver ? "border-emerald-400 bg-emerald-500/15 text-emerald-200" : "border-white/20 text-slate-400"}`}>
                 ⬇ שחררו כאן (מחוץ למסגרות) כדי <b>להוסיף</b> לדף הזה — הפריסה תשתנה לפי כמות התמונות · על מסגרת = <b>בדיוק לשם</b> (תפוסה בדף אחר → בוחרים: להחליף ביניהן או רק להעביר) · לדף אחר: מחזיקים על הדף ברצועה למטה עד שהוא נפתח
               </div>
             )}
-            <div className="w-full max-w-[1400px] shadow-2xl shadow-black/50">
+            <div className="relative w-full max-w-[1400px] shadow-2xl shadow-black/50">
               <SpreadView
                 page={page}
                 assetsById={assetsById}
@@ -381,6 +388,12 @@ export default function EditorWorkspace({ doc, edit, undo, redo, locked = false,
                 faceWarnings={faces}
                 onCellsChange={locked ? null : (cells) => change((d) => setPageCells(d, page.id, cells))}
               />
+              {/* where the couple pointed — percent of the whole spread, as captured in their portal */}
+              {pins.map((r) => (
+                <span key={r.id} className="pointer-events-none absolute z-40 flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 border-white bg-yellow-400 text-gray-900 shadow-lg" style={{ left: `${r.x}%`, top: `${r.y}%` }} data-testid="fix-pin">
+                  <MapPin className="h-4 w-4" />
+                </span>
+              ))}
             </div>
             {!locked && groupSel.length > 0 && (
               <MultiMoveBar
@@ -402,6 +415,7 @@ export default function EditorWorkspace({ doc, edit, undo, redo, locked = false,
             doc={doc}
             assetsById={assetsById}
             currentId={page.id}
+            markedIds={fixPages}
             onSelect={goTo}
             onMove={locked ? null : (from, to) => change((d) => movePage(d, from, to))}
             onAdd={() => {

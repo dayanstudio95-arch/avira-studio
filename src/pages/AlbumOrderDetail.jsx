@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import AlbumInvoiceDialog from "@/components/albums/AlbumInvoiceDialog";
 import { albumInvoices, albumInvoiceState, leftToInvoice, invoiceDateText } from "@/lib/albumInvoice";
+import { reviewedVersionId } from "@/lib/albumFixRequests";
 import SpreadReviewViewer, { SPREAD_STATUS_STYLES } from "@/components/albums/SpreadReviewViewer";
 import { WORKFLOW_STATUS_LABELS, WORKFLOW_STATUS_COLORS, PAYMENT_STATUS_LABELS, PAYMENT_STATUS_COLORS, getOrderNameColorClass } from "./AlbumOrders";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
@@ -132,6 +133,13 @@ export default function AlbumOrderDetail() {
       return counts;
     },
     enabled: versions.length > 0,
+  });
+
+  // Is there a sketch in the editor for this order (not one that was only uploaded by hand)?
+  const { data: hasDesign = false } = useQuery({
+    queryKey: ["albumHasDesign", orderId],
+    queryFn: async () => Boolean((await supabase.from("album_designs").select("id").eq("album_order_id", orderId).maybeSingle()).data),
+    enabled: !!order && !isDesignedOrder,
   });
 
   const { data: reviewRounds = [] } = useQuery({
@@ -834,6 +842,11 @@ export default function AlbumOrderDetail() {
     (decisionsByRound[round.id] || []).forEach((d) => { map[d.spreadId] = d; });
     decisionsByVersionId[versionId] = map;
   });
+
+  // The version whose requests the sketch editor shows — "לתיקון בעורך הסקיצה" is offered only on it.
+  const editorVersionId = hasDesign
+    ? reviewedVersionId([...versions].sort((a, b) => b.versionNumber - a.versionNumber).map((v) => v.id), order?.currentVersionId, new Set(Object.keys(latestRoundByVersionId)))
+    : null;
 
   // spreadId -> sequenceNumber, across every version -- lets the review-rounds
   // history show "עמוד X" instead of a meaningless truncated UUID.
@@ -1617,6 +1630,7 @@ export default function AlbumOrderDetail() {
           }
           onClose={() => setViewer(null)}
           onOpenFullRes={handleOpenFullRes}
+          editorHref={viewer.versionId === editorVersionId ? (spreadId) => `/AlbumOrders/${orderId}/design?spread=${spreadId}` : null}
         />
       )}
     </div>

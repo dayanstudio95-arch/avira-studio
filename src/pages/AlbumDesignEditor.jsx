@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { ArrowRight, Loader2, Undo2, Redo2, History, Check, AlertTriangle, CloudOff, FolderOpen, Monitor, Sparkles, Send, Download } from "lucide-react";
 import { base44 } from "@/api/base44Client";
@@ -11,6 +11,7 @@ import {
 import { presetFromDoc } from "@/lib/albumAutoLayout";
 import { useStudioBranding, savePresetToSettings, useChapterSettings } from "@/lib/albumStudioSettings";
 import { parseFolderId, listFolderImages, hasDriveKey } from "@/lib/googleDrive";
+import { useFixRequests, placeRequests } from "@/lib/albumFixRequests";
 import { useDesignDoc } from "@/components/albumEditor/useDesignDoc";
 import EditorWorkspace from "@/components/albumEditor/EditorWorkspace";
 import RevisionsDialog from "@/components/albumEditor/RevisionsDialog";
@@ -234,6 +235,21 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
   useEffect(() => {
     supabase.from("album_addons").select("id, name, price, category").in("category", ["canvas", "glass"]).eq("active", true).order("sort_order").then(({ data }) => setProducts(data || []));
   }, []);
+
+  // ---- what the couple asked to fix in the version they saw ----
+  const fixRequests = useFixRequests({ orderId: design.album_order_id, designId: design.id, refreshKey: design.last_exported_version_id });
+  const [fixesOpen, setFixesOpen] = useState(null); // null = by itself: open, folded once a newer version went out
+  // "לתיקון בעורך הסקיצה" on the order page (?spread=) opens the editor on that page.
+  const [params] = useSearchParams();
+  const wanted = useRef(params.get("spread"));
+  useEffect(() => {
+    if (!wanted.current || !fixRequests.loaded) return;
+    const hit = placeRequests(fixRequests.requests, doc.pages).placed.find((r) => r.spreadId === wanted.current);
+    wanted.current = null;
+    if (!hit) return;
+    setCurrentId(hit.pageId);
+    setFixesOpen(true);
+  }, [fixRequests.loaded, fixRequests.requests, doc.pages]);
 
   // ---- the couple (stage 4): edit switch, their submitted draft, their uploaded photos ----
   const [client, setClient] = useState({ enabled: !!design.client_edit_enabled, submittedAt: design.client_submitted_at, note: design.client_note, doc: null, uploads: [] });
@@ -485,6 +501,7 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
           branding={branding.data}
           brandingReady={branding.ready}
           onEnlarge={(assetId) => setEnlarge({ adding: assetId })}
+          fixes={{ ...fixRequests, names: names.display, open: fixesOpen ?? !fixRequests.old, setOpen: setFixesOpen }}
           bankProps={{
             headerExtra: (
               <button type="button" onClick={() => setShowSources(true)} disabled={!!uploading} className="w-full rounded-lg border border-dashed border-sky-400/50 py-1.5 text-xs text-sky-200 hover:bg-sky-400/10 disabled:opacity-50">
@@ -547,7 +564,7 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
           branding={branding.data}
           beforeExport={saveNow}
           onClose={() => setShowExport(false)}
-          onExported={(r) => onDesign((d) => ({ ...d, status: "exported", last_exported_version_id: r.versionId }))}
+          onExported={(r) => { setFixesOpen(null); onDesign((d) => ({ ...d, status: "exported", last_exported_version_id: r.versionId })); }}
         />
       )}
       {showRevisions && (

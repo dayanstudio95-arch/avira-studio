@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-import { Plus, Copy, Trash2, Scissors } from "lucide-react";
+import { Plus, Copy, Trash2, Scissors, MapPin } from "lucide-react";
 import SpreadView from "./SpreadView";
 
 // All spreads in a row at the bottom. Click = open, drag = reorder, small "+" between two spreads
@@ -17,7 +17,7 @@ let hoverTimer = null;
 const HOLD_MS = 700;
 const isPhotoDrag = (e) => [...(e.dataTransfer?.types || [])].some((t) => t.startsWith("application/x-avira"));
 
-export default function SpreadStrip({ doc, assetsById, currentId, onSelect, onMove, onAdd, onInsertAt, onDuplicate, onRemove, onSplit, onDragHoverPage, onDropOnPage }) {
+export default function SpreadStrip({ doc, assetsById, currentId, markedIds = null, onSelect, onMove, onAdd, onInsertAt, onDuplicate, onRemove, onSplit, onDragHoverPage, onDropOnPage }) {
   const [over, setOver] = useState(null);
   const depth = useRef({}); // pageId → how many of its elements the dragged photo is over
   const stopHover = () => {
@@ -86,6 +86,11 @@ export default function SpreadStrip({ doc, assetsById, currentId, onSelect, onMo
                           className={`relative block w-full overflow-hidden rounded border-2 ${over === p.id ? "border-emerald-400" : p.id === currentId ? "border-amber-400" : "border-transparent hover:border-white/30"}`}
                         >
                           <SpreadView page={p} assetsById={assetsById} mini />
+                          {markedIds?.has(p.id) && (
+                            <span title="הזוג ביקש תיקון בדף הזה" className="pointer-events-none absolute left-1 top-1 z-30 flex h-5 w-5 items-center justify-center rounded-full bg-yellow-400 text-gray-900 shadow" data-testid="strip-fix">
+                              <MapPin className="h-3 w-3" />
+                            </span>
+                          )}
                           {over === p.id && (
                             <span className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center bg-emerald-500/70 text-[10px] font-bold leading-tight text-white" data-testid="strip-drop-note">
                               {p.id === currentId ? <>שחררו = הוספה<br />לדף הזה</> : <>החזיקו = פתיחת הדף<br />שחררו = הוספה לדף</>}

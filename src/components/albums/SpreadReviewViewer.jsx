@@ -1,4 +1,5 @@
 import React, { useEffect } from "react";
+import { Link } from "react-router-dom";
 import { X, ChevronLeft, ChevronRight, ExternalLink, MapPin, ImageIcon } from "lucide-react";
 
 // Studio-side full-screen viewer for one album spread, showing the couple's
@@ -23,6 +24,7 @@ export default function SpreadReviewViewer({
   onNavigate,
   onClose,
   onOpenFullRes,
+  editorHref = null, // (spreadId) → the sketch editor on this spread
 }) {
   useEffect(() => {
     const onKey = (e) => {
@@ -147,6 +149,11 @@ export default function SpreadReviewViewer({
               <p className="text-white text-sm whitespace-pre-wrap break-words">
                 {decision.comment || "סומן לתיקון ללא הערה"}
               </p>
+              {editorHref && (
+                <Link to={editorHref(spread.id)} data-testid="fix-in-editor" className="hidden md:block rounded-lg border border-amber-400/50 bg-amber-400/10 px-3 py-1.5 text-center text-xs font-medium text-amber-200 hover:bg-amber-400/20">
+                  🎨 לתיקון בעורך הסקיצה
+                </Link>
+              )}
             </div>
           ) : (
             <p className="text-gray-600 text-sm">אין הערות לעמוד זה</p>
