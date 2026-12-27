@@ -169,6 +169,8 @@ export interface Gallery {
   sample?: boolean;
   /** Photo galleries on Google Drive: the couple's "הורדה מגוגל דרייב" button is off (Avira, 0124). */
   driveButtonOff?: boolean;
+  /** Avira 0126: this couple builds the album chapter by chapter (shared/album-guide.ts). */
+  albumGuide?: boolean;
   /** Where its Drive folder was before the Drive helper moved it into "גלריות מועדפים" (Avira 0101; read only here). */
   drivePrevParent?: string;
   /**

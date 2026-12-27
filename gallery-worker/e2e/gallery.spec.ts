@@ -972,7 +972,8 @@ test('album designer: draft from hearts, edit, extra page, text, submit, studio 
 
   const admin = await (await request.get(`/api/admin/galleries/${g.id}/album`, { headers: OWNER })).json();
   expect(admin.summary).toMatchObject({ status: 'submitted', spreads: 31, photos: 13, extraSpreads: 1, extraCost: 52 });
-  expect(admin.order).toMatchObject({ workflowStatus: 'approved', paymentStatus: 'unpaid', coupleLink: orderUrl });
+  // By its path: a full Chrome opens the address as https, the bundled one as http.
+  expect(admin.order).toMatchObject({ workflowStatus: 'approved', paymentStatus: 'unpaid', coupleLink: expect.stringContaining(new URL(orderUrl).pathname) });
   // Only the couple's own link leads to the order.
   const { guestId: gid } = await (await request.get(`/api/admin/galleries/${g.id}`, { headers: OWNER })).json();
   expect((await request.get(`/api/watch/${gid}/album/order`)).status()).toBe(403);
@@ -1730,4 +1731,56 @@ test('P65: a film gone from the cloud says so to the couple; the opening clip di
   await expect(p.getByTestId('film-gone')).toContainText('הסרט כבר לא זמין אצל ספק האחסון, פנו לסטודיו');
   await expect(p.getByTestId('player')).toHaveCount(0);
   await ctx.close();
+});
+
+// ---------- the album the couple builds chapter by chapter (Avira, §12קעה) ----------
+
+test('guided album: on for one couple, a photo goes to its page, extra page with its price, sent; off = the full editor', async ({ browser, request }) => {
+  const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
+  const g = await (await request.post('/api/admin/galleries', { headers: OWNER, data: { kind: 'photos', coupleName: 'נועה & איתי', date: '2026-09-18' } })).json();
+  await request.post(`/api/admin/galleries/${g.id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
+  const saved = async () => (await (await request.get(`/api/watch/${g.id}/album`)).json()).album;
+
+  const phone = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL', viewport: { width: 390, height: 780 }, hasTouch: true })).newPage();
+  await phone.goto(`/watch/${g.id}/album`);
+  await expect(phone.getByTestId('album-editor')).toBeVisible();
+
+  const id = await quickPhotoGallery(request, 'נועה & איתי 2');
+  await request.post(`/api/admin/galleries/${id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
+  await request.put(`/api/admin/galleries/${id}`, { headers: OWNER, data: { albumGuide: true } });
+  g.id = id;
+  await phone.goto(`/watch/${id}/album`);
+  await phone.getByTestId('ga-begin').click();
+  const chapter = (name: string) => phone.locator(`[data-testid=ga-chapter][data-id=${name}]`);
+  await chapter('outdoor').click();
+  await phone.getByTestId('ga-tile').first().locator('.ga-tap').click();
+  await expect(phone.getByTestId('ga-spot')).toHaveCount(1);
+  await expect(phone.getByTestId('ga-tile').first()).toContainText('דף 5');
+  await expect(chapter('outdoor')).toContainText('1/28');
+  await expect(phone.getByTestId('ga-save')).toHaveText('✓ נשמר');
+  // The heart follows the album.
+  await expect.poll(async () => (await (await request.get(`/api/watch/${id}`)).json()).favorites.length).toBe(1);
+
+  // A full chapter: one more photo offers another page, with its price before it is added.
+  await phone.getByTestId('ga-complete').click();
+  await expect(chapter('outdoor')).toContainText('✓ 28');
+  await phone.locator('[data-testid=ga-tile]:not(.in) .ga-tap').first().click();
+  await expect(phone.getByTestId('ga-full-add')).toContainText('52 ₪');
+  await phone.getByTestId('ga-full-add').click();
+  await expect(chapter('outdoor')).toContainText('29/');
+
+  // Empty pages are not sent; everything missing is filled in one tap.
+  await phone.getByTestId('ga-to-review').click();
+  await phone.getByTestId('ga-finish').click();
+  await expect(phone.getByTestId('ga-send')).toHaveCount(0);
+  await phone.getByTestId('ga-complete-all').click();
+  await expect(phone.getByTestId('ga-blank')).toHaveCount(0);
+  await phone.getByTestId('ga-finish').click();
+  await expect(phone.getByTestId('ga-send-extra')).toContainText('52 ₪');
+  await phone.getByTestId('ga-send-yes').click();
+  await expect(phone).toHaveURL(/\/album\/[A-Za-z0-9_-]{40,}$/);
+  const album = await saved();
+  expect(album).toMatchObject({ status: 'submitted', guided: true });
+  expect(album.spreads).toHaveLength(31);
+  await phone.context().close();
 });

@@ -44,6 +44,7 @@ export interface GalleryInput {
   studioFavorite?: boolean;
   /** The couple's "הורדה מגוגל דרייב" button is off (0124). */
   driveButtonOff?: boolean;
+  albumGuide?: boolean;
   /** A sample wedding on a photographer's page (0123): read only when the gallery is made. */
   sample?: boolean;
   days?: number;
@@ -169,6 +170,7 @@ function applyInput(g: Gallery, input: GalleryInput, settings: Settings, env: En
   // Off is "not set" (as the database reads it back), so the list's copies always agree.
   if (input.studioFavorite !== undefined) g.studioFavorite = input.studioFavorite === true || undefined;
   if (input.driveButtonOff !== undefined) g.driveButtonOff = input.driveButtonOff === true || undefined;
+  if (input.albumGuide !== undefined) g.albumGuide = input.albumGuide === true || undefined;
   if (input.guestHiddenSets !== undefined) {
     const ids = Array.isArray(input.guestHiddenSets) ? input.guestHiddenSets.map((x) => String(x ?? '').trim().slice(0, 40)).filter(Boolean) : [];
     g.guestHiddenSets = [...new Set(ids)].slice(0, 40);

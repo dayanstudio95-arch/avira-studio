@@ -1,13 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { autoAlbum, FONTS_URL, type Album } from '../../shared/album';
+import { autoAlbum, FONTS_URL, usedPhotos, type Album } from '../../shared/album';
+import { adoptAlbum, canGuide, chosenCount, makeGuide, quotaTotal, startAlbum, type Guide, type GuidePlanRow } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
 import { AlbumEditor } from './AlbumEditor';
+import { GuidedAlbum } from './GuidedAlbum';
 
 /** The studio's album numbers (fix plan P53): its extra-page price and included pages, null when not set. */
 type Ordering = { extraSpreadPrice: number | null; includedSpreads: number | null; status: string };
+/** The album built chapter by chapter (Avira 0126): on for this couple, each chapter's numbers, when photos were taken. */
+type GuideAnswer = { on: boolean; plan: GuidePlanRow[]; times: Record<string, number> };
 
 const ORDER_PENDING = 'ההזמנה עוד לא נפתחה. נסו שוב בעוד כמה דקות, או פנו לסטודיו.';
 
@@ -39,6 +43,11 @@ export function AlbumPage() {
   // Otherwise "send" goes to the studio.
   const [ordering, setOrdering] = useState<Ordering | null>(null);
   // A closed gallery (P57): its album page leads on to the order when there is one ('' = none).
+  // The album built chapter by chapter (GuidedAlbum.tsx); null = this couple has the full editor only. `offer`: they have
+  // no album yet, or one from the full editor they may keep; `advanced`: they went on to the full editor from it.
+  const [guide, setGuide] = useState<Guide | null>(null);
+  const [offer, setOffer] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   const [closedOrder, setClosedOrder] = useState<string | null>(null);
 
   useEffect(() => {
@@ -69,8 +78,16 @@ export function AlbumPage() {
         if (d.kind !== 'photos' || !d.photos) throw new Error('לגלריה הזו אין אלבום');
         setData(d);
         setFavs(new Set(d.favorites ?? []));
-        const r = await api<{ album: Album | null; ordering?: Ordering | null }>('GET', `/api/watch/${id}/album`);
+        const r = await api<{ album: Album | null; ordering?: Ordering | null; guide?: GuideAnswer }>('GET', `/api/watch/${id}/album`);
         setOrdering(r.ordering ?? null);
+        // A copy of an album built by chapters goes on that way even after the studio switched it off for new ones.
+        if (r.guide && (r.guide.on || r.album?.guided) && canGuide(d.photos.items, d.photos.sets)) {
+          const g = makeGuide({ photos: d.photos.items, sets: d.photos.sets, times: r.guide.times, plan: r.guide.plan, included: r.ordering?.includedSpreads, coupleName: d.coupleName, date: formatDate(d.date) });
+          setGuide(g);
+          setOffer(!r.album || (!r.album.guided && r.album.status === 'draft'));
+          setAlbum(r.album ? (r.album.guided ? adoptAlbum(r.album, g) : r.album) : startAlbum(g, d.favorites ?? []));
+          return;
+        }
         if (r.album) setAlbum(r.album);
         else {
           // First visit: a draft from the hearts, in the order they appear in the gallery.
@@ -123,6 +140,82 @@ export function AlbumPage() {
     );
   if (!data || !album) return <div className="screen screen-center muted">מכינים את האלבום…</div>;
 
+  const back = () => navigate(studio ? `/${studio}/${id}` : `/watch/${id}`);
+
+  if (guide && offer) {
+    const old = album.guided ? 0 : usedPhotos(album).size;
+    const fresh = album.guided ? album : { ...startAlbum(guide, [...favs]), rev: album.rev };
+    const marked = chosenCount(fresh);
+    return (
+      <div className="ga ga-start" data-testid="ga-start">
+        <div>
+          <h1>בונים את האלבום שלכם</h1>
+          <ol>
+            <li>עוברים פרק אחרי פרק, לפי הסדר של החתונה.</li>
+            <li>לוחצים על תמונה שאהבתם, והיא נכנסת מיד לדף שלה באלבום.</li>
+            <li>בסוף רואים את כל האלבום, משנים מה שרוצים ושולחים לנו.</li>
+          </ol>
+          <p>
+            האלבום כולל {fresh.spreads.length} דפים ובערך {quotaTotal(fresh)} תמונות. הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
+          </p>
+          {marked > 0 && <p>{marked === 1 ? 'תמונה אחת שכבר סימנתם בלב כבר מחכה בדף שלה.' : `${marked} תמונות שכבר סימנתם בלב כבר מחכות בדפים שלהן.`}</p>}
+          <button
+            type="button"
+            className="ga-btn dark wide"
+            onClick={() => {
+              setAlbum(fresh);
+              setOffer(false);
+            }}
+            data-testid="ga-begin"
+          >
+            {old > 0 ? 'להתחיל מחדש, בדרך הפשוטה' : 'מתחילים'}
+          </button>
+          {old > 0 && (
+            <>
+              <button
+                type="button"
+                className="ga-btn wide"
+                onClick={() => {
+                  setGuide(null);
+                  setOffer(false);
+                }}
+                data-testid="ga-keep"
+              >
+                להמשיך את האלבום שהתחלתם ({old} תמונות)
+              </button>
+              <p className="ga-soft">התחלה מחדש מחליפה את האלבום שהתחלתם ברגע שתסמנו את התמונה הראשונה.</p>
+            </>
+          )}
+          <button type="button" className="ga-link" onClick={back}>
+            → לגלריה
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (guide && album.guided && !advanced)
+    return (
+      <GuidedAlbum
+        galleryId={id}
+        guide={guide}
+        base={data.photos!.base}
+        initial={album}
+        favorites={favs}
+        onFavorites={(keys) => setFavs(new Set(keys))}
+        heartsLocked={Boolean(data.choiceDoneAt)}
+        ordering={ordering}
+        onOrder={goToOrder}
+        onBack={back}
+        onAdvanced={(a) => {
+          setAlbum(a);
+          setAdvanced(true);
+          window.scrollTo({ top: 0 });
+        }}
+        onReplaced={(a) => !a.guided && setAlbum(a)}
+      />
+    );
+
   return (
     <AlbumEditor
       galleryId={id}
@@ -134,7 +227,16 @@ export function AlbumPage() {
       favorites={favs}
       onFavorite={favorite}
       initial={album}
-      onBack={() => navigate(studio ? `/${studio}/${id}` : `/watch/${id}`)}
+      onBack={back}
+      onGuide={
+        guide && album.guided
+          ? (a) => {
+              setAlbum(adoptAlbum(a, guide));
+              setAdvanced(false);
+              window.scrollTo({ top: 0 });
+            }
+          : undefined
+      }
       ordering={ordering}
       onOrder={goToOrder}
     />

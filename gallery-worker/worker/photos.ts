@@ -532,6 +532,14 @@ function mockPhotos(url: string, provider: PhotoData['provider'] = 'mock'): Phot
     for (let i = 1; i <= 4; i++) found.push({ name: `מחירון-${i}.jpg`, folder: '', ref: `m:/demo/photos/${String(25 + i)}.jpg?price` });
     return buildPhotoData(url, provider, found);
   }
+  if (url.includes('mock=wedding')) {
+    // A whole wedding by its chapters, for the album the couple builds (the same 30 demo photos again and again).
+    const days: [string, number][] = [['התארגנות', 40], ['צילומי חוץ', 50], ['אולם', 14], ['משפחות', 44], ['טקס חופה', 40], ['מסיבה', 72]];
+    let n = 0;
+    for (const [folder, count] of days)
+      for (let i = 0; i < count; i++, n++) found.push({ name: `W_${String(n).padStart(3, '0')}.jpg`, folder, ref: `m:/demo/photos/${String((n % 30) + 1).padStart(2, '0')}.jpg?w=${n}` });
+    return buildPhotoData(url, provider, found);
+  }
   const folders = ['01 התארגנות', '02 צילומי חוץ', '03 מסיבה'];
   for (let i = 1; i <= 30; i++) {
     const n = String(i).padStart(2, '0');

@@ -12,6 +12,7 @@ import { DESIGN_BANK_LIMITS, DESIGNER_ROLES, designerGalleries, designerPhotos, 
 import { albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, submitAlbum, unlockAlbum } from './albums';
 import { cleanCustom, MAX_ALBUM_BYTES, usedPhotos, type Album } from '../shared/album';
 import { accessOf, ensureGuestId, isStudioPreview, NO_ACCESS_VERSION, previewToken, requireView, rotateGuestId, studioCookieFor, thumbsToken, unlockCookie, viewerGallery, type Role } from './access';
+import { cleanGuide } from '../shared/album-guide';
 import { cleanDesign, effectiveDesign } from '../shared/design';
 import { coverPath, forgetCover, getCover, putCover } from './covers';
 import { manifestFor, pageWithMeta } from './pages';
@@ -177,6 +178,7 @@ route('PUT', '/api/admin/settings', async ({ request, env, store, url }) => {
   }
   if (typeof input.musicDefault === 'string') f.musicDefault = f.music?.some((t) => t.id === input.musicDefault) ? input.musicDefault : '';
   if (input.designDefault !== undefined) f.designDefault = cleanDesign(input.designDefault);
+  if (input.albumGuide !== undefined) f.albumGuide = cleanGuide(input.albumGuide);
   if (typeof input.labelSetsOn === 'boolean') f.labelSetsOn = input.labelSetsOn;
   if (input.labelMap && typeof input.labelMap === 'object') {
     const map: Record<string, string> = {};
@@ -1268,7 +1270,7 @@ route('GET', '/api/watch/:id', async ({ request, env, store, params, url }) => {
     // Their Google Drive folder, beside the download made in the browser (0124).
     const folder = access.download ? driveFolderFor(g, data) : '';
     const choice = { choiceDoneAt: g.choiceDoneAt ?? '', choiceDoneCount: g.choiceDoneCount ?? 0 };
-    return json({ ...view, ...locks, slug: tenant.slug, role, guestPath, linked, photos, favorites: favoritesFrom(favBy), favBy, insta, lists, ...choice, folderDownloadUrl: folder, folderProvider: folder ? ('gdrive' as const) : ('' as const) }, { headers });
+    return json({ ...view, ...locks, slug: tenant.slug, role, guestPath, linked, photos, favorites: favoritesFrom(favBy), favBy, insta, lists, ...choice, ...(guideOn(g, films) ? { albumGuide: true } : {}), folderDownloadUrl: folder, folderProvider: folder ? ('gdrive' as const) : ('' as const) }, { headers });
   }
   return json({ ...view, ...locks, slug: tenant.slug, role, linked }, { headers });
 });
@@ -1524,12 +1526,31 @@ async function albumGallery(request: Request, env: Env, store: Store, id: string
   return { ...found, access };
 }
 
+/** Whether this couple builds the album chapter by chapter (0126): the gallery's own switch, or the studio's for all. */
+const guideOn = (g: Gallery, films: FilmsStudio) => g.albumGuide === true || films.albumGuide?.all === true;
+
+/**
+ * What the couple's album page needs for it: each chapter's photos and pages, and when each photo was taken (the
+ * gallery's own list doesn't tell it). `on` false = switched off: an album already built this way goes on, no new one
+ * starts. Best effort, like the order's state: without it the couple gets the full editor.
+ */
+async function albumGuideOf(store: Store, g: Gallery) {
+  try {
+    const [films, doc] = await Promise.all([store.getFilmsStudio(g.tenantId), photoDoc(store, g)]);
+    const times = Object.fromEntries((doc?.data.items ?? []).filter((i) => !i.hidden && i.t).map((i) => [i.key, i.t!]));
+    return { on: guideOn(g, films), plan: cleanGuide(films.albumGuide).plan, times };
+  } catch (e) {
+    console.error('[films] album guide failed:', (e as Error).message);
+    return null;
+  }
+}
+
 route('GET', '/api/watch/:id/album', async ({ request, env, store, params, url }) => {
   const { g, access } = await albumGallery(request, env, store, params.id, url);
   if (isExpired(g) && !access.studio) throw new HttpError(410, 'הגלריה נסגרה');
   // P57: the order's state is extra — when it cannot be read, the couple still gets their album.
-  const [album, state] = await Promise.all([store.getAlbum(g.id), orderStateOrNull(store, g.id)]);
-  return json({ album, ordering: state ? orderingOf(state) : null, ...(state ? {} : { orderingFailed: true }) }, { headers: { 'Cache-Control': 'no-store' } });
+  const [album, state, guide] = await Promise.all([store.getAlbum(g.id), orderStateOrNull(store, g.id), albumGuideOf(store, g)]);
+  return json({ album, ordering: state ? orderingOf(state) : null, ...(state ? {} : { orderingFailed: true }), ...(guide ? { guide } : {}) }, { headers: { 'Cache-Control': 'no-store' } });
 });
 
 // The studio's print export (/<studio>/<gallery>/print, src/print/StudioPrint.tsx): the album for the studio only —

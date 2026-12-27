@@ -75,6 +75,8 @@ export interface WatchData {
   /** "סיימנו לבחור" (Avira, 0099): when they sent their hearts to the studio ('' = still choosing), and how many. */
   choiceDoneAt?: string;
   choiceDoneCount?: number;
+  /** The couple builds the album chapter by chapter (Avira, 0126). */
+  albumGuide?: boolean;
   /** Behind a password: only the names came. */
   locked?: boolean;
   /** Full-quality downloads need the studio's code. */

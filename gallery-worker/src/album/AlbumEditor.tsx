@@ -44,6 +44,8 @@ interface Props {
   onFavorite: (key: string) => Promise<void>;
   initial: Album;
   onBack: () => void;
+  /** An album built chapter by chapter (Avira, GuidedAlbum.tsx): back to it, with everything saved. */
+  onGuide?: (album: Album) => void;
   /** Set when the studio takes orders on the site: after "done" the couple continues to cover, engraving and payment. */
   ordering?: { extraSpreadPrice: number | null; includedSpreads: number | null; status: string } | null;
   /** Goes on to the order (sending the album again when its order is missing); a thrown error is shown in the editor. */
@@ -60,7 +62,7 @@ type Where = { s: number; i: number };
 const emptyFill = (): SlotFill => ({ photo: '', zoom: 1, cx: 0.5, cy: 0.5 });
 const HISTORY = 100;
 
-export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, favorites, onFavorite, initial, onBack, ordering, onOrder }: Props) {
+export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, favorites, onFavorite, initial, onBack, onGuide, ordering, onOrder }: Props) {
   const [album, setAlbum] = useState<Album>(initial);
   const albumRef = useRef(album);
   albumRef.current = album;
@@ -206,6 +208,12 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
     if (locked) return;
     const prev = albumRef.current;
     const next = { ...fn(prev), updatedAt: new Date().toISOString() };
+    // Built chapter by chapter: a page changed here is one arranged by hand, so its chapter leaves it as it is.
+    if (next.guided) {
+      const look = (s: AlbumSpread) => JSON.stringify([s.template, s.fills, s.texts]);
+      const before = new Map(prev.spreads.map((s) => [s.id, look(s)]));
+      next.spreads = next.spreads.map((s) => (s.chapter && !s.fixed && before.get(s.id) !== look(s) ? { ...s, fixed: true } : s));
+    }
     const now = Date.now();
     const merge = group && lastPush.current.key === group && now - lastPush.current.at < 1200;
     if (!merge) {
@@ -587,6 +595,11 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
         <button type="button" className="btn btn-sm" onClick={onBack}>
           → לגלריה
         </button>
+        {onGuide && (
+          <button type="button" className="btn btn-sm btn-gold" onClick={() => void saveNow().then(() => onGuide({ ...albumRef.current, rev: revRef.current })).catch(() => {})} data-testid="to-guide">
+            → לבנייה הפשוטה
+          </button>
+        )}
         <div className="ae-title">
           <b>האלבום של {coupleName}</b>
           <span className="dim">

@@ -194,6 +194,7 @@ export class SupabaseStore implements Store {
       mit4mitLinkedAt: (r.mit4mit_linked_at as string) || undefined,
       mit4mitApprovedAt: (r.mit4mit_approved_at as string) || undefined,
       albumSet: (r.album_set as FilmsStudio['albumSet']) ?? undefined,
+      albumGuide: (r.album_guide as FilmsStudio['albumGuide']) ?? undefined,
     };
   }
 
@@ -1051,6 +1052,7 @@ function toGallery(r: Row): Gallery {
     ...(r.studio_favorite === true ? { studioFavorite: true } : {}),
     ...(r.sample === true ? { sample: true } : {}),
     ...(r.drive_button_off === true ? { driveButtonOff: true } : {}),
+    ...(r.album_guide === true ? { albumGuide: true } : {}),
     ...(r.drive_prev_parent ? { drivePrevParent: String(r.drive_prev_parent) } : {}),
     ...(r.event_id ? { eventId: String(r.event_id) } : {}),
     days: Number(r.days ?? 0),
@@ -1132,6 +1134,7 @@ const GALLERY_COLUMNS: Record<keyof GalleryFields, [string, (v: never) => unknow
   photographer: ['photographer', (v?: string) => v ?? null],
   studioFavorite: ['studio_favorite', (v?: boolean) => v === true],
   driveButtonOff: ['drive_button_off', (v?: boolean) => v === true],
+  albumGuide: ['album_guide', (v?: boolean) => v === true],
 };
 
 /** Written only when it has a value: a copy read before the column existed never clears it. */
@@ -1188,6 +1191,7 @@ const STUDIO_COLUMNS: Record<keyof FilmsStudio, [string, (v: never) => unknown]>
   mit4mitLinkedAt: ['mit4mit_linked_at', (v?: string) => v ?? null],
   mit4mitApprovedAt: ['mit4mit_approved_at', (v?: string) => v ?? null],
   albumSet: ['album_set', (v?: unknown) => v ?? null],
+  albumGuide: ['album_guide', (v?: unknown) => v ?? null],
 };
 
 function studioColumns(fields: Partial<FilmsStudio>): Row {

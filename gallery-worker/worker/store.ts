@@ -168,6 +168,8 @@ export interface FilmsStudio {
   mit4mitApprovedAt?: string;
   /** Avira (2026-11-02): one cloud folder (the price list) shown in every photo gallery as "בחירת אלבום" (albumSet.ts). */
   albumSet?: import('./albumSet').StudioAlbumSet;
+  /** Avira 0126: the album couples build themselves — for every gallery or not, and each chapter's photos and pages. */
+  albumGuide?: import('../shared/album-guide').GuideSettings;
 }
 
 /** A couple's personal list ("התמונות של אופק"): photos apart from the favourites for the album. */
@@ -691,7 +693,7 @@ const GALLERY_WRITABLE: (keyof GalleryFields)[] = [
   'coupleName', 'studioName', 'date', 'venue', 'days', 'expiresAt', 'hasCover', 'folderUrl', 'folderProvider', 'films',
   'photoCount', 'linkedId', 'music', 'guestId', 'password', 'downloadPin', 'printToken', 'printTokenAt', 'deletedAt', 'coverKey', 'hasThumb',
   'coverVersion', 'eventId', 'hideDate', 'hideVenue', 'guestHiddenSets', 'choiceDoneAt', 'choiceDoneCount', 'choiceToken', 'choiceGroupSentAt',
-  'photographer', 'studioFavorite', 'driveButtonOff',
+  'photographer', 'studioFavorite', 'driveButtonOff', 'albumGuide',
 ];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

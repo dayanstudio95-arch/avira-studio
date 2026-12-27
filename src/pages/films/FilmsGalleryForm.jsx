@@ -100,6 +100,9 @@ export default function FilmsGalleryForm() {
   const [downloadPin, setDownloadPin] = useState("");
   // The couple's "הורדה מגוגל דרייב" button (Avira, 0124): on unless turned off for this gallery.
   const [driveButton, setDriveButton] = useState(true);
+  // The album the couple builds chapter by chapter (0126): this gallery's switch, and the studio's for every gallery.
+  const [albumGuide, setAlbumGuide] = useState(false);
+  const [guideForAll, setGuideForAll] = useState(false);
   const [songs, setSongs] = useState({ list: [], defaultId: "" });
   const [others, setOthers] = useState([]);
 
@@ -160,6 +163,7 @@ export default function FilmsGalleryForm() {
           setDaysFromSettings(true);
         }
         setSongs({ list: s.music || [], defaultId: s.musicDefault || "" });
+        setGuideForAll(s.albumGuide?.all === true);
       })
       .catch(() => {});
     if (isNew) return;
@@ -181,6 +185,7 @@ export default function FilmsGalleryForm() {
         setKind(g.kind === "photos" ? "photos" : "films");
         setMusic(g.music || "");
         setDriveButton(g.driveButtonOff !== true);
+        setAlbumGuide(g.albumGuide === true);
         setEventId(g.eventId || "");
         if (g.eventId) {
           supabase
@@ -319,7 +324,7 @@ export default function FilmsGalleryForm() {
         ...(canEvents && eventTouched ? { eventId } : {}),
       };
       // A photo gallery's folder and photos are saved by the photo tools, not here.
-      const body = kind === "photos" ? { ...details, music, driveButtonOff: !driveButton } : { ...details, folderUrl, films };
+      const body = kind === "photos" ? { ...details, music, driveButtonOff: !driveButton, albumGuide } : { ...details, folderUrl, films };
       const madeBefore = created.current;
       const existing = id || madeBefore;
       const g = existing ? await filmsApi("PUT", `/api/admin/galleries/${existing}`, body) : await filmsApi("POST", "/api/admin/galleries", { ...body, kind });
@@ -693,6 +698,19 @@ export default function FilmsGalleryForm() {
                 </label>
                 <p className="text-xs text-gray-500">
                   פותח לזוג את התיקייה עצמה בדרייב, והיא נשארת פתוחה למי שיש לו את הקישור גם אחרי שהגלריה נסגרת. לא מופיע בקישור לאורחים, לפני הקלדת קוד ההורדה, או כשיש בגלריה תמונות מוסתרות.
+                </p>
+              </div>
+            )}
+            {kind === "photos" && (
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm text-gray-300 cursor-pointer">
+                  <input type="checkbox" checked={albumGuide || guideForAll} disabled={guideForAll} onChange={(e) => setAlbumGuide(e.target.checked)} data-testid="album-guide" />
+                  הזוג בונה את האלבום לבד, פרק אחרי פרק
+                </label>
+                <p className="text-xs text-gray-500">
+                  {guideForAll
+                    ? "פתוח לכל הזוגות (הגדרות הגלריות)."
+                    : 'במקום "סיימנו לבחור": כל תמונה שהזוג מסמן נכנסת מיד לדף שלה, ובסוף הזוג שולח לכם אלבום מוכן. אלבום שכבר התחילו נשאר, והם בוחרים אם להמשיך אותו.'}
                 </p>
               </div>
             )}

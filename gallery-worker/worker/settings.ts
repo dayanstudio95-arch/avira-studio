@@ -1,4 +1,5 @@
 import { cleanDesign } from '../shared/design';
+import { cleanGuide } from '../shared/album-guide';
 import { DEFAULT_LABEL_MAP } from '../shared/exif';
 import type { Env, Settings } from './types';
 import { DROPBOX_SECRET, type FilmsStudio, type Store, type TenantInfo } from './store';
@@ -93,6 +94,7 @@ export function adminView(s: Settings, films: FilmsStudio) {
     music: films.music ?? [],
     musicDefault: films.musicDefault ?? '',
     designDefault: cleanDesign(films.designDefault),
+    albumGuide: cleanGuide(films.albumGuide),
   };
 }
 

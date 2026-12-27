@@ -133,11 +133,19 @@ export interface AlbumSpread {
   template: string;
   fills: SlotFill[];
   texts: AlbumText[];
+  /** An album the couple builds chapter by chapter (Avira, album-guide.ts): the page's chapter, … */
+  chapter?: string;
+  /** … how many photos the page is meant to hold, … */
+  cap?: number;
+  /** … and whether the couple arranged it by hand (its photos stay when others are added to the chapter). */
+  fixed?: boolean;
 }
 
 export interface Album {
   size: string;
   spreads: AlbumSpread[];
+  /** Built chapter by chapter (Avira, album-guide.ts). */
+  guided?: boolean;
   /** Layouts made in this album (or taken from the studio's saved ones) that its spreads use. */
   custom?: AlbumTemplate[];
   status: 'draft' | 'submitted';
@@ -564,13 +572,16 @@ export function checkAlbum(input: unknown, photoKeys: Set<string> | null, sizeKe
       spacing: clamp(x?.spacing, 0, 1, 0),
       align: x?.align === 'right' || x?.align === 'left' ? x.align : 'center',
     }));
-    return { id: String(s?.id || `s${si}`).slice(0, 40), template: t.id, fills, texts };
+    // The chapter marks of an album built chapter by chapter; without them the page is a plain page (nothing is lost).
+    const chapter = typeof s?.chapter === 'string' && /^[\w:-]{1,60}$/.test(s.chapter) ? s.chapter : '';
+    const marks = chapter ? { chapter, cap: Math.round(clamp(s?.cap, 1, MAX_SLOTS, 4)), ...(s?.fixed === true ? { fixed: true } : {}) } : {};
+    return { id: String(s?.id || `s${si}`).slice(0, 40), template: t.id, fills, texts, ...marks };
   });
   // Every custom layout a spread uses is kept, then the named (saved) ones, up to MAX_KEPT_CUSTOM in all.
   const usedIds = new Set(spreads.map((sp) => sp.template));
   const used = custom.filter((t) => usedIds.has(t.id));
   const keep = [...used, ...custom.filter((t) => !usedIds.has(t.id) && t.name)].slice(0, Math.max(MAX_KEPT_CUSTOM, used.length));
-  const album: Album = { size: size.key, spreads, ...(keep.length ? { custom: keep } : {}), status: a.status === 'submitted' ? 'submitted' : 'draft', updatedAt: new Date().toISOString(), submittedAt: a.submittedAt };
+  const album: Album = { size: size.key, spreads, ...(a.guided === true ? { guided: true } : {}), ...(keep.length ? { custom: keep } : {}), status: a.status === 'submitted' ? 'submitted' : 'draft', updatedAt: new Date().toISOString(), submittedAt: a.submittedAt };
   return { album, cut: [...new Set(cut)], dropped };
 }
 

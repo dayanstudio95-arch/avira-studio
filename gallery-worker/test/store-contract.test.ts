@@ -156,6 +156,18 @@ async function scenario(s: Store): Promise<Step[]> {
     await s.patchGallery(T1, G.films, { driveButtonOff: undefined });
     return [a?.driveButtonOff === true, read?.driveButtonOff === true, (await s.getGallery(G.films))?.driveButtonOff === true];
   });
+  // Avira 0126: the album the couple builds chapter by chapter — for one gallery, and the studio's numbers.
+  await step('the album built by the couple: a gallery on, then off; the studio numbers', async () => {
+    const a = await s.patchGallery(T1, G.films, { albumGuide: true });
+    const read = await s.getGallery(G.films);
+    await s.patchGallery(T1, G.films, { albumGuide: undefined });
+    const off = (await s.getGallery(G.films))?.albumGuide === true;
+    const none = (await s.getFilmsStudio(T1)).albumGuide ?? null;
+    await s.patchFilmsStudio(T1, { albumGuide: { all: true, plan: [{ id: 'prep', photos: 10, pages: 2 }] } });
+    const set = (await s.getFilmsStudio(T1)).albumGuide ?? null;
+    await s.patchFilmsStudio(T1, { albumGuide: undefined });
+    return [a?.albumGuide === true, read?.albumGuide === true, off, none, set, (await s.getFilmsStudio(T1)).albumGuide ?? null];
+  });
   // Avira 0101: the Drive helper's tasks — written, a pending one cancelled once, and the galleries reading a folder.
   await step('drive tasks: written, cancelled once; the readers of a folder', async () => {
     await s.queueDriveTasks([{ tenantId: T1, galleryId: G.films, coupleName: 'Renamed', folderId: 'folderAbcdef12345', kind: 'to_favorites' }]);

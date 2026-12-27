@@ -1202,9 +1202,9 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
               </a>
             )}
             {!guest && (
-              <Link className="pg-download pg-album" to={`${location.pathname.replace(/\/$/, '')}/album`} title="עיצוב האלבום" data-testid="pg-album">
+              <Link className="pg-download pg-album" to={`${location.pathname.replace(/\/$/, '')}/album`} title={data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'} data-testid="pg-album">
                 <Ico d={ICONS.book} />
-                <span className="t">עיצוב האלבום</span>
+                <span className="t">{data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'}</span>
               </Link>
             )}
             {!guest && data.guestPath && (
@@ -1342,7 +1342,13 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
         )}
         <div className={`pg-favbar ${choiceLocked ? 'reached' : msg.level}`} data-testid="pg-favbar" hidden={guest || picking}>
           <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : msg.text}
-          {!choiceLocked && favs.size > 0 && !preview && (
+          {/* This couple builds the album themselves (Avira, 0126): the hearts go into its pages, nothing is sent from here. */}
+          {data.albumGuide && !preview && (
+            <Link className="pg-me pg-done" to={`${location.pathname.replace(/\/$/, '')}/album`} data-testid="pg-build-album">
+              לבניית האלבום ←
+            </Link>
+          )}
+          {!choiceLocked && !data.albumGuide && favs.size > 0 && !preview && (
             <button type="button" className="pg-me pg-done" onClick={() => setAskDone(true)} data-testid="pg-choice-done">
               סיימנו לבחור ✓
             </button>
