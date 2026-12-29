@@ -81,7 +81,7 @@ export default function AlbumInvoiceDialog({ isOpen, onClose, order, coupleNames
     setClientName(coupleNames || "");
     setClientEmail("");
     setAmount(left > 0 ? String(left) : order.totalAmount ? String(order.totalAmount) : "");
-    setPaymentMethod("4");
+    setPaymentMethod({ bit: "10", cash: "1" }[order.paymentChoice] || "4"); // what the couple asked for (0129)
     setDocumentDate(todayStr);
     setMarkPaid(true);
     setText("אלבומים");

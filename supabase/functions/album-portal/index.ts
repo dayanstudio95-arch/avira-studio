@@ -13,7 +13,7 @@
 // client-supplied albumOrderId/eventId directly.
 import { handleOptions, jsonResponse } from '../_shared/cors.ts';
 import { createServiceRoleClient } from '../_shared/supabaseClients.ts';
-import { checkRateLimit } from '../_shared/rateLimit.ts';
+import { checkRateLimit, checkRateLimitForKey } from '../_shared/rateLimit.ts';
 import { hashToken } from '../_shared/albumTokens.ts';
 import { sanitizeClientDoc, clientAssets, safeUploadName, MAX_PAGES, sanitizeSource, sanitizeEnlargements } from '../_shared/albumDesignSanitize.ts';
 import { sendWhatsApp } from '../_shared/whatsapp.ts';
@@ -23,7 +23,7 @@ import {
   spreadNumbersText, formatShekels, addonsText, type AlbumGroupKind,
 } from '../_shared/albumGroupNotify.ts';
 import {
-  PURCHASE_STATUSES, CHOICE_LOCKED, canCoupleChangeChoice, engravingProblem, shippingPhoneProblem,
+  PURCHASE_STATUSES, CHOICE_LOCKED, canCoupleChangeChoice, canChoosePayment, PAYMENT_CHOICES, engravingProblem, shippingPhoneProblem,
 } from '../_shared/albumChoice.ts';
 import { normalizeIsraeliPhone } from '../_shared/phone.ts';
 
@@ -340,6 +340,8 @@ Deno.serve(async (req) => {
         shippingNotes: order.shipping_notes,
         // "שינוי בחירה" (2026-12-08): may the couple choose again, and what they chose so far (pre-selected).
         canChangeChoice: canCoupleChangeChoice(order),
+        // "רוצים לשלם אחרת?" (0129): undefined = a database without the column, and the page doesn't offer it.
+        paymentChoice: order.payment_choice,
         currentChoice: PURCHASE_STATUSES.includes(order.workflow_status) ? await currentChoice(supabase, order) : null,
         currentVersion,
         latestRound: openRound,
@@ -791,6 +793,42 @@ Deno.serve(async (req) => {
       if (order.payment_status !== 'transfer_pending_review') notifyAlbumGroup(supabase, order, 'transfer', {});
 
       return jsonResponse({ paymentStatus: 'transfer_pending_review' });
+    }
+
+    // "רוצים לשלם אחרת?" (2026-12-29, the owner asked; 0129): the couple asks to pay in bit / cash, or goes back to the
+    // bank transfer (choice null). A request only — payment_status never changes here; the studio marks it paid.
+    if (action === 'setPaymentChoice') {
+      const choice = body.choice ?? null;
+      if (choice !== null && !Object.hasOwn(PAYMENT_CHOICES, String(choice))) return jsonResponse({ error: 'אפשרות תשלום לא מוכרת' }, { status: 400 });
+      if (!canChoosePayment(order)) return jsonResponse({ error: 'ההזמנה כבר לא ממתינה לתשלום' }, { status: 400 });
+      const was = order.payment_choice ?? null;
+      if (choice === was) return jsonResponse({ paymentChoice: choice });
+      const { error: updateError } = await supabase
+        .from('album_orders')
+        .update({ payment_choice: choice, payment_choice_at: choice ? new Date().toISOString() : null })
+        .eq('id', order.id)
+        .eq('tenant_id', order.tenant_id);
+      if (updateError) return jsonResponse({ error: 'לא הצלחנו לשמור, נסו שוב' }, { status: 500 });
+
+      // Back and forth on the page never floods the studio: 3 messages an hour for an order; the order itself is always right.
+      const tell = await checkRateLimitForKey(`album-pay-choice:${order.id}`, { maxHits: 3, windowSeconds: 3600 });
+      if (tell.allowed) {
+        let names = order.couple_names_manual || '';
+        if (order.event_id) {
+          const { data: ev } = await supabase.from('events').select('couple_names').eq('id', order.event_id).eq('tenant_id', order.tenant_id).maybeSingle();
+          names = ev?.couple_names || names;
+        }
+        const total = order.total_amount == null ? '' : formatShekels(order.total_amount);
+        await insertNotification(
+          supabase,
+          order,
+          'album_payment_choice',
+          choice ? `ביקשו לשלם ${PAYMENT_CHOICES[choice]}: ${names || 'הזמנת אלבום'}` : `חזרו להעברה בנקאית: ${names || 'הזמנת אלבום'}`,
+          choice ? `${total ? `סכום ₪${total}. ` : ''}צריך ליצור איתם קשר, ולסמן "שולם" כשהכסף מתקבל.` : 'הזוג ישלם בהעברה בנקאית ויעלה אסמכתא.',
+        );
+        if (choice) notifyAlbumGroup(supabase, order, 'payother', { method: PAYMENT_CHOICES[choice], total, phone: order.shipping_phone || '' });
+      }
+      return jsonResponse({ paymentChoice: choice });
     }
 
     // ---- couple editing (stage 4) ----

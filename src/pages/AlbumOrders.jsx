@@ -17,6 +17,7 @@ import PageIcon from "@/components/layout/PageIcon";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import AlbumReminderDialog from "@/components/albums/AlbumReminderDialog";
 import AlbumInvoiceDialog, { AlbumInvoiceChip } from "@/components/albums/AlbumInvoiceDialog";
+import { paymentChoiceText } from "@/lib/albumChoice";
 import { lastOpenedText, reminderKind, REMINDERS, sortOrdersForList, isSentToPrint } from "@/lib/albumPrintDetails";
 
 // The couple's visits are recorded from this day on (migration 0094); an order made before
@@ -320,6 +321,11 @@ export default function AlbumOrders() {
                         className={`text-xs ${PAYMENT_STATUS_COLORS[order.paymentStatus] || "border-gray-700 bg-gray-800 text-gray-400"}`}
                       >
                         {PAYMENT_STATUS_LABELS[order.paymentStatus]}
+                      </Badge>
+                    )}
+                    {paymentChoiceText(order) && (
+                      <Badge variant="outline" className="text-xs border-sky-500/40 bg-sky-500/15 text-sky-300" data-testid="album-payment-choice-badge">
+                        {paymentChoiceText(order)}
                       </Badge>
                     )}
                     <AlbumInvoiceChip order={order} onIssue={setInvoiceFor} />

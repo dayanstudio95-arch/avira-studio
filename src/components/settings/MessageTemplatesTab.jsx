@@ -258,7 +258,7 @@ const TEMPLATES = [
     defaultValue: `✅ {{names}} סיימו לבחור תמונות לאלבום\n📅 חתונה: {{event_date}}\n📍 {{venue}}\n📞 {{phone}}\n🖼️ נבחרו {{count}} תמונות\n🔗 להורדה: {{link}}`,
     variables: ["{{names}}", "{{event_date}}", "{{venue}}", "{{phone}}", "{{count}}", "{{link}}"],
   },
-  // The next three mirror DEFAULT_ALBUM_GROUP_TEMPLATES in supabase/functions/_shared/albumGroupNotify.ts
+  // The next four mirror DEFAULT_ALBUM_GROUP_TEMPLATES in supabase/functions/_shared/albumGroupNotify.ts
   {
     key: "template_album_revision_group",
     label: "הזוג ביקש תיקון בסקיצה (לקבוצת האלבומים)",
@@ -279,6 +279,13 @@ const TEMPLATES = [
     description: "ההודעה לקבוצת האלבומים כשהזוג מעלה אסמכתת העברה בנקאית בפורטל האלבום.",
     defaultValue: `🏦 {{names}} העלו אישור העברה בנקאית\n📅 חתונה: {{event_date}}\nצריך לבדוק שהכסף נכנס ולסמן "שולם" במערכת`,
     variables: ["{{names}}", "{{event_date}}"],
+  },
+  {
+    key: "template_album_payother_group",
+    label: "הזוג מבקש לשלם בביט או במזומן (לקבוצת האלבומים)",
+    description: "ההודעה לקבוצת האלבומים כשהזוג בוחר בדף התשלום ביט או מזומן במקום העברה בנקאית. {{method}} = \"בביט\" או \"במזומן\". שורה שהמשתנה שלה ריק לא נשלחת.",
+    defaultValue: `💬 {{names}} מבקשים לשלם על האלבום {{method}}\n📅 חתונה: {{event_date}}\n💰 סכום: ₪{{total}}\n📞 {{phone}}\nצריך ליצור איתם קשר, ולסמן "שולם" במערכת כשהכסף מתקבל`,
+    variables: ["{{names}}", "{{event_date}}", "{{method}}", "{{total}}", "{{phone}}"],
   },
   {
     key: "template_staff_payment_detail",

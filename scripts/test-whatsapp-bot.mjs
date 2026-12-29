@@ -3628,6 +3628,20 @@ console.log('\n— PART 75: album group messages + list order —');
     g.renderAlbumGroupMessage('transfer', '  ', { names: 'א וב', event_date: '' }),
     g.renderAlbumGroupMessage('transfer', '{{names}} שילמו', { names: 'א וב' }),
   ], ['🏦 א וב העלו אישור העברה בנקאית\nצריך לבדוק שהכסף נכנס ולסמן "שולם" במערכת', 'א וב שילמו']);
+  check('asked to pay another way: every line, and without a date or a phone', [
+    g.renderAlbumGroupMessage('payother', '', { names: 'א וב', event_date: 'יום שני, 19.10.2026', method: 'בביט', total: '1,915', phone: '0501234567' }),
+    g.renderAlbumGroupMessage('payother', null, { names: 'א וב', event_date: '', method: 'במזומן', total: '1,915', phone: '' }),
+  ], ['💬 א וב מבקשים לשלם על האלבום בביט\n📅 חתונה: יום שני, 19.10.2026\n💰 סכום: ₪1,915\n📞 0501234567\nצריך ליצור איתם קשר, ולסמן "שולם" במערכת כשהכסף מתקבל',
+    '💬 א וב מבקשים לשלם על האלבום במזומן\n💰 סכום: ₪1,915\nצריך ליצור איתם קשר, ולסמן "שולם" במערכת כשהכסף מתקבל']);
+  {
+    const { readFileSync } = await import('node:fs');
+    const tab = readFileSync(resolve(repoRoot, 'src/components/settings/MessageTemplatesTab.jsx'), 'utf8');
+    check('the album group\'s default texts in Settings are the ones sent', Object.entries(g.ALBUM_GROUP_TEMPLATE_KEYS).filter(([kind, key]) => {
+      const at = tab.indexOf(`key: "${key}"`);
+      const shown = at < 0 ? '' : /defaultValue: `([^`]*)`/.exec(tab.slice(at))?.[1].replaceAll('\\n', '\n');
+      return shown !== g.DEFAULT_ALBUM_GROUP_TEMPLATES[kind];
+    }).map(([kind]) => kind), []);
+  }
   check('the keys: one group (Pixieset\'s), a switch and a template per message', [g.ALBUM_GROUP_CHAT_KEY, g.ALBUM_GROUP_ENABLED_KEYS.payment, g.ALBUM_GROUP_TEMPLATE_KEYS.revision],
     ['pixieset_notify_group_chat_id', 'album_group_notify_payment', 'template_album_revision_group']);
 
@@ -5006,6 +5020,14 @@ console.log('\n— PART 75: album group messages + list order —');
   const want = [true, true, true, true, false, false, false, false, false];
   check('who may (re)choose — server', Object.values(orders).map(sv.canCoupleChangeChoice), want);
   check('who may (re)choose — couple page agrees', Object.values(orders).map(cl.canCoupleChangeChoice), want);
+  // §12קפח: "רוצים לשלם אחרת?" — only on the payment page, until a proof, an invoice or the money is in.
+  const payWant = [false, false, true, true, false, false, false, false, false];
+  check('who may ask to pay in bit / cash — server and page', [Object.values(orders).map(sv.canChoosePayment), Object.values(orders).map(cl.canChoosePayment)], [payWant, payWant]);
+  check('the same ways to pay on both sides', cl.PAYMENT_CHOICES, sv.PAYMENT_CHOICES);
+  check('the studio sees the request until the order is paid', [
+    cl.paymentChoiceText({ paymentChoice: 'bit', paymentStatus: 'unpaid' }), cl.paymentChoiceText({ paymentChoice: 'cash' }),
+    cl.paymentChoiceText({ paymentChoice: 'bit', paymentStatus: 'paid' }), cl.paymentChoiceText({ paymentChoice: null }), cl.paymentChoiceText(null),
+  ], ['ביקשו לשלם בביט', 'ביקשו לשלם במזומן', '', '', '']);
   check('the couple page reads camelCase too', [
     cl.canCoupleChangeChoice({ workflowStatus: 'awaiting_payment', paymentStatus: 'unpaid' }),
     cl.canCoupleChangeChoice({ workflowStatus: 'awaiting_payment', paymentStatus: 'unpaid', transferProofFileKey: 'x' }),
@@ -5037,6 +5059,7 @@ console.log('\n— PART 75: album group messages + list order —');
     { name: '', phone: '', city: '', street: '', notes: '' },
   ]);
   check('a change while waiting for payment lands under הזמנות אלבומים', [nc.navRouteForNotification('album_choice_changed'), nc.notificationTab('album_choice_changed')], ['/AlbumOrders', 'albums']);
+  check('...and so does a request to pay another way', [nc.navRouteForNotification('album_payment_choice'), nc.notificationTab('album_payment_choice')], ['/AlbumOrders', 'albums']);
 }
 
 {

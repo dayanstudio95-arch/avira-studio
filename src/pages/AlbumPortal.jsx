@@ -32,8 +32,10 @@ import {
   ChevronLeft,
   Pencil,
   Image as ImageIcon,
+  Smartphone,
+  Banknote,
 } from "lucide-react";
-import { engravingLinesProblem, shippingPhoneProblem, shippingFromOrder } from "@/lib/albumChoice";
+import { engravingLinesProblem, shippingPhoneProblem, shippingFromOrder, PAYMENT_CHOICES } from "@/lib/albumChoice";
 import GalleryPhotoPicker from "@/components/albums/GalleryPhotoPicker";
 import { loadPickerTabs, pickPhoto } from "@/lib/galleryPick";
 import { readImageSize, enlargementFileProblem, uploadNameWithSize, sizeFromKey, sizeText } from "@/lib/albumEnlargement";
@@ -1670,6 +1672,24 @@ function PaymentStep({ token, order, onReloaded, onChangeChoice }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(order.paymentStatus === "transfer_pending_review");
+  // "רוצים לשלם אחרת?" (2026-12-29, §12קפח): the couple asks to pay in bit / cash; the studio gets back to them.
+  const [saving, setSaving] = useState(null); // the choice being saved ("" = back to the transfer)
+  const [choiceError, setChoiceError] = useState("");
+  const other = !done && PAYMENT_CHOICES[order.paymentChoice] ? order.paymentChoice : null;
+  const offersOther = !done && order.paymentChoice !== undefined;
+
+  const choosePayment = async (choice) => {
+    setSaving(choice || "");
+    setChoiceError("");
+    try {
+      const res = await base44.functions.invoke("albumPortal", { token, action: "setPaymentChoice", choice });
+      onReloaded((prev) => ({ ...prev, paymentChoice: res.data.paymentChoice }));
+    } catch (e) {
+      setChoiceError(e?.message || "לא הצלחנו לשמור, נסו שוב");
+    } finally {
+      setSaving(null);
+    }
+  };
 
   const handleUpload = async () => {
     if (!file) return;
@@ -1699,6 +1719,30 @@ function PaymentStep({ token, order, onReloaded, onChangeChoice }) {
 
   return (
     <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
+      <div className="flex items-start gap-2.5 rounded-xl border border-green-500/30 bg-green-500/10 p-3" data-testid="album-order-received">
+        <CheckCircle2 className="w-5 h-5 text-green-400 shrink-0 mt-0.5" />
+        <div>
+          <p className="text-white font-bold text-sm">ההזמנה שלכם התקבלה!</p>
+          <p className="text-gray-300 text-sm">{done ? "קיבלנו גם את אסמכתת ההעברה." : "נשאר רק התשלום, ואז האלבום יוצא לדרך."}</p>
+        </div>
+      </div>
+
+      {other ? (
+        <div className="space-y-3" data-testid="album-pay-other-chosen">
+          <h3 className="text-white font-bold flex items-center gap-2">
+            {other === "bit" ? <Smartphone className="w-4 h-4 text-yellow-400" /> : <Banknote className="w-4 h-4 text-yellow-400" />} תשלום {PAYMENT_CHOICES[other]}
+          </h3>
+          <div className="bg-gray-800/50 rounded-xl p-4 text-sm text-gray-300 space-y-1">
+            <p>סכום לתשלום: <span className="text-yellow-400 font-bold">{formatCurrency(order.totalAmount)}</span></p>
+            <p>קיבלנו את הבקשה שלכם לשלם {PAYMENT_CHOICES[other]}. ניצור איתכם קשר לתיאום התשלום.</p>
+          </div>
+          <button type="button" disabled={saving !== null} onClick={() => choosePayment(null)} className="text-yellow-400 text-sm underline underline-offset-4 disabled:opacity-50" data-testid="album-pay-transfer">
+            {saving === "" ? "שומרים…" : "בעצם נשלם בהעברה בנקאית"}
+          </button>
+          {choiceError && <p className="text-red-400 text-sm">{choiceError}</p>}
+        </div>
+      ) : (
+      <>
       <h3 className="text-white font-bold flex items-center gap-2">
         <Landmark className="w-4 h-4 text-yellow-400" /> תשלום בהעברה בנקאית
       </h3>
@@ -1750,7 +1794,7 @@ function PaymentStep({ token, order, onReloaded, onChangeChoice }) {
             type="file"
             accept="image/*,application/pdf"
             onChange={(e) => setFile(e.target.files?.[0] || null)}
-            className="bg-gray-800 border-gray-700 text-white"
+            className="bg-gray-800 border-gray-700 text-white file:text-yellow-400"
           />
           {error && <p className="text-red-400 text-sm">{error}</p>}
           <Button
@@ -1762,6 +1806,31 @@ function PaymentStep({ token, order, onReloaded, onChangeChoice }) {
             {uploading ? <Loader2 className="w-5 h-5 animate-spin" /> : "שליחת אסמכתא"}
           </Button>
         </div>
+      )}
+
+      {offersOther && (
+        <div className="pt-4 border-t border-gray-800 space-y-2" data-testid="album-pay-other">
+          <p className="text-white text-sm font-bold">רוצים לשלם אחרת?</p>
+          <p className="text-gray-400 text-xs">בחרו איך, וניצור איתכם קשר לתיאום. ההזמנה כבר אצלנו.</p>
+          <div className="grid grid-cols-2 gap-2">
+            {[["bit", "ביט", Smartphone], ["cash", "מזומן", Banknote]].map(([id, label, Icon]) => (
+              <Button
+                key={id}
+                type="button"
+                variant="outline"
+                disabled={saving !== null || uploading}
+                onClick={() => choosePayment(id)}
+                className="border-gray-700 bg-gray-800 text-white hover:bg-gray-700 hover:text-white gap-2"
+                data-testid={`album-pay-${id}`}
+              >
+                {saving === id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Icon className="w-4 h-4 text-yellow-400" />} {label}
+              </Button>
+            ))}
+          </div>
+          {choiceError && <p className="text-red-400 text-sm">{choiceError}</p>}
+        </div>
+      )}
+      </>
       )}
 
       {/* "שינוי בחירה" (2026-12-08): back to the wizard until the transfer proof is sent; the new choice replaces this one. */}

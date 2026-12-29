@@ -24,6 +24,7 @@ export const NAV_ROUTE_BY_NOTIFICATION_TYPE = {
   album_pixieset_favorites_done: "/AlbumOrders", // pixieset-favorites-notify (2026-10-29)
   album_designed_by_couple: "/AlbumOrders", // the couple sent the album they designed in their gallery (0096)
   album_choice_changed: "/AlbumOrders", // album-portal: the couple changed their choice before paying (2026-12-08)
+  album_payment_choice: "/AlbumOrders", // album-portal: the couple asked to pay in bit / cash, or went back to a transfer (0129)
   films_gallery_locked: "/photos", // a gallery locked after too many wrong passwords (gallery Worker)
   gallery_choice_done: "/photos", // the couple pressed "סיימנו לבחור" in their gallery (gallery-choice-notify, 0099)
   gallery_album_closing: "/photos", // the gallery closes within a week and the couple's album is not sent (0127)

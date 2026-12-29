@@ -33,6 +33,14 @@ export function canCoupleChangeChoice(order: any): boolean {
   return (!payment || payment === 'unpaid') && !proof && !(Array.isArray(invoices) && invoices.length > 0);
 }
 
+/** The other ways to pay the couple may ask for on the payment page (2026-12-29, 0129); null = bank transfer. */
+export const PAYMENT_CHOICES: Record<string, string> = { bit: 'בביט', cash: 'במזומן' };
+
+/** May the couple ask to pay another way now? On the payment page, until money or a proof is in. */
+export function canChoosePayment(order: any): boolean {
+  return pick(order, 'workflow_status', 'workflowStatus') === 'awaiting_payment' && canCoupleChangeChoice(order);
+}
+
 /** Engraving switched on needs its (first line's) text. */
 export function engravingProblem(enabled: boolean, text: unknown): string | null {
   return enabled && !String(text ?? '').trim() ? ENGRAVING_TEXT_MISSING : null;

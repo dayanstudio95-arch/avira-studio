@@ -9,12 +9,13 @@ import { generateRawToken, hashToken } from "@/lib/albumTokens";
 import { pixiesetAppsScript } from "@/lib/pixiesetScript";
 
 // What the album group hears, each with its own switch ('false' = off, no row = on). The last
-// three come from the couple's album portal (2026-10-30, album-portal + _shared/albumGroupNotify.ts).
+// four come from the couple's album portal (2026-10-30, album-portal + _shared/albumGroupNotify.ts).
 const MESSAGES = [
   { key: "pixieset_notify_enabled", label: "זוג סיים לבחור תמונות בפיקסיסט", hint: "צריך את הסקריפט למטה" },
   { key: "album_group_notify_revision", label: "הזוג ביקש תיקון בסקיצה", hint: "עם מספרי הכפולות" },
   { key: "album_group_notify_payment", label: "הזוג סיים לבחור — ממתין לתשלום", hint: "מוצר, כריכה, תוספות וסכום" },
   { key: "album_group_notify_transfer", label: "הזוג העלה אישור העברה", hint: "לבדוק שהכסף נכנס" },
+  { key: "album_group_notify_payother", label: "הזוג מבקש לשלם בביט או במזומן", hint: "עם הטלפון והסכום" },
 ];
 
 const KEYS = [...MESSAGES.map((m) => m.key), "pixieset_notify_group_chat_id", "pixieset_notify_group_name", "pixieset_notify_token_hash", "pixieset_notify_last_at"];

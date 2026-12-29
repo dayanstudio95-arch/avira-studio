@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import AlbumInvoiceDialog from "@/components/albums/AlbumInvoiceDialog";
 import { albumInvoices, albumInvoiceState, leftToInvoice, invoiceDateText } from "@/lib/albumInvoice";
+import { paymentChoiceText } from "@/lib/albumChoice";
 import { reviewedVersionId } from "@/lib/albumFixRequests";
 import { checkSpreadFile, uploadErrorText, missingPages, pagesText } from "@/lib/albumUpload";
 import SpreadReviewViewer, { SPREAD_STATUS_STYLES } from "@/components/albums/SpreadReviewViewer";
@@ -1538,6 +1539,13 @@ export default function AlbumOrderDetail() {
                 {PAYMENT_STATUS_LABELS[order.paymentStatus]}
               </Badge>
             </div>
+            {paymentChoiceText(order) && (
+              <p className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-2.5 text-sm text-sky-200" data-testid="album-payment-choice">
+                <span className="font-semibold">{paymentChoiceText(order)}</span>
+                {order.shippingPhone && <> · <span dir="ltr">{order.shippingPhone}</span></>}
+                <span className="block text-xs text-sky-200/70">כשהכסף מתקבל, לוחצים "סמן כשולם".</span>
+              </p>
+            )}
             {albumInvoices(order).map((inv, i) => (
               <div key={inv.id || i} className="flex items-center justify-between gap-2 text-sm" data-testid="album-invoice-line">
                 <span className="text-gray-400">חשבונית</span>

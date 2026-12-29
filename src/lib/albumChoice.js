@@ -22,6 +22,19 @@ export function canCoupleChangeChoice(order) {
   return (!payment || payment === "unpaid") && !proof && !(Array.isArray(invoices) && invoices.length > 0);
 }
 
+/** The other ways to pay the couple may ask for on the payment page (2026-12-29, 0129); null = bank transfer. */
+export const PAYMENT_CHOICES = { bit: "בביט", cash: "במזומן" };
+
+export function canChoosePayment(order) {
+  return pick(order, "workflow_status", "workflowStatus") === "awaiting_payment" && canCoupleChangeChoice(order);
+}
+
+/** "ביקשו לשלם בביט" for the studio, while the order isn't paid; "" = nothing asked. */
+export function paymentChoiceText(order) {
+  const how = PAYMENT_CHOICES[order?.paymentChoice];
+  return how && (!order.paymentStatus || order.paymentStatus === "unpaid") ? `ביקשו לשלם ${how}` : "";
+}
+
 export function engravingProblem(enabled, text) {
   return enabled && !String(text ?? "").trim() ? ENGRAVING_TEXT_MISSING : null;
 }
