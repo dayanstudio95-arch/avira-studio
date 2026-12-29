@@ -3,7 +3,7 @@
 // the pages in a strip. Dragging: photo onto photo = they change places (from the tray: it takes that photo's place), onto
 // a page in the strip = it moves there, onto the tray = it leaves the album. The same by tapping, for whoever does not
 // drag. Used by the couple and by the studio's "עריכת הסקיצה". Saving and undo are in useAlbumDraft.ts.
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { albumSize, type Album } from '../../shared/album';
 import {
   chooseLayout,
@@ -12,11 +12,13 @@ import {
   layoutChoices,
   moveToPage,
   OPENING,
+  pageNeed,
   pageOf,
   pagePhotos,
   putOnPage,
   sparePhotos,
   swapPhoto,
+  swapShape,
   takeFromPage,
   tradePlaces,
   type Guide,
@@ -59,12 +61,25 @@ function showIn(row: HTMLElement | null, item: Element | null | undefined, atSta
   else if (e.left < r.left) row.scrollLeft += e.left - r.left - 12;
 }
 
+/** "חסרה כאן תמונה אחת לאורך". */
+function lacks({ tall, wide }: { tall: number; wide: number }): string {
+  const n = tall + wide;
+  const kinds = tall && wide ? ': אחת לאורך ואחת לרוחב' : tall ? ' לאורך' : ' לרוחב';
+  return n === 1 ? `חסרה כאן תמונה אחת${kinds}` : `חסרות כאן ${n} תמונות${kinds}`;
+}
+
 export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, onChange, onUndo, onFrame, onChoose, flash, studio, covered, offer }: Props) {
   const spread = album.spreads[page];
   const chapter = guide.chapters.find((c) => c.id === spread?.chapter) ?? guide.chapters[0];
   const opening = chapter.id === OPENING;
   const spare = useMemo(() => sparePhotos(album, chapter.id, guide), [album, chapter.id, guide]);
   const choices = useMemo(() => (spread ? layoutChoices(album, page, guide) : []), [album, page, guide, spread]);
+  // A page whose photos do not fill it: what would (§12קפה). "זה בסדר ככה" puts it away until the page's photos change.
+  const need = useMemo(() => pageNeed(album, page, guide), [album, page, guide]);
+  const [fine, setFine] = useState('');
+  const asIs = spread ? `${spread.id}:${pagePhotos(spread).sort().join()}` : '';
+  // In the place of the layouts: the page gets its layout from the photos that fill it, and the rows stay as many.
+  const lacking = need && fine !== asIs;
   const size = albumSize(guide.size);
   const strip = useRef<HTMLDivElement>(null);
   const tray = useRef<HTMLDivElement>(null);
@@ -108,7 +123,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
   };
   const enlarge = () => {
     const next = enlargePhoto(album, page, picked, guide);
-    if (!next) return flash('זו כבר התמונה הגדולה בדף');
+    if (!next) return flash('אין סידור מלא שבו התמונה הזו גדולה יותר');
     onChange(next);
     onPick('');
   };
@@ -240,6 +255,37 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
           </div>
           {offer}
 
+          {lacking && (
+            <section className="bk-row bk-need" aria-label="מה ימלא את הדף" data-testid="ga-need">
+              <h2>
+                <span data-testid="ga-need-title">{need.add ? lacks(need.add) : 'התמונות האלה לא ממלאות את הדף'}</span>
+                <small>{need.add ? 'לחיצה על תמונה מוסיפה אותה, והדף יתמלא יפה' : 'החלפה של תמונה אחת תסדר את זה'}</small>
+                <button type="button" onClick={() => setFine(asIs)} data-testid="ga-need-fine">
+                  זה בסדר ככה
+                </button>
+              </h2>
+              <div className="bk-tray">
+                {need.add?.photos.map((p) => (
+                  <button key={p.key} type="button" className="ga-thumb" style={{ aspectRatio: String(p.ar) }} onClick={() => add(p.key, page)} aria-label="להוסיף את התמונה לדף" data-testid="ga-need-add" data-key={p.key}>
+                    <img src={`${base}/${p.key}?s=m`} alt="" loading="lazy" draggable={false} />
+                  </button>
+                ))}
+                {need.swap && (
+                  <>
+                    <span className="bk-or">
+                      {need.add ? 'או ל' : 'ל'}החליף תמונה {need.swap.to === 'wide' ? 'לאורך באחת לרוחב' : 'לרוחב באחת לאורך'}:
+                    </span>
+                    {need.swap.photos.map((p) => (
+                      <button key={p.key} type="button" className="ga-thumb" style={{ aspectRatio: String(p.ar) }} onClick={() => put(swapShape(album, page, p.key, guide, picked))} aria-label="להחליף תמונה בדף בתמונה הזו" data-testid="ga-need-swap" data-key={p.key}>
+                        <img src={`${base}/${p.key}?s=m`} alt="" loading="lazy" draggable={false} />
+                      </button>
+                    ))}
+                  </>
+                )}
+              </div>
+            </section>
+          )}
+
           {opening ? (
             <div className="ga-card">
               <OpeningDesign
@@ -252,7 +298,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
               />
             </div>
           ) : (
-            choices.length > 1 && (
+            !lacking && choices.length > 1 && (
               <section className="bk-row" aria-label="סידור הדף">
                 <h2>סידור הדף</h2>
                 <div className="ga-layouts">

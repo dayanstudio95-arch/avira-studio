@@ -16,7 +16,7 @@ import {
   type AlbumText,
   type SlotFill,
 } from './album';
-import { MAX_ON_PAGE, pageLayouts, sameShape, type PageLayout } from './page-layouts';
+import { hasMargins, isTall, mixOf, pageLayouts, sameShape, type PageLayout } from './page-layouts';
 import { chapterOfSet, GUIDE_CHAPTERS, NOT_ALBUM, OPENING, TEASER } from './wedding';
 
 // ---------- the chapters ----------
@@ -265,9 +265,38 @@ function withLayouts(album: Album): Album {
   return custom.length ? { ...rest, custom } : rest;
 }
 
-/** `n` photos over `pages` pages, as evenly as whole photos allow (the fuller pages apart from each other). */
-export function share(n: number, pages: number): number[] {
-  return Array.from({ length: pages }, (_, i) => Math.round(((i + 1) * n) / pages) - Math.round((i * n) / pages));
+const countTall = (guide: Guide, keys: string[]) => keys.filter((k) => isTall(arOf(guide, k))).length;
+
+/**
+ * Photos in the order they were taken, cut into `pages` pages so that each page's mix of tall and wide photos fills it
+ * (§12קפה), and the pages are about as full as each other. No page is empty or has more than MAX_PER_PAGE.
+ */
+export function shareOut(keys: string[], pages: number, guide: Guide): string[][] {
+  const n = keys.length;
+  if (pages < 1) return [];
+  const tall = [0];
+  for (const k of keys) tall.push(tall[tall.length - 1] + (isTall(arOf(guide, k)) ? 1 : 0));
+  const mean = n / pages;
+  const costOf = (from: number, to: number) => {
+    const t = tall[to] - tall[from];
+    const mix = mixOf(t, to - from - t, guide.size);
+    return (mix.fits ? 0 : 1) + 0.15 * Math.min(2, mix.cost) + 0.06 * (to - from - mean) ** 2;
+  };
+  // best[p][i]: the first i photos on p pages.
+  const best: { cost: number; from: number }[][] = [[{ cost: 0, from: 0 }]];
+  for (let p = 1; p <= pages; p++) {
+    best[p] = [];
+    for (let i = p; i <= Math.min(n - (pages - p), p * MAX_PER_PAGE); i++)
+      for (let from = Math.max(p - 1, i - MAX_PER_PAGE); from < i; from++) {
+        const before = best[p - 1][from];
+        if (!before) continue;
+        const cost = before.cost + costOf(from, i);
+        if (!best[p][i] || cost < best[p][i].cost) best[p][i] = { cost, from };
+      }
+  }
+  const out: string[][] = [];
+  for (let p = pages, i = n; p > 0; i = best[p][i].from, p--) out.unshift(keys.slice(best[p][i].from, i));
+  return out;
 }
 
 const newPage = (chapter: string, guide: Guide): AlbumSpread => layPage({ id: newId('s'), template: EMPTY_PAGE, fills: [], texts: [], chapter, cap: 1 }, [], guide);
@@ -312,9 +341,7 @@ function layChapter(album: Album, chapter: string, photos: string[], guide: Guid
     }
   const spare = own.filter((s) => !held.some((p) => p.s === s));
   const pages = [...held];
-  let at = 0;
-  share(loose.length, free).forEach((n, i) => {
-    const keys = loose.slice(at, (at += n));
+  shareOut(loose, free, guide).forEach((keys, i) => {
     const { fixed: _fixed, ...s } = spare[i] ?? newPage(chapter, guide);
     const next = pages.findIndex((p) => held.includes(p) && middle(guide, p.keys) > middle(guide, keys));
     pages.splice(next < 0 ? pages.length : next, 0, { s, keys });
@@ -324,7 +351,7 @@ function layChapter(album: Album, chapter: string, photos: string[], guide: Guid
   const head = album.spreads.slice(0, start).filter((s) => s.chapter !== chapter);
   const laid: AlbumSpread[] = [];
   for (const { s, keys } of pages) {
-    const whole = sameKeys(keys, pagePhotos(s)) && (s.fixed || s.fills.every((f) => f.photo));
+    const whole = sameKeys(keys, pagePhotos(s)) && (s.fixed || (s.fills.every((f) => f.photo) && (chapter === OPENING || !hasMargins(template(s.template)))));
     const page = whole ? s : layPage(s, keys, guide, laid.at(-1) ?? head.at(-1));
     laid.push(page.cap === keys.length ? page : { ...page, cap: keys.length });
   }
@@ -528,6 +555,52 @@ export const emptyPages = (album: Album): number[] => album.spreads.flatMap((s, 
 const withPage = (album: Album, i: number, s: AlbumSpread): Album => withLayouts({ ...album, spreads: album.spreads.map((x, j) => (j === i ? { ...s, cap: Math.max(1, pagePhotos(s).length) } : x)) });
 /** A page arranged by hand: it stays so when more photos are chosen. */
 const setPage = (album: Album, i: number, s: AlbumSpread): Album => withPage(album, i, { ...s, fixed: true });
+
+/** What would fill a page whose photos do not (§12קפה). */
+export interface PageNeed {
+  /** Photos to add; null = nothing in the chapter would do. */
+  add: { tall: number; wide: number; photos: GuidePhoto[] } | null;
+  /** Or one photo changed for one of the other shape: `to` = the shape that comes in. */
+  swap: { to: 'tall' | 'wide'; photos: GuidePhoto[] } | null;
+}
+
+/** Null = the page is fine as it is, or its chapter has nothing left that would help. The photos: nearest in time first. */
+export function pageNeed(album: Album, page: number, guide: Guide): PageNeed | null {
+  const s = album.spreads[page];
+  const keys = s ? pagePhotos(s) : [];
+  if (!s?.chapter || s.chapter === OPENING || !keys.length || keys.length > MAX_PER_PAGE) return null;
+  const tall = countTall(guide, keys);
+  const wide = keys.length - tall;
+  if (mixOf(tall, wide, guide.size).fits) return null;
+  const at = middle(guide, keys);
+  const off = (p: GuidePhoto) => Math.abs((guide.rank.get(p.key) ?? 1e9) - at);
+  const spare = sparePhotos(album, s.chapter, guide).sort((a, b) => off(a) - off(b));
+  const [talls, wides] = [spare.filter((p) => isTall(p.ar)), spare.filter((p) => !isTall(p.ar))];
+  const plans: { tall: number; wide: number; cost: number }[] = [];
+  for (let n = 1; n <= 2; n++)
+    for (let t = 0; t <= n; t++) {
+      const mix = mixOf(tall + t, wide + n - t, guide.size);
+      if (keys.length + n <= MAX_PER_PAGE && mix.fits && t <= talls.length && n - t <= wides.length) plans.push({ tall: t, wide: n - t, cost: 10 * n + mix.cost });
+    }
+  const plan = plans.sort((a, b) => a.cost - b.cost)[0];
+  const near = (list: GuidePhoto[]) => list.slice(0, 8);
+  const add = plan ? { tall: plan.tall, wide: plan.wide, photos: [...(plan.tall ? near(talls) : []), ...(plan.wide ? near(wides) : [])].sort((a, b) => off(a) - off(b)) } : null;
+  const swaps = [
+    { to: 'wide' as const, photos: near(wides), mix: tall ? mixOf(tall - 1, wide + 1, guide.size) : null },
+    { to: 'tall' as const, photos: near(talls), mix: wide ? mixOf(tall + 1, wide - 1, guide.size) : null },
+  ].filter((x) => x.mix?.fits && x.photos.length);
+  const best = swaps.sort((a, b) => a.mix!.cost - b.mix!.cost)[0];
+  const swap = best ? { to: best.to, photos: best.photos } : null;
+  return add || swap ? { add, swap } : null;
+}
+
+/** A photo in place of one of the other shape: the picked one, or the one taken nearest to it. */
+export function swapShape(album: Album, page: number, key: string, guide: Guide, picked = ''): Album {
+  const others = pagePhotos(album.spreads[page]).filter((k) => isTall(arOf(guide, k)) !== isTall(arOf(guide, key)));
+  if (!others.length) return album;
+  const off = (k: string) => Math.abs((guide.rank.get(k) ?? 1e9) - (guide.rank.get(key) ?? 1e9));
+  return swapPhoto(album, page, others.includes(picked) ? picked : others.reduce((a, b) => (off(b) < off(a) ? b : a)), key, guide);
+}
 
 /** The layouts that fit a page's photos well, the best first. */
 function goodLayouts(s: AlbumSpread, guide: Guide): PageLayout[] {

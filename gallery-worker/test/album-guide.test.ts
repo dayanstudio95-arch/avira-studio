@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { albumPrice, checkAlbum, crossesFold, MAX_ALBUM_BYTES, slotAspect, albumSize, template, usedPhotos, type Album } from '../shared/album';
 import {
   addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cropPhoto, dropEmpty, emptyPages, enlargePhoto, freePages, homeOfPhoto, layoutChoices,
-  makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, putOnPage, removePage, removePhoto, setChosen, share, startAlbum, swapPhoto, takeOff, tradePlaces,
-  sparePhotos, takeFromPage,
+  makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, putOnPage, removePage, removePhoto, setChosen, shareOut, startAlbum, swapPhoto, swapShape, takeOff, tradePlaces,
+  pageNeed, sparePhotos, takeFromPage,
   type Guide,
 } from '../shared/album-guide';
-import { pageLayouts } from '../shared/page-layouts';
+import { hasMargins, isTall, mixOf, pageLayouts } from '../shared/page-layouts';
 
 // A small random that repeats itself, so a failure can be run again.
 function rng(seed: number) {
@@ -115,12 +115,16 @@ describe('page layouts made for the photos', () => {
         const ars = new Map(photos.map((p) => [p.key, p.ar]));
         const [best] = pageLayouts(photos);
         expect([...best.keys].sort()).toEqual([...ars.keys()].sort());
-        expect(loss(best, ars), `${n} photos, ${port} portrait`).toBeLessThan(0.3);
+        // A single wide photo goes over the whole page; one or two tall ones alone keep the white around them.
+        expect(loss(best, ars), `${n} photos, ${port} portrait`).toBeLessThan(n === 1 ? 0.45 : 0.3);
+        const alone = port === n && n < 3;
+        for (const l of pageLayouts(photos)) expect(hasMargins(l.template), `${n} photos, ${port} portrait`).toBe(alone);
         const s = best.template.slots;
         for (const [i, a] of s.entries()) {
           expect(a.x >= -0.001 && a.y >= -0.001 && a.x + a.w <= 1.001 && a.y + a.h <= 1.001).toBe(true);
           for (const b of s.slice(i + 1)) expect(a.x + a.w <= b.x + 0.001 || b.x + b.w <= a.x + 0.001 || a.y + a.h <= b.y + 0.001 || b.y + b.h <= a.y + 0.001).toBe(true);
-          if (crossesFold(a)) expect(Math.abs((0.5 - a.x) / a.w - 0.5)).toBeGreaterThan(0.2);
+          // Three tall photos fill a page only with the middle one on the fold (the page asks for another photo).
+          if (crossesFold(a) && n > 1 && !(n === 3 && port === 3)) expect(Math.abs((0.5 - a.x) / a.w - 0.5)).toBeGreaterThan(0.2);
         }
       }
   });
@@ -204,7 +208,7 @@ describe('building the album', () => {
     for (const k of [...prep.slice(10, 13)].reverse()) a = ok(addPhoto(a, 'prep', k, g, MOST));
     expect(counts(a, 'prep')).toEqual([3]);
     a = choose(a, g, 'party', 20);
-    expect(counts(a, 'party')).toEqual([5, 5, 5, 5]);
+    expect(counts(a, 'party')).toHaveLength(4);
     // A chapter chosen later takes its place in the wedding.
     a = choose(a, g, 'outdoor', 7);
     expect(a.spreads.map((s) => s.chapter)).toEqual([OPENING, 'prep', 'outdoor', 'outdoor', 'party', 'party', 'party', 'party']);
@@ -225,18 +229,18 @@ describe('building the album', () => {
     a = choose(a, g, 'party', 30, most);
     // The opening's page is kept for it: 1 + 4 + 5.
     expect(a.spreads).toHaveLength(10);
-    expect(counts(a, 'party')).toEqual([6, 6, 6, 6, 6]);
+    expect(counts(a, 'party')).toHaveLength(5);
     expect(pagesShort(a, 'party')).toBe(1);
     expect(priceOf(a, ordering)).toMatchObject({ extra: 0, cost: 0, next: 45 });
     sound(a, g);
     const more = ok(addPage(a, 'party', g));
-    expect(counts(more, 'party')).toEqual([5, 5, 5, 5, 5, 5]);
+    expect(counts(more, 'party')).toHaveLength(6);
     expect(priceOf(more, ordering)).toMatchObject({ pages: 11, extra: 1, cost: 45, next: 45 });
     expect(albumPrice(more, 45, 10)).toEqual({ extraSpreads: 1, extraCost: 45 });
     expect(addPage(more, 'party', g)).toBeNull();
     // The page they added stays while the chapter goes on, and can be taken off again.
     expect(counts(removePhoto(more, chosenIn(more, 'party')[0], g, most), 'party')).toHaveLength(6);
-    expect(counts(ok(removePage(more, 'party', g)), 'party')).toEqual([6, 6, 6, 6, 6]);
+    expect(counts(ok(removePage(more, 'party', g)), 'party')).toEqual(counts(a, 'party'));
     // Every page of the chapter is full: no photo goes in without a page.
     a = choose(a, g, 'party', 40, most);
     const free = keysOf(g, 'party').find((k) => !placedAs(a, g, k))!;
@@ -277,7 +281,7 @@ describe('building the album', () => {
   it('hearts marked before are in their chapters; very many share the pages, and no chapter is left out', () => {
     const g = guideOf();
     const few = startAlbum(g, [...keysOf(g, 'outdoor').slice(0, 12), ...keysOf(g, 'prep').slice(0, 4), 'ffffffff'], MOST);
-    expect([counts(few, 'prep'), counts(few, 'outdoor')]).toEqual([[4], [4, 4, 4]]);
+    expect([counts(few, 'prep'), counts(few, 'outdoor')]).toEqual([[4], [5, 3, 4]]);
     sound(few, g);
     const all = g.chapters.flatMap((c) => (c.id === OPENING ? [] : c.photos.map((p) => p.key)));
     const many = startAlbum(g, all, MOST);
@@ -305,7 +309,80 @@ describe('building the album', () => {
     const blank = { ...a.spreads[0], id: 'old', chapter: 'party', cap: 7 };
     const old = { ...a, spreads: [...a.spreads, blank, { ...blank, id: 'old2' }] };
     expect(dropEmpty(old).spreads).toEqual(a.spreads);
-    expect(share(28, 8).reduce((x, y) => x + y)).toBe(28);
+  });
+});
+
+describe('full pages, as the printed albums (§12קפה)', () => {
+  const g = guideOf();
+  const shapes = (keys: string[]) => {
+    const tall = keys.filter((k) => isTall(g.ars.get(k)!)).length;
+    return [tall, keys.length - tall] as const;
+  };
+  const ofShape = (id: string, tall: boolean, n: number) => keysOf(g, id).filter((k) => isTall(g.ars.get(k)!) === tall && !g.twin.has(k)).slice(0, n);
+  /** One page of the chapter, with exactly these photos. */
+  const pageOfThese = (tall: number, wide: number) => ok(setChosen(startAlbum(g), 'outdoor', [...ofShape('outdoor', true, tall), ...ofShape('outdoor', false, wide)], g, 2));
+
+  it('the mixes his albums are made of fill a page, and the ones they almost never have do not', () => {
+    for (const [t, w] of [[4, 0], [2, 1], [5, 0], [1, 3], [3, 2], [2, 3], [0, 6], [2, 4], [6, 0], [5, 1], [0, 2], [7, 0], [0, 5], [1, 6], [0, 8]]) expect(mixOf(t, w).fits, `${t} tall ${w} wide`).toBe(true);
+    for (const [t, w] of [[1, 0], [0, 1], [2, 0], [1, 1], [3, 0], [1, 2], [0, 3], [2, 2]]) expect(mixOf(t, w).fits, `${t} tall ${w} wide`).toBe(false);
+  });
+
+  it('the photos are shared out so that the pages fill, in their order, none lost, none too full', () => {
+    let good = 0;
+    let all = 0;
+    for (const c of g.chapters.slice(1))
+      for (const n of [1, 2, 7, 13, 20, 41]) {
+        const keys = keysOf(g, c.id).slice(0, n);
+        for (const pages of [pagesFor(keys.length), Math.ceil(keys.length / MAX_PER_PAGE), Math.min(keys.length, pagesFor(keys.length) + 1)]) {
+          const out = shareOut(keys, pages, g);
+          expect(out).toHaveLength(pages);
+          expect(out.flat()).toEqual(keys);
+          for (const p of out) expect(p.length >= 1 && p.length <= MAX_PER_PAGE).toBe(true);
+          if (keys.length > 10 && pages === pagesFor(keys.length)) for (const p of out) (all++, mixOf(...shapes(p)).fits && good++);
+        }
+      }
+    expect(good / all).toBeGreaterThan(0.97);
+    expect(shareOut([], 0, g)).toEqual([]);
+  });
+
+  it('no page of a new album has white margins', () => {
+    const a = whole(g);
+    for (const s of a.spreads.slice(1)) if (pagePhotos(s).length > 2) expect(hasMargins(template(s.template))).toBe(false);
+  });
+
+  it('three tall photos: one more tall photo, or one of them changed for a wide one; then nothing is missing', () => {
+    const a = pageOfThese(3, 0);
+    const need = pageNeed(a, 1, g)!;
+    expect(need.add).toMatchObject({ tall: 1, wide: 0 });
+    expect(need.add!.photos.every((p) => isTall(p.ar) && pageOf(a, p.key) < 0)).toBe(true);
+    expect(need.swap!.to).toBe('wide');
+    expect(pageNeed(ok(putOnPage(a, need.add!.photos[0].key, 1, g)), 1, g)).toBeNull();
+    const [first] = pagePhotos(a.spreads[1]);
+    const b = swapShape(a, 1, need.swap!.photos[0].key, g, first);
+    expect(shapes(pagePhotos(b.spreads[1]))).toEqual([2, 1]);
+    expect(pageOf(b, first)).toBe(-1);
+    expect(pageNeed(b, 1, g)).toBeNull();
+    sound(b, g);
+  });
+
+  it('every page that lacks something gets there by what it is offered', () => {
+    for (let n = 1; n <= MAX_PER_PAGE; n++)
+      for (let tall = 0; tall <= n; tall++) {
+        let a = pageOfThese(tall, n - tall);
+        expect(pageNeed(a, 1, g) === null).toBe(mixOf(tall, n - tall).fits);
+        for (let step = 0; step < 2; step++) {
+          const need = pageNeed(a, 1, g);
+          if (need?.add) a = ok(putOnPage(a, need.add.photos[0].key, 1, g));
+          else if (need) a = swapShape(a, 1, need.swap!.photos[0].key, g);
+        }
+        expect(pageNeed(a, 1, g), `${tall} tall of ${n}`).toBeNull();
+      }
+    const a = pageOfThese(3, 0);
+    expect(pageNeed(a, 0, g)).toBeNull();
+    expect(pageNeed(a, 9, g)).toBeNull();
+    // A chapter with nothing left has nothing to offer.
+    const bare = { ...g, chapters: g.chapters.map((c) => ({ ...c, photos: c.photos.filter((p) => pageOf(a, p.key) >= 0) })) };
+    expect(pageNeed(a, 1, bare)).toBeNull();
   });
 });
 

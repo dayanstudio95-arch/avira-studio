@@ -1963,6 +1963,9 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   await tray.nth(2).click();
   await tray.nth(2).click();
   await expect(spots).toHaveCount(3);
+  // Three wide photos lack one (§12קפה); "זה בסדר ככה" brings the layouts back.
+  await expect(page.getByTestId('ga-layout-choice')).toHaveCount(0);
+  await page.getByTestId('ga-need-fine').click();
   await page.getByTestId('ga-layout-choice').nth(1).click();
   await expect(page.getByTestId('ga-layout-choice').nth(1)).toHaveAttribute('aria-pressed', 'true');
   await drag(spots.nth(0), page.getByTestId('ga-tray').locator('h2'));
@@ -2003,5 +2006,42 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   expect(after).toMatchObject({ status: 'submitted', submittedAt: before.submittedAt });
   expect(after.spreads).toHaveLength(before.spreads.length);
   await studio.context().close();
+  await page.context().close();
+});
+
+test('guided album: a page its photos do not fill offers the photo that is missing, and no page has white margins', async ({ browser, request }) => {
+  const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
+  const id = await quickPhotoGallery(request, 'דנה & אורי');
+  await request.post(`/api/admin/galleries/${id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
+  await request.put(`/api/admin/galleries/${id}`, { headers: OWNER, data: { albumGuide: true } });
+  const page = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL', viewport: { width: 1280, height: 800 } })).newPage();
+  await page.goto(`/watch/${id}/album`);
+  await page.getByTestId('ga-begin').click();
+  await page.locator('[data-testid=ga-chapter][data-id=outdoor]').click();
+  await page.getByTestId('ga-toggle').click();
+  await expect(page.getByTestId('ga-count')).toContainText('תמונה אחת באלבום');
+  await page.getByTestId('ga-to-album').click();
+  const spots = page.getByTestId('ga-shown-page').getByTestId('ga-spot');
+  await expect(spots).toHaveCount(1);
+  await expect(page.getByTestId('ga-need-title')).toContainText(/^חסר/);
+  // What it offers fills the page, within two photos.
+  for (let n = 1; n <= 2 && (await page.getByTestId('ga-need').count()); n++) {
+    await page.getByTestId('ga-need-add').first().click();
+    await expect(spots).toHaveCount(n + 1);
+  }
+  await expect(page.getByTestId('ga-need')).toHaveCount(0);
+  const covered = () =>
+    page.getByTestId('ga-shown-page').evaluate((el) => {
+      const whole = el.getBoundingClientRect();
+      const parts = [...el.querySelectorAll('[data-testid=ga-spot]')].map((e) => e.getBoundingClientRect());
+      return parts.reduce((n, r) => n + r.width * r.height, 0) / (whole.width * whole.height);
+    });
+  expect(await covered()).toBeGreaterThan(0.95);
+  // Taken off again the page asks again; "זה בסדר ככה" puts it away, until the photos change.
+  await spots.first().click();
+  await page.getByTestId('ga-remove').click();
+  await expect(page.getByTestId('ga-need')).toBeVisible();
+  await page.getByTestId('ga-need-fine').click();
+  await expect(page.getByTestId('ga-need')).toHaveCount(0);
   await page.context().close();
 });

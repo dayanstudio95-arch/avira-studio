@@ -3,6 +3,8 @@
 // there is none for one or nine photos). Here a page is cut by "slicing": every way to put the photos side by side or
 // one above the other has a shape of its own, and the one closest to the page's shape crops the least. The owner's
 // layouts compete with the made ones and win when they fit as well. Pure; the same photos always give the same page.
+// §12קפה (2026-12-29): inside the album a page has no white margins, as in the 953 printed pages that were measured; and
+// some mixes of photos fill a page while others do not (mixFits).
 import { GAP_X, GAP_Y, TEMPLATES, albumSize, crossesFold, fillSpread, slotAspect, type AlbumSize, type AlbumTemplate, type Rect } from './album';
 
 export interface PagePhoto {
@@ -152,6 +154,85 @@ export function sameShape(a: AlbumTemplate, b: AlbumTemplate): boolean {
   return a.slots.length === b.slots.length && a.slots.every((p) => b.slots.some((q) => near(p, q)));
 }
 
+// The columns his pages are made of, each as high as the page: one tall photo, two or three small ones, a wide one.
+const COLUMNS = ['P', 'PP', 'PL', 'LL', 'LLL', 'L'] as const;
+type Column = (typeof COLUMNS)[number];
+const TALL = 2 / 3;
+const WIDE = 1.5;
+const COLUMN_AR = Object.fromEntries(COLUMNS.map((c) => [c, 1 / [...c].reduce((h, x) => h + 1 / (x === 'P' ? TALL : WIDE), 0)])) as Record<Column, number>;
+export const isTall = (ar: number): boolean => ar < 1;
+
+const columnSets = new Map<string, Column[][]>();
+/** The rows of columns that hold this many tall and wide photos and come near the page's width, the fold between photos first. */
+function columnsFor(tall: number, wide: number, target: number): Column[][] {
+  const id = `${tall}|${wide}|${target.toFixed(3)}`;
+  const known = columnSets.get(id);
+  if (known) return known;
+  const out: Column[][] = [];
+  const orders = (left: Column[], done: Column[], all: Column[][]) => {
+    if (!left.length) all.push(done);
+    for (const c of new Set(left)) orders(left.filter((_, i) => i !== left.indexOf(c)), [...done, c], all);
+    return all;
+  };
+  /** How deep the fold is inside a column (0 = it falls between two). */
+  const onFold = (cols: Column[]) => {
+    const total = cols.reduce((n, c) => n + COLUMN_AR[c], 0);
+    let x = 0;
+    for (const c of cols) {
+      const w = COLUMN_AR[c] / total;
+      if (x < 0.49 && x + w > 0.51) return Math.min((0.5 - x) / w, (x + w - 0.5) / w);
+      x += w;
+    }
+    return 0;
+  };
+  const pick = (from: number, t: number, w: number, cols: Column[]) => {
+    if (!t && !w) {
+      const ar = cols.reduce((n, c) => n + COLUMN_AR[c], 0);
+      if (cols.length > 1 && Math.abs(Math.log(ar / target)) < 0.33)
+        out.push(...orders(cols, [], []).map((o) => ({ o, off: onFold(o) })).sort((a, b) => a.off - b.off).slice(0, 4).map((x) => x.o));
+      return;
+    }
+    if (cols.length === 6) return;
+    for (let i = from; i < COLUMNS.length; i++) {
+      const c = COLUMNS[i];
+      const p = [...c].filter((x) => x === 'P').length;
+      if (p <= t && c.length - p <= w) pick(i, t - p, w - (c.length - p), [...cols, c]);
+    }
+  };
+  pick(0, tall, wide, []);
+  columnSets.set(id, out);
+  return out;
+}
+
+/** The photos in such columns, the first ones on the right. */
+function inColumns(photos: PagePhoto[], size: AlbumSize): Placed[][] {
+  const tall = photos.filter((p) => isTall(safeAr(p)));
+  const wide = photos.filter((p) => !isTall(safeAr(p)));
+  return columnsFor(tall.length, wide.length, slotAspect(WHOLE, size)).map((cols) => {
+    let [t, w] = [0, 0];
+    const parts = cols.map((c) =>
+      [...c].map((x): Tree => {
+        const leaf = x === 'P' ? tall[t++] : wide[w++];
+        return { ar: safeAr(leaf), leaf };
+      }).reduceRight((b, a) => ({ dir: 'stack', a, b, ar: 1 / (1 / a.ar + 1 / b.ar) })),
+    );
+    return place(parts.reduceRight((b, a) => ({ dir: 'side', a, b, ar: a.ar + b.ar })), WHOLE);
+  });
+}
+
+/** White above this share of the page is a margin, not the gaps between the photos. */
+const MOST_WHITE = 0.05;
+/** A layout that cuts more than this off one of its photos is not offered while there is another. */
+const MOST_CUT = 0.45;
+const whiteOf = (t: AlbumTemplate) => 1 - [...t.slots, ...t.panels].reduce((n, r) => n + r.w * r.h, 0);
+export const hasMargins = (t: AlbumTemplate): boolean => whiteOf(t) > MOST_WHITE;
+/** What each photo loses in its slot. */
+const cuts = (l: PageLayout, ars: Map<string, number>, size: AlbumSize): number[] =>
+  l.template.slots.map((r, i) => {
+    const [a, b] = [slotAspect(r, size), ars.get(l.keys[i]) ?? 1.5];
+    return 1 - Math.min(a / b, b / a);
+  });
+
 const cache = new Map<string, PageLayout[]>();
 
 /**
@@ -173,6 +254,7 @@ export function pageLayouts(photos: PagePhoto[], opts: { opening?: boolean; size
     };
     return [made([...row(photos.slice(0, top), 0), ...row(photos.slice(top), (1 + GAP_Y) / 2)], [], size)];
   }
+  const ars = new Map(photos.map((p) => [p.key, safeAr(p)]));
   const out: PageLayout[] = [];
   const pairs = (rightArea: Rect | null, leftArea: Rect, panels: Rect[]) => {
     const keep = n <= 4 ? 6 : 3;
@@ -194,19 +276,51 @@ export function pageLayouts(photos: PagePhoto[], opts: { opening?: boolean; size
   } else {
     pairs(RIGHT, LEFT, []);
     if (n >= 2 && n <= 4) for (const placed of groupIn(photos, WHOLE, size, 6)) out.push(made(placed, [], size));
+    if (n === 1) out.push(made([{ rect: WHOLE, photo: photos[0] }], [], size));
+    if (n >= 3) for (const placed of inColumns(photos, size)) out.push(made(placed, [], size));
     for (const t of TEMPLATES) {
       if (t.panels.length || t.slots.length !== n) continue;
       const keys = fillSpread(t, photos, size).map((f) => f.photo);
       const by = new Map(photos.map((p) => [p.key, p]));
       const cost = costOf(t.slots.map((rect, i) => ({ rect, photo: by.get(keys[i])! })), [], size);
-      // The owner's own layouts win a close call.
-      out.push({ template: t, keys, cost: cost - 0.05 });
+      // The owner's own layouts come first where they fit and no photo has its middle on the fold.
+      const own = { template: t, keys, cost };
+      const fold = t.slots.some((r) => crossesFold(r) && Math.abs((0.5 - r.x) / r.w - 0.5) < 0.22);
+      out.push({ ...own, cost: cost - (Math.max(...cuts(own, ars, size)) < 0.2 && !fold ? 0.2 : 0.05) });
     }
   }
+  // Full pages only. One or two tall photos alone cannot fill a page without losing half of themselves: they keep the white.
+  const full = opts.opening ? [] : out.filter((l) => !hasMargins(l.template));
+  const little = (l: PageLayout) => Math.max(...cuts(l, ars, size)) <= MOST_CUT;
+  const whole = full.filter(little);
+  const offered = opts.opening ? out : whole.length ? whole : n > 2 && full.length ? full : out.filter(little);
   // One of each shape (the same slots with other photos in them is not another layout).
   const list: PageLayout[] = [];
-  for (const l of out.filter((x) => x.cost < Infinity).sort((a, b) => a.cost - b.cost)) if (list.length < 40 && !list.some((k) => sameShape(k.template, l.template))) list.push(l);
+  for (const l of offered.filter((x) => x.cost < Infinity).sort((a, b) => a.cost - b.cost)) if (list.length < 40 && !list.some((k) => sameShape(k.template, l.template))) list.push(l);
   if (cache.size > 400) cache.clear();
   cache.set(id, list);
   return list;
+}
+
+// ---------- which photos fill a page ----------
+
+const mixes = new Map<string, { fits: boolean; cost: number }>();
+/**
+ * A page of this many tall and wide photos: does it fill without cutting much, and how good is its best layout. Two tall
+ * with two wide do fit, only in small pieces: his albums have almost no such page (2 of 953), so it counts as one that lacks.
+ */
+export function mixOf(tall: number, wide: number, sizeKey?: string): { fits: boolean; cost: number } {
+  const id = `${tall}|${wide}|${sizeKey ?? ''}`;
+  const known = mixes.get(id);
+  if (known) return known;
+  const photos = [...Array(tall).fill(TALL), ...Array(wide).fill(WIDE)].map((ar: number, i) => ({ key: `m${i}`, ar }));
+  const best = pageLayouts(photos, { sizeKey })[0];
+  let mix = { fits: false, cost: 9 };
+  if (best) {
+    const lost = cuts(best, new Map(photos.map((p) => [p.key, p.ar])), albumSize(sizeKey));
+    const fits = !hasMargins(best.template) && Math.max(...lost) < 0.3 && lost.reduce((a, b) => a + b, 0) / lost.length < 0.13;
+    mix = { fits: fits && !(tall === 2 && wide === 2), cost: best.cost };
+  }
+  mixes.set(id, mix);
+  return mix;
 }
