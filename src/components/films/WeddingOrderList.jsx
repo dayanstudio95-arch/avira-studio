@@ -7,7 +7,7 @@ import { inOrder } from "@/lib/weddingOrder";
 
 // The weddings of one photographer's page, in the order the couple sees them (2026-12-27, the owner's request; 0125):
 // dragged by the handle or moved with the arrows, saved by itself to photographer_pages.wedding_order.
-export default function WeddingOrderList({ page, weddings, onSaved, children }) {
+export default function WeddingOrderList({ page, weddings, selectedId = null, onSaved, children }) {
   const [order, setOrder] = useState(page.wedding_order || []);
   const saved = useRef(page.wedding_order || []); // what the page has for sure
   const queue = useRef(Promise.resolve()); // one save after another: an earlier one never lands on a later one
@@ -67,8 +67,9 @@ export default function WeddingOrderList({ page, weddings, onSaved, children }) 
                     <div
                       ref={drag.innerRef}
                       {...drag.draggableProps}
-                      className={`flex items-center gap-1 bg-gray-900 pr-2 ${i ? "border-t border-gray-800" : ""} ${snap.isDragging ? "rounded-lg ring-1 ring-brand-400" : ""}`}
+                      className={`flex items-center gap-1 pr-2 ${g.id === selectedId ? "bg-[#2a2a1f]" : "bg-gray-900"} ${i ? "border-t border-gray-800" : ""} ${snap.isDragging ? "rounded-lg ring-1 ring-brand-400" : ""}`}
                       data-testid="wedding-item"
+                      data-selected={g.id === selectedId || undefined}
                     >
                       <span {...drag.dragHandleProps} className="cursor-grab p-1 text-gray-500 hover:text-white" aria-label={`גרירת ${g.coupleName}`} title="גררו כדי לשנות את הסדר" data-testid="wedding-grip">
                         <GripVertical className="h-4 w-4" />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { ArchiveRestore, FolderDown, ImageIcon, Loader2, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { filmsApi, FILMS_BASE_URL } from "@/lib/filmsApi";
@@ -7,7 +7,6 @@ import { connectDrive, driveQuota, driveStatus, isOpen, startUpload } from "@/li
 import { filesFromDrop, filesFromInput } from "@/lib/droppedFiles";
 import { addPicked, photosText, planUpload, sizeText } from "@/lib/driveUploadPlan";
 import { formatDateShort } from "@/lib/dates";
-import { galleryPath } from "@/lib/galleryRoutes";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { DriveJobButtons, DriveJobProgress } from "@/components/DriveUploadPill";
 import { Button } from "@/components/ui/button";
@@ -173,8 +172,30 @@ export function NewSample({ photographer, onMade, onClose }) {
   );
 }
 
+/** A wedding of the list: shown on the page or not, and its photos opened beside the list by a click on its name. */
+export function WeddingName({ g, shown, active, onOpen, onToggle, toggleId, details }) {
+  return (
+    <div className="flex min-w-0 flex-1 basis-40 items-center gap-2 text-sm text-gray-200">
+      <input type="checkbox" checked={shown} onChange={onToggle} aria-label={`${g.coupleName} מוצגת בדף`} title="מוצגת בדף" data-testid={toggleId} />
+      <button type="button" onClick={onOpen} aria-pressed={active} className="flex min-w-0 flex-1 items-center gap-2 rounded text-right hover:text-white" title="פתיחת התמונות" data-testid="wedding-open">
+        {g.thumb ? (
+          <img src={FILMS_BASE_URL + g.thumb} alt="" loading="lazy" className="h-9 w-12 shrink-0 rounded object-cover" />
+        ) : (
+          <span className="grid h-9 w-12 shrink-0 place-items-center rounded bg-gray-800 text-gray-500">
+            <ImageIcon className="h-4 w-4" />
+          </span>
+        )}
+        <span className="min-w-0">
+          <span className="block break-words">{g.coupleName}</span>
+          <span className="block text-xs text-gray-500">{details}</span>
+        </span>
+      </button>
+    </div>
+  );
+}
+
 /** One sample in the page's list: shown on the page or not, its details, its photos, removing it (30 days to undo). */
-export function SampleRow({ g, job, shown, onToggle, onChanged }) {
+export function SampleRow({ g, job, shown, active, onOpen, onToggle, onChanged }) {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const run = async (fn) => {
@@ -220,19 +241,16 @@ export function SampleRow({ g, job, shown, onToggle, onChanged }) {
   return (
     <div className="space-y-2 px-3 py-2" data-testid="sample-row">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="flex min-w-0 cursor-pointer items-center gap-2 text-sm text-gray-200">
-          <input type="checkbox" checked={shown} onChange={onToggle} data-testid="sample-shown" />
-          {g.thumb ? <img src={FILMS_BASE_URL + g.thumb} alt="" loading="lazy" className="h-9 w-12 rounded object-cover" /> : <span className="grid h-9 w-12 place-items-center rounded bg-gray-800 text-gray-500"><ImageIcon className="h-4 w-4" /></span>}
-          <span className="min-w-0">
-            {g.coupleName}
-            <span className="block text-xs text-gray-500">{[g.venue, g.date && formatDateShort(g.date), g.photoCount ? photosText(g.photoCount) : !job && "עוד אין תמונות, מוסיפים דרך ״התמונות״"].filter(Boolean).join(" · ")}</span>
-          </span>
-        </label>
+        <WeddingName
+          g={g}
+          shown={shown}
+          active={active}
+          onOpen={onOpen}
+          onToggle={onToggle}
+          toggleId="sample-shown"
+          details={["לדוגמה", g.venue, g.date && formatDateShort(g.date), g.photoCount ? photosText(g.photoCount) : !job && "עוד אין תמונות"].filter(Boolean).join(" · ")}
+        />
         <div className="flex items-center gap-2 text-xs">
-          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-sky-300">חתונה לדוגמה</span>
-          <Link to={galleryPath({ ...g, kind: "photos" })} className="rounded-md border border-gray-700 px-2 py-1 text-gray-300 hover:bg-gray-800" data-testid="sample-photos">
-            התמונות
-          </Link>
           <button type="button" onClick={() => setEdit(edit ? null : { coupleName: g.coupleName, venue: g.venue || "", date: g.date || "" })} className="text-gray-400 hover:text-white" aria-label={`עריכת הפרטים של ${g.coupleName}`} title="עריכת הפרטים" data-testid="sample-edit">
             <Pencil className="h-4 w-4" />
           </button>
