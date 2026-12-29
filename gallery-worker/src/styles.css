@@ -940,6 +940,27 @@ input, select, textarea { font: inherit; }
 .bk-mini.none i { display: grid; place-items: center; box-sizing: border-box; border: 1px dashed #8a8475; border-radius: 3px; font-style: normal; }
 .ga-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 0.9rem 1.2rem; }
 .ga-pages figure { margin: 0; }
+.ga-open { position: relative; }
+.ga-open .ga-page-empty { display: none; }
+.ga-open > button { position: absolute; inset: 0; width: 100%; background: none; border: 0; padding: 0; cursor: zoom-in; }
+.ga-open > button:hover { box-shadow: 0 0 0 2px #f4efe6; }
+/* A page of the sent album over the whole screen (PageViewer.tsx). */
+.pv { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; background: #0c0b09; color: #f4efe6; outline: none; overscroll-behavior: contain; }
+.pv-top, .pv-foot { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; background: #0c0b09; }
+.pv-top { padding: calc(0.5rem + env(safe-area-inset-top, 0px)) 1rem 0.5rem; }
+.pv-top h2 { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.pv-top small { color: #c9c2b4; font-size: 0.85em; }
+.pv-close { flex: none; width: 2.7rem; height: 2.7rem; border: 1px solid #6b665c; border-radius: 999px; background: none; font-size: 1.05rem !important; }
+.pv-stage { flex: 1; min-height: 0; overflow: hidden; container-type: size; display: grid; place-items: center; margin: 0 clamp(0px, 1.5vw, 1.5rem); }
+.pv-page { width: min(100cqw, 100cqh * var(--ar)); }
+.pv-page .spread, .pv-page .slot { touch-action: none; cursor: inherit; }
+.pv-foot { justify-content: center; gap: 1.2rem; padding: 0.5rem 1rem calc(0.6rem + env(safe-area-inset-bottom, 0px)); }
+.pv-foot .ga-arrow { flex: none; grid-area: auto; }
+.pv-foot p { margin: 0; min-width: 0; text-align: center; color: #c9c2b4; font-size: 0.85rem; }
+.pv-touch { display: none; }
+@media (hover: none) and (orientation: portrait) { .pv-touch { display: inline; } .pv-mouse { display: none; } }
+/* A phone on its side: the page takes the height, the arrows lie over its edges. */
+@media (max-height: 480px) { .pv-top { padding-block: 0.25rem; } .pv-close { width: 2.2rem; height: 2.2rem; } .pv-foot { position: static; padding: 0; } .pv-foot p { display: none; } .pv-foot .ga-arrow { position: absolute; bottom: 0.7rem; width: 2.7rem; height: 2.7rem; font-size: 1.6rem !important; background: rgba(12, 11, 9, 0.7); } .pv-foot .ga-arrow:disabled { visibility: hidden; } .pv-foot .ga-arrow:first-child { right: 0.7rem; } .pv-foot .ga-arrow:last-child { left: 0.7rem; } }
 .ga-pages figcaption { padding-top: 0.25rem; text-align: center; font-size: 0.82rem; color: #c9c2b4; }
 .ga-texts { display: flex; flex-wrap: wrap; gap: 0.7rem; }
 .ga-texts label { display: grid; gap: 0.2rem; font-size: 0.85rem; color: var(--ga-muted); flex: 1 1 10rem; max-width: 20rem; }

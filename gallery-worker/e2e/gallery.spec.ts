@@ -1982,6 +1982,24 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   await expect(page.getByTestId('ga-save')).toHaveText('✓ נשמר');
   await request.post(`/api/watch/${id}/album/submit`, { data: {} });
 
+  // Sent: a page opens over the whole screen, and turns by the arrows and the keys (§12קפט).
+  await page.goto(`/watch/${id}/album`);
+  const pages = (await album()).spreads.length;
+  await page.getByTestId('ga-open-page').first().click();
+  const [title, big] = [page.getByTestId('pv-title'), page.getByTestId('pv-page')];
+  await expect(title).toContainText(`דף 1 מתוך ${pages}`);
+  await expect(page.getByTestId('pv-prev')).toBeDisabled();
+  expect((await big.boundingBox())!.width).toBeGreaterThan(1100);
+  await page.getByTestId('pv-next').click();
+  await expect(title).toContainText('דף 2');
+  await big.dblclick();
+  await expect(big).toHaveAttribute('data-zoomed', 'true');
+  await page.keyboard.press('ArrowRight');
+  await expect(title).toContainText('דף 1');
+  await expect(big).toHaveAttribute('data-zoomed', 'false');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('page-viewer')).toHaveCount(0);
+
   // "עריכת הסקיצה": only with the studio's own token; it stays sent.
   await page.goto(`/watch/${id}/album?edit=1`);
   await expect(page.getByText('הדף הזה נפתח מתוך המערכת של הסטודיו')).toBeVisible();

@@ -25,6 +25,8 @@ interface Props {
   moving?: boolean;
   /** Small thumbnails (the strip) skip the fold labels and use the smallest previews. */
   mini?: boolean;
+  /** Shown over the whole screen: every photo in its large preview, the small one under it until it arrives. */
+  sharp?: boolean;
 }
 
 /** Drag data for a photo taken from a slot: "page:slot". */
@@ -36,7 +38,7 @@ export function readSlotRef(e: DragEvent): { s: number; i: number } | null {
 }
 
 /** One spread (two pages) drawn at any width, exactly as it will be printed. */
-export function SpreadView({ spread, sizeKey, ars, base, editable, selection, onSelect, onFill, onDropPhoto, onMove, onText, spreadIndex = 0, cropIndex = null, onCrop, moving, mini }: Props) {
+export function SpreadView({ spread, sizeKey, ars, base, editable, selection, onSelect, onFill, onDropPhoto, onMove, onText, spreadIndex = 0, cropIndex = null, onCrop, moving, mini, sharp }: Props) {
   const size = albumSize(sizeKey);
   const t = template(spread.template);
   const box = useRef<HTMLDivElement>(null);
@@ -100,7 +102,7 @@ export function SpreadView({ spread, sizeKey, ars, base, editable, selection, on
         const cropping = cropIndex === i;
         const p = fill.photo ? placePhoto(slotAspect(r, size), ars.get(fill.photo) ?? 1.5, fill) : null;
         // Big slots get the larger preview so they stay sharp on screen.
-        const q = !mini && r.w > 0.3 ? 'l' : size2;
+        const q = !mini && (sharp || r.w > 0.3) ? 'l' : size2;
         return (
           <div
             key={i}
@@ -139,7 +141,7 @@ export function SpreadView({ spread, sizeKey, ars, base, editable, selection, on
                 alt=""
                 draggable={false}
                 loading={mini ? 'lazy' : 'eager'}
-                style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` }}
+                style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%`, ...(sharp ? { background: `url(${base}/${fill.photo}?s=m) center / 100% 100%` } : {}) }}
               />
             )}
             {!p && !mini && <span className="slot-hint">גררו תמונה</span>}

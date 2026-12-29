@@ -30,6 +30,7 @@ import {
 } from '../../shared/album-guide';
 import { AlbumBook, type TakenOff } from './AlbumBook';
 import { FramePhoto } from './FramePhoto';
+import { PageViewer } from './PageViewer';
 import { ChosenCount, FullAlbum, Heart, nextPageWords, Page, PAGES_FIXED_WORDS, pagesWord, photosWord, Sheet, shekel } from './parts';
 import { useAlbumDraft } from './useAlbumDraft';
 
@@ -144,6 +145,8 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
   /** What was taken off the album here, the last first: found at once in the tray. */
   const [outs, setOuts] = useState<TakenOff[]>([]);
   const [sheet, openSheet] = useState<Sheet>(null);
+  // The sent album: the page shown over the whole screen.
+  const [big, setBig] = useState<number | null>(null);
   const setSheet = (next: Sheet) => {
     if (next) setNotice('');
     openSheet(next);
@@ -455,6 +458,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
           <div className="ga-sent" data-testid="ga-sent">
             <h1>האלבום נשלח לסטודיו ✓</h1>
             <p>רוצים לשנות משהו? כתבו לנו ונפתח לכם אותו מחדש.</p>
+            <p>לחצו על דף כדי לראות אותו בגדול, ולדפדף בין הדפים.</p>
             {ordering && (
               <button type="button" className="ga-btn pri" onClick={goOrder} data-testid="ga-order">
                 {ordering.status && ordering.status !== 'draft' ? 'צפייה בהזמנה' : 'להמשך ההזמנה: כריכה ותשלום'}
@@ -464,13 +468,30 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
           <div className="ga-pages">
             {album.spreads.map((s, i) => (
               <figure key={s.id} data-testid="ga-shown-page">
-                <Page spread={s} index={i} guide={guide} base={base} />
+                <div className="ga-open">
+                  <Page spread={s} index={i} guide={guide} base={base} />
+                  <button type="button" onClick={() => setBig(i)} aria-label={`דף ${i + 1}: לראות בגדול`} data-testid="ga-open-page" />
+                </div>
                 <figcaption>
                   דף {i + 1} · {guide.chapters.find((c) => c.id === s.chapter)?.name}
                 </figcaption>
               </figure>
             ))}
           </div>
+          {big !== null && (
+            <PageViewer
+              album={album}
+              guide={guide}
+              base={base}
+              page={big}
+              onPage={setBig}
+              onClose={() => {
+                // Back in the grid at the page they were looking at.
+                document.querySelectorAll('.ga-pages figure')[big]?.scrollIntoView({ block: 'nearest' });
+                setBig(null);
+              }}
+            />
+          )}
         </main>
       )}
 

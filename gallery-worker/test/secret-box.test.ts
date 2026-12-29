@@ -58,7 +58,7 @@ describe('secretBox', () => {
   it('a forged or changed value, or another key, is refused — never used', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const sealed = await sealSecret(env, T, DROPBOX_SECRET, 'my-refresh-token');
-    const flipped = sealed.slice(0, -2) + (sealed.endsWith('A') ? 'B' : 'A') + sealed.slice(-1);
+    const flipped = sealed.slice(0, -2) + (sealed.at(-2) === 'A' ? 'B' : 'A') + sealed.slice(-1);
     expect(await openSecretOrNull(env, T, DROPBOX_SECRET, flipped)).toBeNull();
     expect(await openSecretOrNull(env, T, DROPBOX_SECRET, 'ts1.bm90LWEtcmVhbC12YWx1ZQ.Zm9yZ2Vk')).toBeNull();
     expect(await openSecretOrNull(env, T, DROPBOX_SECRET, 'ts1.only-one-part')).toBeNull();
