@@ -147,6 +147,20 @@ export const presetFromDoc = (doc, name) => ({ id: newId("pr"), name: String(nam
 // himself — usually the couple from the outdoor shoot, not the first photo of the day).
 export const OPENING_TEMPLATE = { 1: "t-c", 2: "t-a", 3: "t-d" };
 
+// The opening's layout follows the photos picked for it (2026-12-29, the owner's rule, as in his printed albums):
+//   a landscape photo beside a portrait one → three quarters of the spread, the names on the last quarter;
+//   two portraits, or one landscape photo → half of the spread, the names on the other half.
+// → the layouts that suit them, best first (the picker offers them all).
+export function openingLayouts(photos) {
+  const wide = photos.map((p) => photoAspect(p) > 1);
+  if (photos.length === 1) return ["t-c"];
+  if (photos.length === 2) {
+    if (wide[0] !== wide[1]) return wide[0] ? ["t-b", "t-e", "t-a"] : ["t-e", "t-b", "t-a"];
+    return wide[0] ? ["t-b", "t-e", "t-a"] : ["t-a", "t-b", "t-e"];
+  }
+  return photos.length === 3 ? ["t-d"] : [];
+}
+
 // Photos → the cells of a fixed template, narrowest photo in the narrowest cell.
 function assignByShape(templateId, photos) {
   const cells = cellRects(getTemplate(templateId)).map((r, j) => ({ j, r: Math.log(cellAspect(r)) })).sort((a, b) => a.r - b.r);
@@ -158,18 +172,26 @@ function assignByShape(templateId, photos) {
   return out;
 }
 
+// The opening's photos in its frames: by shape, and photos of the same shape in the order they were picked.
+export function placeOpening(templateId, photos) {
+  const wide = photos.map((p) => photoAspect(p) > 1);
+  const same = wide.every((w) => w === wide[0]);
+  return same ? getTemplate(templateId).cells.map((_, i) => photos[i] || null) : assignByShape(templateId, photos);
+}
+
 // `openingIds` (2026-10-08): the photos the owner picked for the opening spread — usually the
 // couple from the outdoor shoot. They fill the opening and don't appear again later in the album.
 // Without them the opening stays empty (openingEmpty) and the album starts from the first photo.
-export function autoLayout(assets, { spreads = 30, title = null, openingCount = 2, openingEmpty = true, openingIds = null } = {}) {
+export function autoLayout(assets, { spreads = 30, title = null, openingCount = 2, openingEmpty = true, openingIds = null, openingTemplate = null } = {}) {
   const pages = [];
-  const titlePage = newPage(OPENING_TEMPLATE[openingCount] || "t-a");
+  const picked = (openingIds || []).map((id) => assets.find((a) => a.id === id)).filter(Boolean);
+  const titlePage = newPage(openingTemplate || openingLayouts(picked)[0] || OPENING_TEMPLATE[openingCount] || "t-a");
   if (title) titlePage.title = { ...titlePage.title, ...title };
   const titleCount = getTemplate(titlePage.templateId).cells.length;
   let pool = assets;
   if (openingIds?.length) {
-    const chosen = openingIds.map((id) => assets.find((a) => a.id === id)).filter(Boolean).slice(0, titleCount);
-    assignByShape(titlePage.templateId, chosen).forEach((a, i) => {
+    const chosen = picked.slice(0, titleCount);
+    placeOpening(titlePage.templateId, chosen).forEach((a, i) => {
       if (a) titlePage.slots[i] = { ...titlePage.slots[i], assetId: a.id };
     });
     const taken = new Set(chosen.map((a) => a.id));
@@ -213,10 +235,9 @@ function relayout(page, photos, looks) {
     return { ...page, slots: page.slots.map(() => ({ assetId: null, zoom: 1, cx: 0.5, cy: 0.5, filter: "none" })) };
   }
   if (page.title) {
-    const tid = OPENING_TEMPLATE[photos.length];
+    const tid = openingLayouts(photos)[0];
     if (!tid) return null; // the opening takes 1–3 photos
-    const t = getTemplate(tid);
-    return { ...withoutCells(page), templateId: tid, slots: t.cells.map((_, i) => slotFor(photos[i], looks)) };
+    return { ...withoutCells(page), templateId: tid, slots: placeOpening(tid, photos).map((a) => slotFor(a, looks)) };
   }
   const made = pageFor(photos);
   if (!made) return null;
@@ -324,8 +345,8 @@ export function autoLayoutByTags(assets, { spreads = 30, title = null, openingCo
 // "📑 סקיצה לפי פרקים" (2026-11-05): the opening, then each chapter on exactly the pages the planner gave it
 // (albumChapters.planPages) — photos of two chapters never share a page; inside a chapter, shooting order.
 // `sections`: [{ label, photos }] without the opening photos; `pages`: pages per section.
-export function autoLayoutByChapters(assets, { title = null, openingCount = 2, openingIds = [], sections = [], pages = [] } = {}) {
-  const opening = autoLayout(assets, { spreads: 2, title, openingCount, openingIds }).pages[0];
+export function autoLayoutByChapters(assets, { title = null, openingCount = 2, openingIds = [], openingTemplate = null, sections = [], pages = [] } = {}) {
+  const opening = autoLayout(assets, { spreads: 2, title, openingCount, openingIds, openingTemplate }).pages[0];
   const taken = new Set(opening.slots.map((s) => s.assetId).filter(Boolean));
   const out = [opening];
   let prev = null;

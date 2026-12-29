@@ -260,10 +260,14 @@ export function defaultSequence(count: number): string[] {
   return out;
 }
 
+/** The opening for a landscape photo beside a portrait one (three quarters of the spread), and for two portraits (half). */
+export const COVER_FOR = { mixed: 't01', portraits: 't25' } as const;
+
 /** A first draft: the opening spread with the names, then the couple's hearts in order across 30 spreads. */
-export function autoAlbum(photos: { key: string; ar: number }[], coupleName: string, date: string, sizeKey = DEFAULT_SIZE): Album {
+export function autoAlbum(photos: { key: string; ar: number }[], coupleName: string, date: string, sizeKey = DEFAULT_SIZE, cover?: keyof typeof COVER_FOR): Album {
   const size = albumSize(sizeKey);
   const ids = defaultSequence(size.baseSpreads);
+  if (cover) ids[0] = COVER_FOR[cover];
   let next = 0;
   const spreads: AlbumSpread[] = ids.map((id, i) => {
     const t = template(id);

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
-import { adoptAlbum, chosenCount, dropEmpty, freePages, startAlbum, type Guide } from '../../shared/album-guide';
+import { adoptAlbum, canGuide, chosenCount, dropEmpty, freePages, heartsInOrder, makeGuide, startAlbum, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
@@ -96,9 +96,16 @@ export function AlbumPage() {
         }
         if (r.album) setAlbum(r.album);
         else {
-          // First visit: a draft from the hearts, in the order they appear in the gallery.
+          // First visit: a draft from the hearts, in the wedding's order when the gallery's sets tell it (Avira
+          // §12קפא), else as they appear in the gallery.
           const hearts = d.photos.items.filter((p) => (d.favorites ?? []).includes(p.key));
-          const draft = autoAlbum(hearts, d.coupleName, formatDate(d.date));
+          const { items, sets } = d.photos;
+          const times = r.guide?.times ?? {};
+          const story = canGuide(items, sets)
+            ? heartsInOrder(makeGuide({ photos: items, sets, times, coupleName: d.coupleName, date: formatDate(d.date) }), hearts.map((p) => p.key), times)
+            : null;
+          const byKey = new Map(hearts.map((p) => [p.key, p]));
+          const draft = autoAlbum(story ? story.keys.map((k) => byKey.get(k)!) : hearts, d.coupleName, formatDate(d.date), undefined, story?.cover);
           try {
             const saved = await api<{ album: Album }>('PUT', `/api/watch/${id}/album`, { album: draft, rev: 0 });
             setAlbum(saved.album);

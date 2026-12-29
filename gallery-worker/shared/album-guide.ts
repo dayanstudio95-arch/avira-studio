@@ -17,6 +17,7 @@ import {
   type SlotFill,
 } from './album';
 import { MAX_ON_PAGE, pageLayouts, sameShape, type PageLayout } from './page-layouts';
+import { chapterOfSet, GUIDE_CHAPTERS, NOT_ALBUM, OPENING, TEASER } from './wedding';
 
 // ---------- the chapters ----------
 
@@ -26,18 +27,7 @@ export interface GuideSettings {
   all?: boolean;
 }
 
-export const OPENING = 'open';
-
-/** The chapters in the wedding's order; `the` = the name inside a sentence ("סיימנו עם ההתארגנות"). */
-export const GUIDE_CHAPTERS: { id: string; name: string; the: string; match: RegExp | null }[] = [
-  { id: OPENING, name: 'פתיחה', the: 'דף הפתיחה', match: null },
-  { id: 'prep', name: 'התארגנות', the: 'ההתארגנות', match: /התארגנ|הכנות/ },
-  { id: 'outdoor', name: 'צילומי חוץ', the: 'צילומי החוץ', match: /חוץ/ },
-  { id: 'venue', name: 'אולם', the: 'האולם', match: /אולם/ },
-  { id: 'families', name: 'משפחות', the: 'המשפחות', match: /משפח/ },
-  { id: 'chuppah', name: 'טקס חופה', the: 'החופה', match: /חופה/ },
-  { id: 'party', name: 'מסיבה', the: 'המסיבה', match: /מסיבה|ריקוד/ },
-];
+export { GUIDE_CHAPTERS, OPENING };
 /** Photos on one page when there is room for all of them. */
 export const PER_PAGE = 5;
 /** Photos on one page: what the page maker still lays out nicely. */
@@ -80,11 +70,6 @@ export interface Guide {
   date: string;
   size: string;
 }
-
-const TEASER = /טיזר/;
-const NOT_ALBUM = /בחירת אלבום/;
-
-const chapterOfSet = (name: string) => GUIDE_CHAPTERS.find((c) => c.match?.test(name));
 
 /** Whether a gallery's sets tell the wedding's story well enough to build the album by chapters. */
 export function canGuide(photos: { set: string }[], sets: { id: string; name: string }[]): boolean {
@@ -177,6 +162,26 @@ export function chapterOfPhoto(guide: Guide, key: string): string {
 /** Where a heart in the gallery puts a photo: its chapter, or the opening for a teaser photo whose moment isn't known. */
 export function homeOfPhoto(guide: Guide, key: string): string {
   return chapterOfPhoto(guide, key) || (guide.chapters.find((c) => c.id === OPENING)?.photos.some((p) => p.key === key) ? OPENING : '');
+}
+
+/**
+ * The couple's hearts for a first draft in the full editor (AlbumPage.tsx): the opening's photos first, from the
+ * outdoor photos (a landscape one beside a portrait one when there are both, else two portraits), then the wedding in
+ * its order, chapter after chapter, each by the time it was taken. `cover`: the shapes the opening was picked for.
+ */
+export function heartsInOrder(guide: Guide, hearts: string[], times: Record<string, number>): { keys: string[]; cover: 'mixed' | 'portraits' } {
+  const at = new Map(guide.chapters.map((c, i) => [c.id, i]));
+  const place = new Map(hearts.map((k) => [k, at.get(chapterOfPhoto(guide, k)) ?? guide.chapters.length]));
+  const rank = byRank(guide);
+  const keys = [...hearts].sort((a, b) => place.get(a)! - place.get(b)! || (times[a] && times[b] ? times[a] - times[b] : 0) || rank(a, b));
+  const outdoor = keys.filter((k) => chapterOfPhoto(guide, k) === 'outdoor');
+  const isStar = (k: string) => guide.stars.has(k) || guide.stars.has(guide.twin.get(k) ?? '');
+  const starsFirst = [...outdoor.filter(isStar), ...outdoor.filter((k) => !isStar(k))];
+  const portraits = starsFirst.filter((k) => arOf(guide, k) < 1);
+  const wide = starsFirst.find((k) => arOf(guide, k) >= 1);
+  const opening = wide && portraits.length ? [wide, portraits[0]] : portraits.slice(0, 2);
+  if (opening.length < 2) return { keys, cover: 'mixed' };
+  return { keys: [...opening, ...keys.filter((k) => !opening.includes(k))], cover: wide ? 'mixed' : 'portraits' };
 }
 
 // ---------- pages ----------

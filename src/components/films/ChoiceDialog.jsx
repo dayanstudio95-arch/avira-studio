@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
-import { Copy, Download, ExternalLink, FileText, Loader2, RotateCcw, Send } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Copy, Download, ExternalLink, FileText, Loader2, RotateCcw, Send, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import { copyText, filmsApi, FILMS_BASE_URL, photoUrl } from "@/lib/filmsApi";
 import { formatDateShort, formatDateTime } from "@/lib/dates";
+import { clockNote } from "@/lib/albumFromChoice";
+import { createSketch, findSketch } from "@/lib/choiceSketch";
+import { useAuth } from "@/lib/SupabaseAuthContext";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -16,6 +20,7 @@ const SHOWN = 48;
  * The couple's choice for their album (Avira, 2026-10-31, the owner's request; 0099): what they chose (and whether they
  * pressed "סיימנו לבחור"), the album designer's private page to see and download them, the file names for Lightroom,
  * the message to the album group (sent by itself when they press it; again from here), and reopening their hearts.
+ * "סקיצה מהבחירה" (2026-12-29, §12קפא) opens the sketch editor with these photos, by the wedding's chapters.
  * `onChanged(fields)`: the gallery's choice fields after a change, for the list.
  */
 export default function ChoiceDialog({ galleryId, coupleName, onClose, onChanged }) {
@@ -46,6 +51,42 @@ export default function ChoiceDialog({ galleryId, coupleName, onClose, onChanged
       setBusy("");
     }
   };
+
+  // The album's sketch, when the gallery is linked to its event: opened when there is one, made from the choice when not.
+  const navigate = useNavigate();
+  const canSketch = useAuth().hasModule("crm");
+  const eventId = canSketch ? g?.eventId : null;
+  const [sketch, setSketch] = useState(null); // null = not known yet
+  const [progress, setProgress] = useState("");
+  useEffect(() => {
+    if (!eventId) return;
+    let alive = true;
+    findSketch(eventId)
+      .then((s) => alive && setSketch(s))
+      .catch(() => alive && setSketch({ orderId: null, designId: null })); // asked again on the click
+    return () => {
+      alive = false;
+    };
+  }, [eventId]);
+  const openSketch = () =>
+    run("sketch", async () => {
+      const now = await findSketch(eventId);
+      if (now.designId) return navigate(`/AlbumOrders/${now.orderId}/design`);
+      const words = [
+        !g.choiceDoneAt && 'הזוג עוד לא לחץ "סיימנו לבחור".',
+        !now.orderId && `ל${coupleName} עוד אין הזמנת אלבום, והיא תיפתח יחד עם הסקיצה.`,
+      ].filter(Boolean);
+      if (words.length && !(await confirmDialog({ title: `סקיצה מ-${photosText(chosen.length)} שנבחרו`, message: words.join("\n"), confirmText: "פתיחת סקיצה" }))) return;
+      try {
+        const r = await createSketch({ galleryId, eventId, coupleName, data: photos, onProgress: (n, all) => setProgress(`קורא תמונות ${n}/${all}`) });
+        const note = clockNote(r.cameraOffsets);
+        if (note) toast.info(note, { duration: 10000 });
+        if (r.missing) toast.warning(`לא נמצאו ב-Drive, ולכן לא בסקיצה: ${photosText(r.missing)} מהבחירה`, { duration: 15000 });
+        navigate(`/AlbumOrders/${r.orderId}/design${r.existed ? "" : "?sketch=chapters"}`);
+      } finally {
+        setProgress("");
+      }
+    });
 
   const favs = new Set(photos?.favorites || []);
   const chosen = (photos?.items || []).filter((i) => !i.hidden && favs.has(i.key));
@@ -116,8 +157,24 @@ export default function ChoiceDialog({ galleryId, coupleName, onClose, onChanged
               </div>
             )}
 
+            {canSketch && (
+              <div className="rounded-lg border border-brand-400/40 bg-brand-400/10 p-3 space-y-1.5">
+                <Button type="button" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" disabled={!eventId || !sketch || (!chosen.length && !sketch.designId) || !!busy} onClick={openSketch} data-testid="choice-sketch">
+                  {busy === "sketch" ? <Loader2 className="w-4 h-4 ml-2 animate-spin" /> : <Sparkles className="w-4 h-4 ml-2" />}
+                  {progress || (sketch?.designId ? "פתיחת הסקיצה" : "סקיצה מהבחירה")}
+                </Button>
+                <p className="text-xs text-gray-400">
+                  {!eventId
+                    ? "כדי לפתוח סקיצה צריך קודם לקשר את הגלריה לאירוע."
+                    : sketch?.designId
+                      ? "לזוג הזה כבר יש סקיצה בעורך."
+                      : "פותח את עורך הסקיצה עם התמונות האלה, לפי סדר היום. לא צריך להוריד או להעלות כלום."}
+                </p>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
-              <Button type="button" className="bg-brand-400 hover:bg-brand-500 text-brand-fg" disabled={!chosen.length || !!busy} onClick={() => run("open", async () => window.open(await ensureLink(), "_blank", "noopener"))} data-testid="choice-open">
+              <Button type="button" variant="outline" className={btn} disabled={!chosen.length || !!busy} onClick={() => run("open", async () => window.open(await ensureLink(), "_blank", "noopener"))} data-testid="choice-open">
                 <Download className="w-4 h-4 ml-2" />
                 הורדה (דף ההורדה)
               </Button>

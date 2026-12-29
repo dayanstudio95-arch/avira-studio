@@ -9,6 +9,7 @@ import {
   setPageCount, resetSketch,
 } from "@/lib/albumDesign";
 import { presetFromDoc } from "@/lib/albumAutoLayout";
+import { newInChoice } from "@/lib/choiceSketch";
 import { useStudioBranding, savePresetToSettings, useChapterSettings } from "@/lib/albumStudioSettings";
 import { parseFolderId, listFolderImages, hasDriveKey } from "@/lib/googleDrive";
 import { useFixRequests, placeRequests } from "@/lib/albumFixRequests";
@@ -217,7 +218,12 @@ function SaveBadge({ state, error }) {
 
 function Editor({ design, order, names, back, extraPrice, onDesign }) {
   const { doc, edit, undo, redo, canUndo, canRedo, saveState, saveError, snapshot, saveNow } = useDesignDoc(design);
-  const [showAuto, setShowAuto] = useState(false); // false | "time" | "tags"
+  const [params, setParams] = useSearchParams();
+  // "סקיצה מהבחירה" (the gallery's choice window) opens a new design with ?sketch=chapters: straight to building it
+  const [showAuto, setShowAuto] = useState(() => (params.get("sketch") === "chapters" && !doc.pages.some((p) => p.slots.some((s) => s.assetId)) ? "chapters" : false)); // false | "time" | "chapters"
+  useEffect(() => {
+    if (params.has("sketch")) setParams((p) => { p.delete("sketch"); return p; }, { replace: true });
+  }, [params, setParams]);
   const [showExport, setShowExport] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [currentId, setCurrentId] = useState(() => doc.pages[0]?.id);
@@ -240,7 +246,6 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
   const fixRequests = useFixRequests({ orderId: design.album_order_id, designId: design.id, refreshKey: design.last_exported_version_id });
   const [fixesOpen, setFixesOpen] = useState(null); // null = by itself: open, folded once a newer version went out
   // "לתיקון בעורך הסקיצה" on the order page (?spread=) opens the editor on that page.
-  const [params] = useSearchParams();
   const wanted = useRef(params.get("spread"));
   useEffect(() => {
     if (!wanted.current || !fixRequests.loaded) return;
@@ -300,7 +305,7 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
     if (!await confirmDialog("לקחת את הגרסה של הזוג לעורך? הגרסה הנוכחית שלך נשמרת בהיסטוריה (ואפשר ⌘Z).")) return;
     await snapshot("manual");
     const theirs = client.doc;
-    edit(() => ({ ...theirs, cameraOffsets: doc.cameraOffsets, tags: doc.tags, chapterOf: doc.chapterOf }));
+    edit(() => ({ ...theirs, cameraOffsets: doc.cameraOffsets, tags: doc.tags, chapterOf: doc.chapterOf, ...(doc.fromGallery ? { fromGallery: doc.fromGallery } : {}) }));
     await supabase.from("album_designs").update({ client_submitted_at: null, client_note: null, client_doc: null }).eq("id", design.id);
     toast.success("הגרסה של הזוג נטענה. בדקו, תקנו אם צריך, ו'ייצוא לזוג' כשמוכן.");
     loadClient();
@@ -318,6 +323,14 @@ function Editor({ design, order, names, back, extraPrice, onDesign }) {
   const refresh = async () => {
     setRefreshing(true);
     try {
+      if (doc.fromGallery) {
+        const { assets, chapterOf, missing } = await newInChoice(doc, chapterSettings.chapters);
+        if (assets.length) edit((d) => ({ ...d, assets: [...d.assets, ...assets], chapterOf: { ...d.chapterOf, ...chapterOf } }));
+        toast.success(assets.length ? (assets.length === 1 ? "נוספה תמונה אחת שהזוג בחר" : `נוספו ${assets.length} תמונות שהזוג בחר`) : "אין תמונות חדשות בבחירה של הזוג");
+        if (missing) toast.warning(`לא נמצאו ב-Drive: ${missing} מהתמונות שבבחירה`);
+        setRefreshing(false);
+        return;
+      }
       const { assets, skipped: sk } = await listFolderImages(design.drive_folder_id);
       setSkipped(sk);
       const known = new Set(doc.assets.map((a) => a.id));

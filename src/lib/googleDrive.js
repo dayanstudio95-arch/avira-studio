@@ -7,6 +7,7 @@
 //     "no-referrer"; sent with our site as referrer Google refuses the image.
 //   - originals: files/<id>?alt=media&key=… (needs our referrer for the key) ~2s per 10–19MB.
 import { cameraOf } from "./albumDesign";
+import { withRetry } from "./netRetry";
 
 const KEY = import.meta.env?.VITE_GOOGLE_API_KEY; // `?.` so the pure helpers load in node tests
 const API = "https://www.googleapis.com/drive/v3/files";
@@ -23,10 +24,63 @@ export function parseFolderId(input) {
 
 const SUPPORTED = new Set(["image/jpeg", "image/png"]);
 
+const FILE_FIELDS = "id,name,mimeType,size,imageMediaMetadata(width,height,rotation,time)";
+
+function assetOf(f) {
+  const meta = f.imageMediaMetadata || {};
+  const turned = meta.rotation === 1 || meta.rotation === 3;
+  return {
+    id: f.id,
+    name: f.name,
+    w: turned ? meta.height : meta.width,
+    h: turned ? meta.width : meta.height,
+    time: meta.time || null,
+    size: Number(f.size) || 0,
+    camera: cameraOf(f.name),
+  };
+}
+
+// The same for single files, by their ids (a couple's choice in their gallery, albumFromChoice.js), a few at a time.
+// → { assets, missing: [id] } (missing = deleted, not shared, or not JPG / PNG). Anything else throws: a sketch
+// without some of the photos would look whole.
+export async function readDriveFiles(ids, { onProgress = null, atOnce = 8 } = {}) {
+  if (!KEY) throw new Error("חסר מפתח Google במערכת (VITE_GOOGLE_API_KEY)");
+  const found = new Map();
+  const missing = [];
+  const queue = [...ids];
+  let done = 0;
+  const readOne = async (id) => {
+    const res = await fetch(`${API}/${id}?fields=${encodeURIComponent(FILE_FIELDS)}&key=${KEY}`);
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) {
+      if (SUPPORTED.has(body.mimeType)) found.set(id, assetOf(body));
+      else missing.push(id);
+      return;
+    }
+    if (res.status === 404) {
+      missing.push(id);
+      return;
+    }
+    const e = new Error(`שגיאה מגוגל דרייב (${res.status}). נסו שוב בעוד דקה.`);
+    e.status = res.status;
+    e.transient = /ratelimit|quotaexceeded|backenderror/i.test(body?.error?.errors?.[0]?.reason || "");
+    throw e;
+  };
+  const worker = async () => {
+    while (queue.length) {
+      const id = queue.shift();
+      await withRetry(() => readOne(id));
+      onProgress?.(++done, ids.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(atOnce, ids.length) }, worker));
+  return { assets: ids.map((id) => found.get(id)).filter(Boolean), missing };
+}
+
 // → { assets, skipped: [{ name, reason }] }. Throws an Error with a Hebrew message.
 export async function listFolderImages(folderId) {
   if (!KEY) throw new Error("חסר מפתח Google במערכת (VITE_GOOGLE_API_KEY)");
-  const fields = "nextPageToken,files(id,name,mimeType,size,imageMediaMetadata(width,height,rotation,time))";
+  const fields = `nextPageToken,files(${FILE_FIELDS})`;
   const files = [];
   let pageToken = "";
   do {
@@ -52,17 +106,7 @@ export async function listFolderImages(folderId) {
       skipped.push({ name: f.name, reason: /heic|heif/i.test(f.mimeType + f.name) ? "HEIC — צריך לייצא כ-JPG" : "לא JPG/PNG" });
       continue;
     }
-    const meta = f.imageMediaMetadata || {};
-    const turned = meta.rotation === 1 || meta.rotation === 3;
-    assets.push({
-      id: f.id,
-      name: f.name,
-      w: turned ? meta.height : meta.width,
-      h: turned ? meta.width : meta.height,
-      time: meta.time || null,
-      size: Number(f.size) || 0,
-      camera: cameraOf(f.name),
-    });
+    assets.push(assetOf(f));
   }
   if (!assets.length && !skipped.length) throw new Error("התיקייה ריקה");
   return { assets, skipped };

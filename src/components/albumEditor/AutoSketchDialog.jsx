@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X, Sparkles, ChevronUp, ChevronDown } from "lucide-react";
-import { autoLayout, applyPreset, OPENING_TEMPLATE, autoLayoutByChapters } from "@/lib/albumAutoLayout";
+import { autoLayout, applyPreset, openingLayouts, placeOpening, autoLayoutByChapters } from "@/lib/albumAutoLayout";
 import { chapterSections, planPages, shapeCounts, IMPORTANCE, DEFAULT_PER_PAGE } from "@/lib/albumChapters";
 import { getTemplate, cellRects, textRect } from "@/lib/albumTemplates";
 import { loadPresets } from "@/lib/albumStudioSettings";
@@ -8,19 +8,20 @@ import { sortAssets, PAGE_BASELINE } from "@/lib/albumDesign";
 import { assetSrc } from "@/lib/albumAssets";
 
 // "✨ סקיצה אוטומטית" (2026-10-08, the owner's flow):
-//   1. how many photos on the opening page (1–3);
-//   2. pick those photos (usually the couple from the outdoor shoot — not the first of the day) and
-//      how many pages → "צור סקיצה". The picked photos fill the opening and don't repeat later;
-//      everything else is laid out in shooting order. The current sketch is snapshotted first
-//      (היסטוריה) and the whole thing is one ⌘Z away.
-// byChapters (2026-11-05, "📑 סקיצה לפי פרקים" — replaced "סקיצה לפי תוויות"): a third step plans the pages of each
+//   pick the opening's photos (1–3, the couple from the outdoor shoot — not the first of the day) and how many pages →
+//   "צור סקיצה". The opening's layout follows the photos (2026-12-29, the owner's rule: landscape + portrait = three
+//   quarters of the spread, two portraits or one landscape = half; the names and the date on the rest), and another one
+//   can be chosen. The picked photos don't repeat later; everything else is laid out in shooting order. The current
+//   sketch is snapshotted first (היסטוריה) and the whole thing is one ⌘Z away.
+// byChapters (2026-11-05, "📑 סקיצה לפי פרקים" — replaced "סקיצה לפי תוויות"): a second step plans the pages of each
 // chapter marked in the bank (albumChapters.planPages: count, shape, importance; 30 pages for 150 photos, extra pages
 // with their price above that) — each chapter on its own pages, photos of two chapters never share a page.
 export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = false, chapters = [], perPage = DEFAULT_PER_PAGE, onImportance = null, extraPrice = 0 }) {
   const [step, setStep] = useState(1);
-  const [openingCount, setOpeningCount] = useState(2);
   const [picked, setPicked] = useState([]);
-  const [tab, setTab] = useState("all");
+  const [layout, setLayout] = useState(null); // the opening's layout chosen by hand; null = the one that suits the photos
+  // the opening photos are looked for by chapter — "צילומי חוץ" first
+  const [tab, setTab] = useState(() => (byChapters && Object.values(doc.chapterOf || {}).includes("outdoor") && chapters.some((c) => c.id === "outdoor") ? "outdoor" : "all"));
   const [spreads, setSpreads] = useState(PAGE_BASELINE);
   const [presets, setPresets] = useState([]);
   const [presetId, setPresetId] = useState("");
@@ -42,52 +43,40 @@ export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = f
   const n = preset ? preset.pages.length : Math.max(2, Math.min(80, Number(spreads) || PAGE_BASELINE));
   const title = doc.pages.find((p) => p.title)?.title || null;
   const chapterOf = doc.chapterOf || {};
-  // step 2: the opening photos can be looked for by chapter (usually in "צילומי חוץ")
   const chapterTabs = byChapters ? chapters.filter((c) => Object.values(chapterOf).includes(c.id)).map((c) => ({ id: c.id, label: c.label })) : [];
   const shown = tab === "all" ? sorted : sorted.filter((a) => chapterOf[a.id] === tab);
-  const totalSteps = byChapters ? 3 : 2;
+  const pickedPhotos = picked.map((id) => sorted.find((a) => a.id === id)).filter(Boolean);
+  const layouts = openingLayouts(pickedPhotos);
+  const openingTemplate = layouts.includes(layout) ? layout : layouts[0];
+  const opening = { openingCount: picked.length, openingIds: picked, openingTemplate };
 
   const build = () => {
     if (preset) {
       const r = applyPreset(sorted.filter((a) => !picked.includes(a.id)), preset, { title });
-      // the preset's opening gets the picked photos
-      const first = r.pages[0];
-      if (first?.title) first.slots = first.slots.map((s, i) => (picked[i] ? { ...s, assetId: picked[i] } : s));
+      // the preset's opening gets the picked photos, in the layout that suits them
+      if (r.pages[0]?.title) r.pages[0] = autoLayout(sorted, { spreads: 2, title, ...opening }).pages[0];
       return r;
     }
-    return autoLayout(sorted, { spreads: n, title, openingCount, openingIds: picked });
+    return autoLayout(sorted, { spreads: n, title, ...opening });
   };
 
-  const toggle = (id) =>
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= openingCount ? [...p.slice(1), id] : [...p, id]));
+  const toggle = (id) => {
+    setLayout(null);
+    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : p.length >= MAX_OPENING ? [...p.slice(1), id] : [...p, id]));
+  };
 
   const hasWork = doc.pages.some((p) => p.slots.some((s) => s.assetId));
   const avg = (sorted.length - picked.length) / Math.max(1, n - 1);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={onClose}>
-      <div className={`max-h-[92vh] w-full space-y-4 overflow-y-auto rounded-2xl border border-white/10 bg-[#0B1529] p-5 text-slate-200 ${step === 2 ? "max-w-7xl" : step === 3 ? "max-w-2xl" : "max-w-md"}`} onClick={(e) => e.stopPropagation()} dir="rtl">
+      <div className={`max-h-[92vh] w-full space-y-4 overflow-y-auto rounded-2xl border border-white/10 bg-[#0B1529] p-5 text-slate-200 ${step === 2 ? "max-w-2xl" : "max-w-7xl"}`} onClick={(e) => e.stopPropagation()} dir="rtl">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-lg font-semibold text-white"><Sparkles className="h-5 w-5 text-amber-300" /> {byChapters ? "סקיצה לפי פרקים" : "סקיצה אוטומטית"}</div>
           <button type="button" onClick={onClose} className="text-slate-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
 
-        {step === 1 ? (
-          <>
-            <div className="text-sm text-slate-400">
-              <b className="text-white">שלב 1 מתוך {totalSteps} — דף הפתיחה.</b> כמה תמונות בדף הראשון? בשלב הבא בוחרים אותן (למשל הזוג מצילומי החוץ), והשאר מסודר לבד לפי סדר הצילום.
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[1, 2, 3].map((k) => (
-                <button key={k} type="button" onClick={() => { setOpeningCount(k); setPicked((p) => p.slice(0, k)); }} className={`space-y-1 rounded-lg border-2 p-2 text-xs ${openingCount === k ? "border-amber-400 bg-amber-400/10" : "border-white/10 hover:border-white/30"}`}>
-                  <OpeningThumb templateId={OPENING_TEMPLATE[k]} />
-                  <div>{k} {k === 1 ? "תמונה" : "תמונות"}</div>
-                </button>
-              ))}
-            </div>
-            <button type="button" onClick={() => setStep(2)} className="h-11 w-full rounded-lg bg-amber-400 font-bold text-gray-900 hover:bg-amber-500">המשך — בחירת התמונות</button>
-          </>
-        ) : step === 3 ? (
+        {step === 2 ? (
           <ChapterPlanner
             sorted={sorted}
             chapterOf={chapterOf}
@@ -95,18 +84,19 @@ export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = f
             perPage={perPage}
             picked={picked}
             title={title}
-            openingCount={openingCount}
+            opening={opening}
+            weddingOrder={Boolean(doc.fromGallery)}
             extraPrice={extraPrice}
             hasWork={hasWork}
             onImportance={onImportance}
-            onBack={() => setStep(2)}
+            onBack={() => setStep(1)}
             onApply={onApply}
           />
         ) : (
           <>
             <div className="text-sm text-slate-400">
-              <b className="text-white">שלב 2 מתוך {totalSteps} — בחרו {openingCount === 1 ? "תמונה אחת" : `${openingCount} תמונות`} לדף הפתיחה</b> (לחיצה = בחירה, המספר = הסדר).
-              הן לא יופיעו שוב בהמשך האלבום.
+              <b className="text-white">{byChapters ? "שלב 1 מתוך 2 — " : ""}בחרו תמונות לדף הפתיחה, עם השמות והתאריך</b> (לחיצה = בחירה). אחת לרוחב ואחת לאורך, שתיים לאורך, או אחת לרוחב.
+              הפריסה מתאימה את עצמה, והתמונות לא יופיעו שוב בהמשך האלבום.
             </div>
             {chapterTabs.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
@@ -131,6 +121,20 @@ export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = f
               </div>
               <PreviewPane asset={hovered || sorted.find((a) => a.id === picked[picked.length - 1]) || null} pickedIndex={hovered ? picked.indexOf(hovered.id) : picked.length - 1} onToggle={toggle} />
             </div>
+            <div className="flex min-h-[86px] flex-wrap items-center gap-3 rounded-lg bg-white/[0.04] p-3 text-sm" data-testid="opening-layouts">
+              {layouts.length === 0 ? (
+                <span className="text-slate-400">כאן תופיע הפריסה של דף הפתיחה, אחרי שבוחרים תמונה.</span>
+              ) : (
+                <>
+                  <span className="text-slate-300">דף הפתיחה:</span>
+                  {layouts.map((id) => (
+                    <button key={id} type="button" onClick={() => setLayout(id)} aria-pressed={openingTemplate === id} data-testid={`opening-${id}`} className={`w-44 rounded-lg border-2 p-1 ${openingTemplate === id ? "border-amber-400 bg-amber-400/10" : "border-white/10 hover:border-white/30"}`}>
+                      <OpeningThumb templateId={id} photos={pickedPhotos} />
+                    </button>
+                  ))}
+                </>
+              )}
+            </div>
             {!byChapters && <div className="flex flex-wrap items-end gap-3 rounded-lg bg-white/[0.04] p-3 text-sm">
               {presets.length > 0 && (
                 <label className="min-w-[200px] flex-1">
@@ -154,14 +158,14 @@ export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = f
             </div>}
             {hasWork && !byChapters && <div className="text-xs text-amber-200">⚠️ הסקיצה הנוכחית תוחלף. היא נשמרת בהיסטוריה, ואפשר גם לבטל עם ⌘Z.</div>}
             <div className="flex gap-2">
-              <button type="button" onClick={() => setStep(1)} className="h-11 rounded-lg border border-white/15 px-4 text-sm hover:bg-white/5">חזרה</button>
               <button
                 type="button"
-                disabled={picked.length !== openingCount}
-                onClick={() => (byChapters ? setStep(3) : onApply(build().pages))}
+                disabled={!picked.length}
+                data-testid="opening-next"
+                onClick={() => (byChapters ? setStep(2) : onApply(build().pages))}
                 className="h-11 flex-1 rounded-lg bg-amber-400 font-bold text-gray-900 hover:bg-amber-500 disabled:opacity-40"
               >
-                {picked.length === openingCount ? (byChapters ? "המשך — כמה דפים לכל פרק" : "צור סקיצה") : `בחרו עוד ${openingCount - picked.length} ${openingCount - picked.length === 1 ? "תמונה" : "תמונות"}`}
+                {!picked.length ? "בחרו תמונה לדף הפתיחה" : byChapters ? "המשך — כמה דפים לכל פרק" : "צור סקיצה"}
               </button>
             </div>
           </>
@@ -171,13 +175,18 @@ export default function AutoSketchDialog({ doc, onClose, onApply, byChapters = f
   );
 }
 
-function OpeningThumb({ templateId }) {
+const MAX_OPENING = 3;
+
+function OpeningThumb({ templateId, photos }) {
   const t = getTemplate(templateId);
+  const placed = placeOpening(templateId, photos);
   const text = textRect(t);
   return (
     <div className="relative w-full overflow-hidden rounded bg-white" style={{ aspectRatio: "80 / 30" }} dir="ltr">
       {cellRects(t).map((r, i) => (
-        <span key={i} className="absolute bg-slate-400" style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }} />
+        <span key={i} className="absolute overflow-hidden bg-slate-400" style={{ left: `${r.x}%`, top: `${r.y}%`, width: `${r.w}%`, height: `${r.h}%` }}>
+          {placed[i] && <img src={assetSrc(placed[i], 300)} referrerPolicy="no-referrer" alt="" className="h-full w-full object-cover" />}
+        </span>
       ))}
       {text && <span className="absolute flex items-center justify-center text-[7px] tracking-widest text-slate-500" style={{ left: `${text.x}%`, top: `${text.y}%`, width: `${text.w}%`, height: `${text.h}%` }}>A &amp; B</span>}
     </div>
@@ -213,12 +222,16 @@ const IMPORTANCE_LOOK = {
   low: "border-white/15 bg-white/[0.04] text-slate-300",
 };
 
-// Step 3 of "סקיצה לפי פרקים": the chapters in shooting order (↑ ↓ to change), each with its photos, shapes,
+// Step 2 of "סקיצה לפי פרקים": the chapters in shooting order — in the studio's own order for a sketch made from the
+// couple's choice, where the gallery's sets are the chapters (↑ ↓ to change), each with its photos, shapes,
 // importance and pages. Importance is the studio's (saved for the next albums too); − / + fixes one chapter's pages
 // for this album and the others even out. Over 150 photos → extra pages, with the price; "לדחוס ל-30" undoes that.
-function ChapterPlanner({ sorted, chapterOf, chapters, perPage, picked, title, openingCount, extraPrice, hasWork, onImportance, onBack, onApply }) {
+function ChapterPlanner({ sorted, chapterOf, chapters, perPage, picked, title, opening, weddingOrder, extraPrice, hasWork, onImportance, onBack, onApply }) {
   const all = useMemo(() => chapterSections(sorted, chapterOf, chapters, { skip: picked }), [sorted, chapterOf, chapters, picked]);
-  const [order, setOrder] = useState(() => all.map((x) => x.id ?? "_loose"));
+  const [order, setOrder] = useState(() => {
+    const at = (x) => (x.id ? chapters.findIndex((c) => c.id === x.id) : chapters.length);
+    return (weddingOrder ? [...all].sort((a, b) => at(a) - at(b)) : all).map((x) => x.id ?? "_loose");
+  });
   const [includeLoose, setIncludeLoose] = useState(true);
   const [looseImportance, setLooseImportance] = useState("low");
   const [overrides, setOverrides] = useState({}); // sectionKey → pages
@@ -249,12 +262,12 @@ function ChapterPlanner({ sorted, chapterOf, chapters, perPage, picked, title, o
     else onImportance?.(x.id, imp);
   };
   const build = () =>
-    onApply(autoLayoutByChapters(sorted, { title, openingCount, openingIds: picked, sections: sections.map((x) => ({ label: x.label, photos: x.photos })), pages: plan.pages }).pages);
+    onApply(autoLayoutByChapters(sorted, { title, ...opening, sections: sections.map((x) => ({ label: x.label, photos: x.photos })), pages: plan.pages }).pages);
 
   return (
     <>
       <div className="text-sm text-slate-400">
-        <b className="text-white">שלב 3 מתוך 3 — כמה דפים לכל פרק.</b> לפי כמות התמונות, הצורה שלהן והחשיבות (גבוהה = פחות תמונות בדף). החשיבות נשמרת גם לאלבומים הבאים. − / + = תיקון לאלבום הזה, והפרקים האחרים מתאזנים.
+        <b className="text-white">שלב 2 מתוך 2 — כמה דפים לכל פרק.</b> לפי כמות התמונות, הצורה שלהן והחשיבות (גבוהה = פחות תמונות בדף). החשיבות נשמרת גם לאלבומים הבאים. − / + = תיקון לאלבום הזה, והפרקים האחרים מתאזנים.
       </div>
       <div className="divide-y divide-white/5 rounded-lg bg-white/[0.03]" data-testid="chapter-planner">
         {listed.map((x, i) => {

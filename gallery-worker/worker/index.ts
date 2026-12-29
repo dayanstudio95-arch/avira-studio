@@ -11,6 +11,7 @@ import { addFacesChunk, FACE_CONSENT, FACE_SEARCHES_PER_HOUR, FACE_TOKEN_SECONDS
 import { DESIGN_BANK_LIMITS, DESIGNER_ROLES, designerGalleries, designerPhotos, pixelSize } from './albumDesigner';
 import { albumOpenAtCouple, albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, resetAlbum, saveSentAlbum, submitAlbum, unlockAlbum } from './albums';
 import { cleanCustom, MAX_ALBUM_BYTES, usedPhotos, type Album } from '../shared/album';
+import { rightTimes } from '../shared/wedding';
 import { accessOf, ensureGuestId, isStudioPreview, NO_ACCESS_VERSION, previewToken, requireView, rotateGuestId, studioCookieFor, thumbsToken, unlockCookie, viewerGallery, type Role } from './access';
 import { canGuide, cleanGuide, makeGuide, startAlbum } from '../shared/album-guide';
 import { cleanDesign, effectiveDesign } from '../shared/design';
@@ -1538,7 +1539,9 @@ const guideOn = (g: Gallery, films: FilmsStudio) => g.albumGuide === true || fil
 async function albumGuideOf(store: Store, g: Gallery) {
   try {
     const [films, doc] = await Promise.all([store.getFilmsStudio(g.tenantId), photoDoc(store, g)]);
-    const times = Object.fromEntries((doc?.data.items ?? []).filter((i) => !i.hidden && i.t).map((i) => [i.key, i.t!]));
+    // By the right clock: a camera left on summer time is an hour ahead of the others (§12קפא).
+    const shown = (doc?.data.items ?? []).filter((i) => !i.hidden);
+    const times = rightTimes(shown, doc?.data.sets ?? []);
     return { on: guideOn(g, films), times };
   } catch (e) {
     console.error('[films] album guide failed:', (e as Error).message);

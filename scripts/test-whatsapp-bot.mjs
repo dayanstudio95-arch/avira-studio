@@ -4157,6 +4157,62 @@ console.log('\n— PART 75: album group messages + list order —');
 }
 
 {
+  section('a sketch from the couple\'s choice: chapters from the sets, the right clock, the opening by shape (2026-12-29, §12קפא)');
+  const fc = await loadModule('src/lib/albumFromChoice.js', 'fc181');
+  const ch = await loadModule('src/lib/albumChapters.js', 'ch181');
+  const al = await loadModule('src/lib/albumAutoLayout.js', 'al181');
+  const C = ch.DEFAULT_CHAPTERS;
+  check('a set → the studio\'s chapter: his own name first, then what the name speaks of', [
+    fc.chapterForSet('מסיבה', C), fc.chapterForSet('טקס חופה', C), fc.chapterForSet('הכנות', C), fc.chapterForSet('טיזר', C), fc.chapterForSet('סבתא', C),
+    fc.chapterForSet('סבתא', [...C, { id: 'c_1', label: 'סבתא' }]), fc.chapterForSet('מסיבה', C.filter((c) => c.id !== 'dancing')),
+  ], ['dancing', 'chuppah', 'prep', null, null, 'c_1', null]);
+
+  const sets = [['s0', 'טיזר'], ['s1', 'התארגנות'], ['s2', 'צילומי חוץ'], ['s3', 'משפחות'], ['s4', 'טקס חופה'], ['s5', 'מסיבה'], ['s8', 'בחירת אלבום']].map(([id, name]) => ({ id, name }));
+  const day = (hhmm) => Date.parse(`2026-12-16T${hhmm}:00Z`);
+  let k = 0;
+  const shoot = (cam, set, start, n, off = 0) => Array.from({ length: n }, (_, i) => ({ key: `k${++k}`, name: `${cam}-${k}.jpg`, set, t: start + i * 60000 + off * 3600000, ar: i % 4 ? 0.667 : 1.5, ref: `g:drive_file_${String(k).padStart(4, '0')}` }));
+  const items = [
+    ...shoot('AVIRA-E', 's3', day('18:50'), 70, 1), ...shoot('AVIRA-E', 's4', day('20:52'), 25, 1), ...shoot('AVIRA-E', 's5', day('21:35'), 120, 1),
+    ...shoot('AVIRA-H', 's4', day('20:50'), 25), ...shoot('AVIRA-H', 's5', day('21:30'), 90),
+    ...shoot('AVIRA', 's1', day('13:30'), 60), ...shoot('AVIRA', 's2', day('15:30'), 40),
+  ];
+  const outdoor = items.filter((i) => i.set === 's2');
+  const teaser = [{ ...outdoor[5], key: 'tz1', name: 'AVIRA-T-1.jpg', set: 's0', ref: 'g:drive_teaser_01' }, { ...outdoor[6], key: 'tz2', name: 'AVIRA-T-2.jpg', set: 's0', ref: 'g:drive_teaser_02' }];
+  const product = { key: 'pr1', name: '1.png', set: 's8', ar: 1.5, ref: 'g:drive_product_1' };
+  const every = items.filter((_, i) => i % 3 === 0 || items[i] === outdoor[5]);
+  const elsewhere = every[0];
+  const data = { sets, items: [...items.map((i) => (i === elsewhere ? { ...i, ref: 'p:/dropbox/x.jpg' } : i)), ...teaser, product], favorites: [...every.map((i) => i.key), 'tz1', 'tz2', 'pr1', 'gone'] };
+  const choice = fc.readChoice(data, C);
+  const idOf = (i) => i.ref.slice(2);
+  const wantIds = [...every.filter((i) => i !== elsewhere).map(idOf), ...(every.includes(outdoor[6]) ? [] : ['drive_teaser_02'])].sort();
+  check('every heart once: not the teaser copy beside its own photo, not an album product; a teaser photo goes to its chapter', [
+    choice.photos.map((p) => p.id).sort().join() === wantIds.join(), choice.notInDrive, choice.cameraOffsets, choice.photos.find((p) => p.id === 'drive_teaser_02')?.chapterId || 'its own photo', choice.photos.every((p) => p.chapterId),
+  ], [true, 1, { 'AVIRA-E': -60 }, every.includes(outdoor[6]) ? 'its own photo' : 'outdoor', true]);
+
+  const stamp = (t) => new Date(t).toISOString().slice(0, 19).replace('T', ' ').replace(/-/g, ':');
+  const byId = Object.fromEntries([...items, ...teaser].map((i) => [idOf(i), i]));
+  const assets = choice.photos.map((p) => ({ id: p.id, name: p.name, w: byId[p.id].ar > 1 ? 6000 : 4000, h: byId[p.id].ar > 1 ? 4000 : 6000, time: stamp(byId[p.id].t), camera: byId[p.id].name.replace(/-\d+\.jpg$/, '') }));
+  const doc = fc.docFromChoice({ choice, assets, names: 'לידור ודורין', date: '2026-12-16', galleryId: 'g1' });
+  const secs = ch.chapterSections(doc.assets, doc.chapterOf, C);
+  const chuppah = secs.find((x) => x.id === 'chuppah').photos;
+  check('the design: chapters in the day\'s order, two cameras of the chuppah together, names and date on the opening', [
+    secs.map((x) => x.id), new Set(chuppah.slice(0, 8).map((a) => a.camera)).size, doc.pages.length, doc.pages[0].title.names, doc.pages[0].title.date, doc.fromGallery, doc.pages.some((p) => p.slots.some((x) => x.assetId)),
+  ], [['prep', 'outdoor', 'families', 'chuppah', 'dancing'], 2, 30, 'לידור & דורין', '16.12.2026', 'g1', false]);
+  check('what was done to the clock, in words', [fc.clockNote({ 'AVIRA-E': -60 }), fc.clockNote({ A: 120 }), fc.clockNote({})], ['השעון של AVIRA-E תוקן: שעה אחורה', 'השעון של A תוקן: שעתיים קדימה', '']);
+
+  const P = (id) => ({ id, w: 4000, h: 6000 });
+  const L = (id) => ({ id, w: 6000, h: 4000 });
+  const rest = Array.from({ length: 20 }, (_, i) => P(`r${i}`));
+  const open = (photos, more = {}) => {
+    const pg = al.autoLayoutByChapters([...photos, ...rest], { openingCount: photos.length, openingIds: photos.map((p) => p.id), sections: [{ label: 'x', photos: rest }], pages: [4], ...more }).pages[0];
+    return `${pg.templateId}:${pg.slots.map((x) => x.assetId).join()}`;
+  };
+  check('the opening follows its photos: landscape + portrait = 75%, two portraits = 50%, one landscape = 50%', [
+    open([L('l'), P('p')]), open([P('p'), L('l')]), open([P('a'), P('b')]), open([L('l')]), open([P('a'), P('b')], { openingTemplate: 't-b' }),
+  ], ['t-b:l,p', 't-e:p,l', 't-a:a,b', 't-c:l', 't-b:a,b']);
+}
+
+{
   section('payments: one event\'s "שילמתי", and the screenshot sent later for an event marked "שולם" (2026-11-06)');
   const pm = await loadModule('src/lib/staffPaymentMessages.js', 'pm87');
   check('the day a mark was made, in Israel (late UTC evening is the next day there); tracking starts 1/10/26', [

@@ -3,19 +3,21 @@
 // many photos it has, their shape, and how important the chapter is (more important = fewer photos on a page).
 // Decided with the owner:
 //   - his chapters, in his order, each with an importance (the list is the studio's and can grow);
-//   - photos per page by importance: high ≈ 3.5, medium 5, low 7 — 150 photos ≈ 30 pages with the opening;
+//   - photos per page by importance: high ≈ 4.2, medium 5.3, low 7 — 150 photos ≈ 30 pages with the opening. Learned
+//     from the studio's finished sketches (2026-12-29, §12קפא): outdoor 4.3 a page, chuppah 4.2, prep 5, families 5.5,
+//     dancing 6.9 (it was 3.5 / 5 / 7, with families high and the chuppah medium);
 //   - more photos than the 150 the couple paid for → extra pages (one per 5 photos), with the price; "לדחוס" keeps 30.
 // Pure: the doc keeps `chapterOf` ({ assetId: chapterId }); the list and the numbers are in app_settings.
 
 export const DEFAULT_CHAPTERS = [
-  { id: "prep", label: "התארגנות", importance: "low" },
+  { id: "prep", label: "התארגנות", importance: "mid" },
   { id: "outdoor", label: "צילומי חוץ", importance: "high" },
   { id: "venue", label: "אולם", importance: "low" },
-  { id: "families", label: "משפחות", importance: "high" },
-  { id: "chuppah", label: "טקס חופה", importance: "mid" },
+  { id: "families", label: "משפחות", importance: "mid" },
+  { id: "chuppah", label: "טקס חופה", importance: "high" },
   { id: "dancing", label: "ריקודים", importance: "low" },
 ];
-export const DEFAULT_PER_PAGE = { high: 3.5, mid: 5, low: 7 };
+export const DEFAULT_PER_PAGE = { high: 4.2, mid: 5.3, low: 7 };
 export const IMPORTANCE = [
   { id: "low", label: "נמוכה" },
   { id: "mid", label: "בינונית" },

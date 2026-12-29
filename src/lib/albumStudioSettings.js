@@ -90,14 +90,19 @@ export function parseChapterSettings(value) {
   return { chapters: chapters.length ? chapters : DEFAULT_CHAPTERS, perPage };
 }
 
+export async function loadChapterSettings() {
+  const rows = await base44.entities.AppSetting.filter({ key: CHAPTERS_KEY });
+  return parseChapterSettings(rows?.[0]?.value);
+}
+
 export function useChapterSettings() {
   const [state, setState] = useState({ chapters: DEFAULT_CHAPTERS, perPage: DEFAULT_PER_PAGE, loaded: false });
   const current = useRef(state);
   current.current = state;
   useEffect(() => {
     let alive = true;
-    base44.entities.AppSetting.filter({ key: CHAPTERS_KEY })
-      .then((rows) => alive && setState({ ...parseChapterSettings(rows?.[0]?.value), loaded: true }))
+    loadChapterSettings()
+      .then((v) => alive && setState({ ...v, loaded: true }))
       .catch(() => alive && setState((s) => ({ ...s, loaded: true })));
     return () => {
       alive = false;
