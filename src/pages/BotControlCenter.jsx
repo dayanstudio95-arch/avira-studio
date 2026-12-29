@@ -347,7 +347,7 @@ export default function BotControlCenter() {
           >
             <div>
               <Label className="text-gray-300">אילו פרטים חייבים להיות ידועים לפני שנשלח מחירון?</Label>
-              {help("פחות פרטים = מחירון מהר יותר, פולו-אפ עם פחות מידע. לפחות פרט אחד.")}
+              {help("פחות פרטים = מחירון מהר יותר, פולו-אפ עם פחות מידע. לפחות פרט אחד. טווח מוזמנים (220-250) הוא תשובה מלאה, ועל הכמות הבוט שואל שוב פעם אחת לכל היותר — אחרי זה המחירון יוצא גם בלעדיה.")}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {LEAD_FIELDS.map((f) => {
                   const on = required.includes(f.key);

@@ -162,13 +162,13 @@ export default function ContactPanel({
         <p className="-mt-3 text-[11px] text-gray-500">נפתח טופס עם מה שהבוט אסף. נכנס לדף הלידים רק אחרי "שמור".</p>
       )}
 
-      {(c.coupleNames || c.eventDate || c.venue || c.guestCount) && !linked && (
+      {(c.coupleNames || c.eventDate || c.venue || c.guestCount || c.guestCountText) && !linked && (
         <section className="space-y-1 text-sm text-gray-300">
           <h3 className="text-xs font-semibold text-gray-500">מה הבוט אסף</h3>
           {c.coupleNames && <div>שמות: {c.coupleNames}</div>}
           {c.eventDate && <div>תאריך: {new Date(c.eventDate).toLocaleDateString("he-IL")}</div>}
           {c.venue && <div>מקום: {c.venue}</div>}
-          {c.guestCount && <div>מוזמנים: {c.guestCount}</div>}
+          {(c.guestCountText || c.guestCount) && <div>מוזמנים: {c.guestCountText || c.guestCount}</div>}
         </section>
       )}
 

@@ -285,7 +285,7 @@ section('merge — a later answer must never erase an earlier one');
   const stored = { coupleNames: 'יעל ואורי', eventDate: null, venue: 'גן ורדים', guestCount: null };
   const incoming = { coupleNames: null, eventDate: '2027-06-05', venue: null, guestCount: 250 };
   check('fills gaps without overwriting', mergeDetails(stored, incoming), {
-    coupleNames: 'יעל ואורי', eventDate: '2027-06-05', venue: 'גן ורדים', guestCount: 250,
+    coupleNames: 'יעל ואורי', eventDate: '2027-06-05', venue: 'גן ורדים', guestCount: 250, guestText: null,
   });
   check(
     'a stored value wins over a new one',
@@ -5066,9 +5066,9 @@ console.log('\n— PART 75: album group messages + list order —');
   section('bot: guest count read right (2026-12-08, Liraz)');
   const lx = await loadModule('supabase/functions/_shared/whatsappLeadExtract.ts', 'leadextract_guests');
   const answers = ['680', '600 מוזמנים', 'כ-300', 'בערך 250 איש', '350מוזמנים', '1,200', '‏680‏', '400 אורחים.', ' 300 '];
-  check('a plain guest-count answer is read without the AI', answers.map(lx.readGuestCountAnswer), [680, 600, 300, 250, 350, 1200, 680, 400, 300]);
-  const notAnswers = ['680 מוזמנים מעריכים 450-500 אורחים', '18.11.27', '2', 'מה?', '', null, 'אני אבדוק ואחזור', '300-400', 'עדן על המים 300'];
-  check('anything else goes to the AI (null here)', notAnswers.map(lx.readGuestCountAnswer), notAnswers.map(() => null));
+  check('a plain guest-count answer is read without the AI', answers.map((a) => lx.readGuestCountAnswer(a)?.count), [680, 600, 300, 250, 350, 1200, 680, 400, 300]);
+  const notAnswers = ['18.11.27', '10/12', '2', 'מה?', '', null, 'אני אבדוק ואחזור', 'כתבתי', '12/2027', 'עדן על המים 300'];
+  check('anything else goes to the AI (null here)', notAnswers.map((a) => lx.readGuestCountAnswer(a)), notAnswers.map(() => null));
   check('the AI is told what the bot asked — names only, then the answer', [
     lx.withQuestion('680', ['guestCount']),
     lx.withQuestion('680', []),
@@ -5080,6 +5080,40 @@ console.log('\n— PART 75: album group messages + list order —');
     '680',
     'הסטודיו שאל את הלקוח: השמות שלכם, כמה מוזמנים?\nתשובת הלקוח:\nלירז ואלמוג\n680',
   ]);
+  // Ranges (2026-12-29, the owner): what 9 couples really wrote, and were asked again.
+  const range = (t) => { const r = lx.findGuestRange(t); return r && [r.count, r.text]; };
+  check('a range inside a whole message is a full answer', [
+    'רומי ויהונתן\n18.8.27\nקולוניה רחובות\n400-450 שיגיעו',
+    'אשמח לקבל הצעת מחיר לחתונה ב18.8.27 בקולוניה ברחובות, בין 400-450 אורחים',
+    'סימונה סופיצאייב ודניאל חזן\n1.6.2027\nהרמוניה בגן\nבערךך 450-550 מוזמנים',
+    'אמילי סטלמך ואופק שרון\n19/9/27\nשבע בתל אביב\n220-250',
+    'נוי גלאם\nלידור לזימי\n\nבערך 200-250',
+    'בר ונועם סיטון\n20.5\nחוות עמק איילון\n200-250',
+    'שיר ואפרים \n16/4\nקולוניה ברחובות\n300-400',
+    'עדן ואושר\n24.11.2027\nעדיה - יבנה\n500-600',
+    'אביתר ונועה \n7.4.27\nחצר נצר \nסביבות 450-500',
+    'מתן הודיה \nבאר שבע \n550-500',
+    'לירז ואלמוג\n18.11.27\nעדן על המים \n680 מוזמנים מעריכים 450-500 אורחים',
+    'יעל ואורי / 5.6.27 / גן ורדים / בין 200 ל-300',
+    'תקווה וישראל\n14.4.27\nאשדוד\n600-700~',
+    'בערך 250/300 🙏',
+    'יש 850 מוזמנים בערך, יגיעו בין 500-600 לדעתי',
+  ].map(range), [[425, '400-450'], [425, '400-450'], [500, '450-550'], [235, '220-250'], [225, '200-250'], [225, '200-250'], [350, '300-400'], [550, '500-600'], [475, '450-500'], [525, '550-500'], [680, null], [250, '200-300'], [650, '600-700'], [275, '250-300'], [850, null]]);
+  check('a range as the whole answer', ['220-250', '200/250', 'בין 200 ל-300', '300 עד 500', 'בערך 450-550', '200 או 250', 'מ-200 עד 250', '50-70', '400-450 שיגיעו', '1,000-1,200', '22-250'].map((t) => lx.readGuestCountAnswer(t)?.text),
+    ['220-250', '200-250', '200-300', '300-500', '450-550', '200-250', '200-250', '50-70', '400-450', '1000-1200', '22-250']);
+  check('dates, hours, phones and prices are never a guest range', [
+    '18/11/27', '18-11-2027', '2026-2027', 'ב-12/2027', '24/06', '10-11', 'בשעות 17:00-19:00', '052-833-7383', '050-1234567', 'תקציב 5000-6000', 'תקציב 3000-4000', '300-400 תמונות', '100-150 שקל', '100-150₪', '27.10-300', '📎 64b43321-d863-4204-a204-b6b053bb7cd8.jpg', '', null,
+  ].map(range), Array(18).fill(null));
+  check('the words stay with their number', [
+    lx.mergeDetails({ guestCount: 300 }, { ...lx.EMPTY_DETAILS, guestCount: 235, guestText: '220-250' }).guestText,
+    lx.mergeDetails({ guestCount: null, guestText: null }, { ...lx.EMPTY_DETAILS, guestCount: 235, guestText: '220-250' }).guestText,
+    lx.mergeDetails({ guestCount: 235, guestText: '220-250' }, lx.EMPTY_DETAILS).guestText,
+  ], [null, '220-250', '220-250']);
+  check('the guests are asked once: only them missing, and already asked', [
+    lx.guestsAskedEnough(['guestCount'], 'PARTIAL_DETAILS'), lx.guestsAskedEnough(['guestCount'], 'AWAITING_DETAILS'),
+    lx.guestsAskedEnough(['venue', 'guestCount'], 'PARTIAL_DETAILS'), lx.guestsAskedEnough([], 'PARTIAL_DETAILS'),
+  ], [true, false, false, false]);
+  check('someone who says it is off gets no price list', ['כבר סגרנו עם צלם', 'לא רלוונטי תודה', 'מצאנו צלם', 'כתבתי', 'עוד לא יודעים', 'סגרנו אולם'].map(lx.saysNotInterested), [true, true, true, false, false, false]);
   const liraz = { coupleNames: 'לירז ואלמוג', eventDate: '2027-11-18', venue: 'עדן על המים', guestCount: null };
   check('what is missing, by key (Liraz after her first answer: only the guests)', [
     lx.missingFieldKeys(liraz),
@@ -5097,6 +5131,9 @@ console.log('\n— PART 75: album group messages + list order —');
   try {
     const r = await lx.extractLeadDetails('680', 'test-key', new Date('2026-12-08T12:00:00Z'), { askedFor: ['guestCount'] });
     check('the extractor sends the question with the answer, and reads 680', [sent.messages[0].content, r.details.guestCount, r.failed], ['הסטודיו שאל את הלקוח: כמה מוזמנים?\nתשובת הלקוח:\n680', 680, false]);
+    globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: 'text', text: '{"couple_names":"א וב","event_date_raw":null,"venue":null,"guest_count":"200-300"}' }], stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    const words = await lx.extractLeadDetails('מאתיים עד שלוש מאות', 'test-key', new Date('2026-12-29T12:00:00Z'));
+    check('a range in words, as the AI returns it', [words.details.guestCount, words.details.guestText], [250, '200-300']);
     check('the prompt now says: invited over expected attendance', sent.system.includes('680 מוזמנים מעריכים 450-500 אורחים" -> 680'), true);
   } finally {
     globalThis.fetch = realFetch;

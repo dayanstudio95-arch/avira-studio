@@ -69,7 +69,8 @@ import {
   composeSends, enqueueDeferredSend, renderQuestion, type DeferredSendItem, type BotSettings,
 } from '../_shared/whatsappBotSend.ts';
 import {
-  extractLeadDetails, mergeDetails, missingFields, missingFieldKeys, readGuestCountAnswer, EMPTY_DETAILS, type ExtractResult,
+  extractLeadDetails, mergeDetails, missingFields, missingFieldKeys, readGuestCountAnswer,
+  guestsAskedEnough, saysNotInterested, GUESTS_UNKNOWN, EMPTY_DETAILS, type ExtractResult,
 } from '../_shared/whatsappLeadExtract.ts';
 import { classifyReply } from '../_shared/whatsappLeadTemperature.ts';
 import { recordAiOutcome, type AiFailure } from '../_shared/aiHealth.ts';
@@ -376,7 +377,7 @@ Deno.serve(async (req: Request) => {
     // ---- Conversation (create or fetch) -------------------------------------
     const { data: existingRows, error: convSelectError } = await supabase
       .from('whatsapp_conversations')
-      .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
+      .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, guest_count_text, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
       .eq('tenant_id', tenantId)
       .eq('chat_id', chatId)
       .limit(1);
@@ -400,7 +401,7 @@ Deno.serve(async (req: Request) => {
           matched_event_id: match.eventId,
           display_name: displayName,
         })
-        .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
+        .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, guest_count_text, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
         .single();
 
       if (insertConvError) {
@@ -409,7 +410,7 @@ Deno.serve(async (req: Request) => {
           // the other one created.
           const { data: raced } = await supabase
             .from('whatsapp_conversations')
-            .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
+            .select('id, contact_type, bot_enabled, display_name, state, bot_would_reply_at, couple_names, event_date, venue, guest_count, guest_count_text, lead_temperature, source, hot_alert_sent_at, matched_lead_id, contact_type_manual_at, archived_at, opted_out_at, return_at, return_notified_at')
             .eq('tenant_id', tenantId)
             .eq('chat_id', chatId)
             .limit(1);
@@ -736,13 +737,14 @@ Deno.serve(async (req: Request) => {
           aiOutcomes.push({ ok: !first.failed, error: first.error });
           if (!first.failed) {
             const merged = mergeDetails(
-              { coupleNames: conversation.couple_names, eventDate: conversation.event_date, venue: conversation.venue, guestCount: conversation.guest_count },
+              { coupleNames: conversation.couple_names, eventDate: conversation.event_date, venue: conversation.venue, guestCount: conversation.guest_count, guestText: conversation.guest_count_text },
               first.details
             );
             updates.couple_names = merged.coupleNames;
             updates.event_date = merged.eventDate;
             updates.venue = merged.venue;
             updates.guest_count = merged.guestCount;
+            updates.guest_count_text = merged.guestText;
           }
         } catch (e: any) {
           console.error('[whatsapp-webhook] first-message extraction failed:', e?.message || e);
@@ -879,14 +881,15 @@ Deno.serve(async (req: Request) => {
             eventDate: conversation.event_date,
             venue: conversation.venue,
             guestCount: conversation.guest_count,
+            guestText: conversation.guest_count_text,
           };
           const missingNow = missingFieldKeys(stored, flowSettings.requiredFields);
-          // Only the guest count missing and a plain number for an answer ("680", "600 מוזמנים") → read it directly,
+          // Only the guest count missing and a number or a range for an answer ("680", "220-250") → read it directly,
           // no AI (2026-12-08). Otherwise the model reads it, told what the bot's last question asked about.
           const directGuests = missingNow.length === 1 && missingNow[0] === 'guestCount' ? readGuestCountAnswer(bodyText) : null;
           let extracted: ExtractResult;
           if (directGuests !== null) {
-            extracted = { details: { ...EMPTY_DETAILS, guestCount: directGuests }, dateWarnings: [], failed: false };
+            extracted = { details: { ...EMPTY_DETAILS, guestCount: directGuests.count, guestText: directGuests.text }, dateWarnings: [], failed: false };
           } else {
             const apiKey = await loadAnthropicKey(supabase, tenantId);
             // In flow, the bot's last message (the greeting or a follow-up question) asked for exactly what is missing.
@@ -894,7 +897,9 @@ Deno.serve(async (req: Request) => {
             if ((bodyText || '').trim()) aiOutcomes.push({ ok: !extracted.failed, error: extracted.error });
           }
 
-          if (extracted.failed) {
+          // Asked for the guests once already and nothing else is missing: whatever they answered, not again.
+          const guestsOnly = guestsAskedEnough(missingNow, conversation.state);
+          if (extracted.failed && !guestsOnly) {
             // Per the plan: no second attempt. A retry at temperature 0 on the same
             // input is unlikely to differ, and a human beats a retry loop.
             updates.state = 'HANDED_OFF';
@@ -907,12 +912,17 @@ Deno.serve(async (req: Request) => {
             updates.event_date = merged.eventDate;
             updates.venue = merged.venue;
             updates.guest_count = merged.guestCount;
+            updates.guest_count_text = merged.guestText;
 
             // Only the details the studio marked as required (control centre).
-            const stillMissing = missingFields(merged, flowSettings.requiredFields);
+            const guestsUnknown = guestsAskedEnough(missingFieldKeys(merged, flowSettings.requiredFields), conversation.state);
+            if (guestsUnknown) updates.guest_count_text = GUESTS_UNKNOWN;
+            const stillMissing = guestsUnknown ? [] : missingFields(merged, flowSettings.requiredFields);
             const quietEnd = quietHold && flowQuietSettings ? nextQuietHoursEnd(flowQuietSettings) : null;
             const hold = quietHold && !!quietEnd;
-            if (lastAnswer && stillMissing.length > 0) {
+            if (guestsUnknown && saysNotInterested(bodyText)) {
+              updates.state = 'HANDED_OFF';
+            } else if (lastAnswer && stillMissing.length > 0) {
               // Still not complete after the last question the studio allows: a human takes it from here.
               updates.state = 'HANDED_OFF';
             } else if (quietHold && !quietEnd) {

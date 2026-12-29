@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
     if (!conversationId) return jsonResponse({ error: 'conversationId is required' }, { status: 400 });
     const { data: conv } = await service
       .from('whatsapp_conversations')
-      .select('id, tenant_id, display_name, couple_names, event_date, venue, guest_count, matched_lead_id, contact_type, ai_tag, ai_summary, ai_summary_at, lead_temperature')
+      .select('id, tenant_id, display_name, couple_names, event_date, venue, guest_count, guest_count_text, matched_lead_id, contact_type, ai_tag, ai_summary, ai_summary_at, lead_temperature')
       .eq('id', conversationId).maybeSingle();
     if (!conv || conv.tenant_id !== tenantId) return jsonResponse({ error: 'השיחה לא נמצאה' }, { status: 404 });
 
@@ -170,7 +170,7 @@ Deno.serve(async (req) => {
       `שמות: ${lead?.couple_names || conv.couple_names || conv.display_name || 'לא ידוע'}`,
       eventDate ? `תאריך האירוע: ${hebrewDate(eventDate)}${busy ? ` (כבר יש ביומן ${busy} אירועים בתאריך הזה — לא להבטיח זמינות, להגיד שנבדוק)` : ''}` : 'תאריך האירוע: לא ידוע',
       (lead?.venue_name || conv.venue) ? `אולם: ${lead?.venue_name || conv.venue}` : '',
-      conv.guest_count ? `מוזמנים: ${conv.guest_count}` : '',
+      (conv.guest_count_text || conv.guest_count) ? `מוזמנים: ${conv.guest_count_text || conv.guest_count}` : '',
       lead?.package_choice ? `חבילה שסומנה: ${lead.package_choice}${lead.final_price ? ` · מחיר בליד ${Number(lead.final_price).toLocaleString('en-US')} ₪` : ''}` : '',
       lead?.status ? `סטטוס ליד: ${lead.status}` : '',
       lead?.notes ? `הערות: ${String(lead.notes).slice(0, 300)}` : '',

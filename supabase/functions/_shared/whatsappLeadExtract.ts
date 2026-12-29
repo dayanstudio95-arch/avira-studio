@@ -138,22 +138,26 @@ export interface LeadDetails {
   eventDate: string | null;   // ISO, or null
   venue: string | null;
   guestCount: number | null;
+  /** The count as written when it isn't one number: "220-250" (0130). */
+  guestText: string | null;
 }
 
 export const EMPTY_DETAILS: LeadDetails = {
-  coupleNames: null, eventDate: null, venue: null, guestCount: null,
+  coupleNames: null, eventDate: null, venue: null, guestCount: null, guestText: null,
 };
 
 const SYSTEM_PROMPT = `אתה מחלץ פרטי אירוע מהודעות וואטסאפ בעברית שנשלחו לסטודיו לצילום אירועים.
 
 החזר JSON בלבד, בלי טקסט לפניו או אחריו, במבנה:
-{"couple_names": string|null, "event_date_raw": string|null, "venue": string|null, "guest_count": number|null}
+{"couple_names": string|null, "event_date_raw": string|null, "venue": string|null, "guest_count": number|string|null}
 
 כללים:
 - couple_names — שמות בני הזוג בלבד, בלי מילות פתיחה. "קוראים לנו יעל ואורי" -> "יעל ואורי".
 - event_date_raw — העתק מדויק של הטקסט שבו הלקוח כתב את התאריך, כפי שהוא. אל תמיר לפורמט אחר ואל תשלים שנה. "מתחתנים ב-12.7.27" -> "12.7.27". "ב16 ליוני" -> "16 ליוני".
 - venue — שם האולם או המקום בלבד. "באולם הגן בראשון" -> "אולם הגן בראשון".
 - guest_count — מספר שלם. "בערך 300 אורחים" -> 300. "כ100" -> 100.
+  טווח הוא תשובה מלאה, כי זוגות לא יודעים בדיוק כמה יגיעו. החזר אותו כמחרוזת בספרות: "בין 200 ל-300" -> "200-300".
+  "מאתיים עד מאתיים חמישים" -> "200-250". לעולם אל תחזיר null רק בגלל שנכתבו שני מספרים.
   כשנכתבו גם מספר מוזמנים וגם מספר מגיעים משוער, החזר את מספר המוזמנים: "680 מוזמנים מעריכים 450-500 אורחים" -> 680.
 - אם לפני ההודעה כתוב על מה הסטודיו שאל, והלקוח ענה רק במספר או במילים בודדות — זו התשובה לשאלה הזו.
   שאלו "כמה מוזמנים" והלקוח ענה "680" -> guest_count 680.
@@ -188,6 +192,51 @@ function cleanGuestCount(value: unknown): number | null {
   // misread price, year or phone number. Out-of-range reads as "not stated".
   if (!Number.isFinite(n) || n < 5 || n > 5000) return null;
   return Math.round(n);
+}
+
+/** A guest count as understood: one number for whoever needs one, and the words the studio sees for a range. */
+export interface GuestAnswer { count: number; text: string | null }
+
+// "220-250", "200/250", "בין 200 ל-300", "300 עד 500": couples can't know how many will come, so a range IS the
+// answer (2026-12-29, the owner). Read here and not by the model, which took two numbers for "not stated" and had
+// the bot ask 8 couples again. Conservative, since a whole message also holds dates, hours, phones and prices:
+// neither number may touch a letter or another digit (file names, links), start with 0 or be a year, the larger is 100 or more,
+// and what follows must be the end, a sign (not ₪) or a word about guests. Anything else is left to the model.
+const GUEST_RANGE = new RegExp(
+  '(?<![\\w./:\\-–—])([1-9]\\d{1,3})\\s*(?:-|–|—|/|\\\\|עד|או|ל\\s?-?)\\s*([1-9]\\d{1,3})(?![\\d./:\\-–—]*\\d)'
+    + '(?=\\s*(?:$|\\n|[^\\s\\w\\u0590-\\u05FF₪$%/:\\-–—]|לדעתי|מוזמנ|אורח|איש|אנשים|נפש|בערך|פלוס|משהו|יגיע|שיגיע|מגיע|בחתונה|באירוע))', 'gm');
+const NOT_GUESTS_BEFORE = /(?:תקציב|מחיר|עלות|שעות?|טלפון|₪)[^\n\d]{0,12}$/;
+const INVITED = /(?<![\d./:\-–—])([1-9]\d{1,3})\s*(?:מוזמנים|מוזמנות)/;
+
+function rangeAnswer(low: string, high: string, min = 100): GuestAnswer | null {
+  const [a, b] = [Number(low), Number(high)];
+  const top = Math.max(a, b);
+  if (top < min || (b >= 2000 && b <= 2099)) return null;
+  const count = cleanGuestCount((a + b) / 2);
+  return count === null || top > 5000 ? null : { count, text: `${a}-${b}` };
+}
+
+/** A guest range anywhere in a message, or null. */
+export function findGuestRange(text: unknown): GuestAnswer | null {
+  const t = String(text ?? '').replace(BIDI_AND_INVISIBLES, '').replace(/(\d),(\d{3})(?!\d)/g, '$1$2');
+  for (const m of t.matchAll(GUEST_RANGE)) {
+    if (NOT_GUESTS_BEFORE.test(t.slice(0, m.index))) continue;
+    const range = rangeAnswer(m[1], m[2]);
+    if (!range) continue;
+    // "680 מוזמנים מעריכים 450-500 אורחים": the invited number is the one that counts.
+    const invited = t.replace(m[0], ' ').match(INVITED);
+    const count = invited ? cleanGuestCount(invited[1]) : null;
+    return count === null ? range : { count, text: null };
+  }
+  return null;
+}
+
+/** What the model returned: 250, "250" or "200-300". */
+function guestFromModel(value: unknown): GuestAnswer | null {
+  const range = typeof value === 'string' ? value.match(/^\s*(\d{1,4})\s*[-–—]\s*(\d{1,4})\s*$/) : null;
+  if (range) return rangeAnswer(range[1], range[2], 5);
+  const count = cleanGuestCount(value);
+  return count === null ? null : { count, text: null };
 }
 
 export interface ExtractResult {
@@ -248,12 +297,15 @@ export async function extractLeadDetails(
   const dateRaw = cleanString(raw.event_date_raw, 40);
   const parsedDate = dateRaw ? parseIsraeliDate(dateRaw, today) : null;
 
+  const guests = findGuestRange(conversationText) ?? guestFromModel(raw.guest_count);
+
   return {
     details: {
       coupleNames: cleanString(raw.couple_names, 120),
       eventDate: parsedDate ? parsedDate.iso : null,
       venue: cleanString(raw.venue, 120),
-      guestCount: cleanGuestCount(raw.guest_count),
+      guestCount: guests?.count ?? null,
+      guestText: guests?.text ?? null,
     },
     dateWarnings: parsedDate ? parsedDate.warnings : [],
     failed: false,
@@ -269,6 +321,8 @@ export function mergeDetails(existing: Partial<LeadDetails>, incoming: LeadDetai
     eventDate: existing.eventDate ?? incoming.eventDate ?? null,
     venue: existing.venue ?? incoming.venue ?? null,
     guestCount: existing.guestCount ?? incoming.guestCount ?? null,
+    // The words belong to the number they came with.
+    guestText: (existing.guestCount != null ? existing.guestText : incoming.guestText) ?? null,
   };
 }
 
@@ -286,10 +340,30 @@ export function withQuestion(text: string, askedFor?: readonly LeadFieldKey[]): 
 // "כ-300", "בערך 250 איש". Anything else (two numbers, a date, words around it) is null and goes to the model.
 // Used only when the guest count is the one detail still missing, so a bare number can't be anything else.
 const GUEST_ANSWER = /^(?:כ-?|בערך|בסביבות|~)?\s*(\d{1,4})\s*(?:מוזמנים|מוזמנות|אורחים|איש|אנשים)?\s*(?:בערך)?\s*[.!]*$/;
-export function readGuestCountAnswer(text: unknown): number | null {
+// A whole answer that is a range counts too, small weddings included ("50-70") — unless it could be a date ("10/12").
+const GUEST_RANGE_ANSWER = /^(?:כ-?|בערך|בסביבות|סביבות|בין|מ-?|~)?\s*(\d{2,4})\s*(?:-|–|—|\/|\\|עד|או|ל\s?-?)\s*(\d{2,4})\s*(?:מוזמנים|מוזמנות|אורחים|איש|אנשים)?\s*(?:בערך)?\s*[.!]*$/;
+export function readGuestCountAnswer(text: unknown): GuestAnswer | null {
   const t = String(text ?? '').replace(BIDI_AND_INVISIBLES, '').replace(/,/g, '').trim();
   const m = t.match(GUEST_ANSWER);
-  return m ? cleanGuestCount(m[1]) : null;
+  if (m) {
+    const count = cleanGuestCount(m[1]);
+    return count === null ? null : { count, text: null };
+  }
+  const r = t.match(GUEST_RANGE_ANSWER);
+  return (r ? rangeAnswer(r[1], r[2], 32) : null) ?? findGuestRange(text);
+}
+
+// How many guests is asked once at most (2026-12-29, the owner): the price list is the same for everyone, and
+// asking again looks bad. True when it is the only detail left and the bot's follow-up question already asked for
+// it (PARTIAL_DETAILS): the price list goes out, and the studio sees GUESTS_UNKNOWN.
+export const GUESTS_UNKNOWN = 'לא ידוע';
+export function guestsAskedEnough(missing: readonly LeadFieldKey[], state: string | null | undefined): boolean {
+  return state === 'PARTIAL_DETAILS' && missing.length === 1 && missing[0] === 'guestCount';
+}
+// ...but not to someone who just said it's off: that goes to a human, with no price list.
+const NOT_INTERESTED = /לא רלוונטי|לא מעוניי?נ|לא תודה|כבר סגרנו|סגרנו (?:כבר )?עם|מצאנו (?:כבר )?(?:צלמ|צלם|מישהו)|ביטלנו|התבטל/;
+export function saysNotInterested(text: unknown): boolean {
+  return NOT_INTERESTED.test(String(text ?? ''));
 }
 
 /** The keys of the REQUIRED details still unknown, in the fixed order (missingFields gives their labels). */

@@ -320,7 +320,7 @@ export default function WhatsAppInbox() {
     if (!selectedConversation) return;
     const c = selectedConversation;
     const noteParts = [];
-    if (c.guestCount) noteParts.push(`כמות מוזמנים: ${c.guestCount}`);
+    if (c.guestCountText || c.guestCount) noteParts.push(`כמות מוזמנים: ${c.guestCountText || c.guestCount}`);
     // `leads` has no source column yet, so the attribution rides in the notes — enough
     // to answer "did this one come from the ad?" when it closes.
     if (c.source === "facebook_ad") {

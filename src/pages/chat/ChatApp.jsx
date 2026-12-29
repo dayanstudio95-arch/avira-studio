@@ -422,7 +422,7 @@ export default function ChatApp() {
     onCreateLead: () => {
       const c = active;
       const notes = [];
-      if (c.guestCount) notes.push(`כמות מוזמנים: ${c.guestCount}`);
+      if (c.guestCountText || c.guestCount) notes.push(`כמות מוזמנים: ${c.guestCountText || c.guestCount}`);
       if (c.source === "facebook_ad") notes.push(`הגיע דרך מודעה בפייסבוק${c.sourceAdTitle ? ` (${c.sourceAdTitle})` : ""}`);
       notes.push(`נוצר משיחת וואטסאפ עם ${c.phone || c.chatId}`);
       setLeadDialog({
