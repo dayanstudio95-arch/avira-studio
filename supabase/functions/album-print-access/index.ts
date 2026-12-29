@@ -15,6 +15,8 @@
 // Except a link made for one version (print_access_links.version_id, 0111 — the album editor's
 // "קישור להורדה באיכות מלאה", 2026-11-05): it serves that version, approved or not, and only when
 // the version belongs to the link's own order and studio.
+// Except also a link made for one enlargement photo (print_access_links.file_key, 0131 — the order page's print
+// link, 2026-12-29): it serves that photo and nothing else of the order, and only from the order's own add-ons folder.
 import { handleOptions, jsonResponse } from '../_shared/cors.ts';
 import { createServiceRoleClient } from '../_shared/supabaseClients.ts';
 import { checkRateLimit } from '../_shared/rateLimit.ts';
@@ -83,6 +85,32 @@ Deno.serve(async (req) => {
       .eq('id', link.album_order_id)
       .maybeSingle();
     if (!order) return jsonResponse({ error: 'ההזמנה המקושרת לא נמצאה' }, { status: 404 });
+
+    if (link.file_key) {
+      const own = `${order.tenant_id}/${order.id}/addons/`;
+      if (link.tenant_id !== order.tenant_id || !link.file_key.startsWith(own) || link.file_key.includes('..')) {
+        return jsonResponse({ error: 'קישור לא תקין' }, { status: 404 });
+      }
+      const fileName = link.file_name || `enlargement${extensionOf(link.file_key)}`;
+      if (action === 'validate') {
+        let coupleNames = order.couple_names_manual;
+        if (!coupleNames && order.event_id) {
+          const { data: eventRow } = await supabase.from('events').select('couple_names').eq('id', order.event_id).maybeSingle();
+          coupleNames = eventRow?.couple_names || null;
+        }
+        await logAccess(supabase, link, 'viewed', req);
+        return jsonResponse({ kind: 'file', ready: true, coupleNames, fileName });
+      }
+      if (action === 'getFile') {
+        const { data: signed, error: signError } = await supabase.storage.from(BUCKET).createSignedUrl(link.file_key, SIGNED_URL_TTL_SECONDS);
+        if (signError || !signed?.signedUrl) return jsonResponse({ error: 'הקובץ לא נמצא' }, { status: 404 });
+        await logAccess(supabase, link, 'downloaded', req);
+        // The name is added here and not by createSignedUrl's `download`, which encodes Hebrew twice.
+        const sep = signed.signedUrl.includes('?') ? '&' : '?';
+        return jsonResponse({ fileName, signedUrl: `${signed.signedUrl}${sep}download=${encodeURIComponent(fileName)}` });
+      }
+      return jsonResponse({ error: 'פעולה לא מוכרת' }, { status: 400 });
+    }
 
     // Which version this link serves: its own (a sketch link), else the order's approved one (the print shop's).
     let versionId: string | null = order.approved_version_id;

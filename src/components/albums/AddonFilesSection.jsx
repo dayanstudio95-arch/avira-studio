@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Gift, Eye, Download, Link2, Copy, Loader2, ImageIcon } from "lucide-react";
 import { supabase } from "@/api/supabaseClient";
+import { base44 } from "@/api/base44Client";
+import { generateRawToken, hashToken } from "@/lib/albumTokens";
 import { Button } from "@/components/ui/button";
 import { compressImageForThumb } from "@/lib/imageCompress";
 import {
@@ -126,10 +128,25 @@ export default function AddonFilesSection({ orderId, addons, coupleName, dateTex
     window.open(withDownloadName(data.signedUrl, downloadName(addon, key)), "_blank", "noopener,noreferrer");
   };
 
+  // A short link to the /print-access page for this one photo (0131, §12קצא): the print shop's order form takes up to
+  // 512 characters, and a signed Storage link is longer. Only the token's hash is saved; asked again on the same page
+  // it is the same link.
+  const printLinks = useRef(new Map());
   const printLinkFor = async (addon, key) => {
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(key, 60 * 60 * 24 * PRINT_LINK_DAYS);
-    if (error || !data?.signedUrl) throw error || new Error("sign failed");
-    return withDownloadName(data.signedUrl, downloadName(addon, key));
+    const name = downloadName(addon, key);
+    const id = `${key}|${name}`;
+    if (!printLinks.current.has(id)) {
+      const raw = generateRawToken();
+      await base44.entities.PrintAccessLink.create({
+        albumOrderId: orderId,
+        tokenHash: await hashToken(raw),
+        fileKey: key,
+        fileName: name,
+        expiresAt: new Date(Date.now() + PRINT_LINK_DAYS * 86400000).toISOString(),
+      });
+      printLinks.current.set(id, `${window.location.origin}/print-access/${raw}`);
+    }
+    return printLinks.current.get(id);
   };
 
   const copyPrintLink = async (addon, key) => {

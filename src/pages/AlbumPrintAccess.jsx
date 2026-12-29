@@ -152,6 +152,22 @@ export default function AlbumPrintAccess() {
     }
   };
 
+  // One enlargement photo: the browser downloads the original itself, straight from storage.
+  const handleDownloadFile = async () => {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const res = await base44.functions.invoke("albumPrintAccess", { token, action: "getFile" });
+      if (!res.data?.signedUrl) throw new Error("הקובץ לא נמצא");
+      window.location.assign(res.data.signedUrl);
+      setDownloadDone(true);
+    } catch (e) {
+      setDownloadError(e?.message || "שגיאה בהורדת הקובץ");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="e-page min-h-screen bg-gray-950 flex items-center justify-center" dir="rtl">
@@ -167,6 +183,38 @@ export default function AlbumPrintAccess() {
           <AlertTriangle className="w-10 h-10 text-red-400 mx-auto" />
           <h1 className="text-lg font-bold text-white">לא ניתן להציג את הקישור</h1>
           <p className="text-gray-400 text-sm">{error || "קישור לא תקין"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (info.kind === "file") {
+    return (
+      <div className="e-page min-h-screen bg-gray-950 flex items-center justify-center p-6" dir="rtl">
+        <div className="max-w-md w-full bg-gray-900 border border-gray-800 rounded-2xl p-8 text-center space-y-5" data-testid="print-file">
+          <h1 className="text-xl font-bold text-white">{info.coupleNames || "תמונה להגדלה"}</h1>
+          <p className="text-gray-300 text-sm break-words" data-testid="print-file-name">
+            {/* "<couple> - <product> - <n>": each part on its own, or "40x60 - 1" reads backwards in Hebrew */}
+            {String(info.fileName || "").replace(/\.[a-z0-9]+$/i, "").split(" - ").filter((part) => part !== info.coupleNames)
+              .map((part) => (/^\d+$/.test(part) ? `תמונה ${part}` : part)).join(" · ")}
+          </p>
+          {downloadError && <p className="text-red-400 text-sm">{downloadError}</p>}
+          {downloadDone && (
+            <p className="text-green-400 text-sm flex items-center justify-center gap-2">
+              <CheckCircle2 className="w-4 h-4" /> ההורדה התחילה
+            </p>
+          )}
+          <Button
+            type="button"
+            disabled={downloading}
+            onClick={handleDownloadFile}
+            data-testid="print-file-download"
+            className="w-full bg-yellow-400 text-gray-900 hover:bg-yellow-500 h-12 text-base font-bold flex items-center justify-center gap-2"
+          >
+            {downloading ? <Loader2 className="w-5 h-5 animate-spin" /> : <FileDown className="w-5 h-5" />}
+            הורדת התמונה
+          </Button>
+          <p className="text-xs text-gray-500">הקובץ המקורי, באיכות מלאה</p>
         </div>
       </div>
     );

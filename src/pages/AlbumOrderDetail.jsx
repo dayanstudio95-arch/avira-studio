@@ -1664,7 +1664,7 @@ export default function AlbumOrderDetail() {
               צור קישור חדש
             </Button>
 
-            {!printLink && printLinks.some((l) => !l.revokedAt) && (
+            {!printLink && printLinks.some((l) => !l.revokedAt && !l.fileKey) && (
               <p className="text-gray-500 text-xs">
                 שימו לב: הקישור המדויק לא זמין בדפדפן זה (נוצר במכשיר/דפדפן אחר, או שמטמון הדפדפן נוקה) -- ניתן עדיין
                 לבטל קישורים קיימים למטה, או ליצור קישור חדש להעתקה/פתיחה.
@@ -1674,9 +1674,11 @@ export default function AlbumOrderDetail() {
             {printLinks.length > 0 && (
               <div className="space-y-2 pt-2">
                 {printLinks.map((link) => (
-                  <div key={link.id} className="flex items-center justify-between border border-gray-800 rounded-lg p-2 text-sm">
-                    <span className="text-gray-400">
+                  <div key={link.id} className="flex items-center justify-between gap-2 border border-gray-800 rounded-lg p-2 text-sm">
+                    <span className="text-gray-400 min-w-0 break-words">
                       {/* a download link the album editor made for one version (0111), not the print shop's */}
+                      {/* ...and one for a single enlargement photo (0131) */}
+                      {link.fileKey ? `קישור להגדלה: ${link.fileName || ""} · ` : ""}
                       {link.versionId ? `קישור להורדת גרסה ${versions.find((v) => v.id === link.versionId)?.versionNumber ?? ""} · ` : ""}
                       נוצר {link.createdDate?.slice(0, 10)}
                       {link.revokedAt ? " · בוטל" : ""}
