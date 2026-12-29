@@ -567,6 +567,8 @@ export const GALLERY_LIST_FIELDS = [
   'hideDate', 'hideVenue',
   // 0123: a sample wedding of a photographer's page.
   'sample',
+  // 0132: no event — the couple's phone and whether their link went out (the list's "שלח לזוג").
+  'couplePhone', 'linkSentAt',
 ] as const satisfies readonly (keyof Gallery)[];
 
 /** A gallery as the list reads it (MemoryStore's copy of SupabaseStore's column list). */
@@ -716,7 +718,7 @@ const GALLERY_WRITABLE: (keyof GalleryFields)[] = [
   'coupleName', 'studioName', 'date', 'venue', 'days', 'expiresAt', 'hasCover', 'folderUrl', 'folderProvider', 'films',
   'photoCount', 'linkedId', 'music', 'guestId', 'password', 'downloadPin', 'printToken', 'printTokenAt', 'deletedAt', 'coverKey', 'hasThumb',
   'coverVersion', 'eventId', 'hideDate', 'hideVenue', 'guestHiddenSets', 'choiceDoneAt', 'choiceDoneCount', 'choiceToken', 'choiceGroupSentAt',
-  'photographer', 'studioFavorite', 'driveButtonOff', 'albumGuide',
+  'photographer', 'studioFavorite', 'driveButtonOff', 'albumGuide', 'couplePhone', 'linkSentAt',
 ];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

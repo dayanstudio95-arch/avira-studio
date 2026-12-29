@@ -20,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatDateShort, formatDateTime, israelToday } from "@/lib/dates";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { cleanPhone, phoneProblem } from "@/lib/couplePhone";
 import { mainPhotographer, sendGalleryToCouple } from "@/lib/gallerySend";
 import EventPicker, { EVENT_FIELDS, eventPickLabel } from "@/components/films/EventPicker";
 import DriveUploadPanel from "@/components/films/DriveUploadPanel";
@@ -131,6 +132,8 @@ export default function FilmsGalleryForm() {
   const [eventTouched, setEventTouched] = useState(false);
   // Whether the linked event's couple already got their final link (work status "→ זוג").
   const [eventSent, setEventSent] = useState(false);
+  // A gallery with no event in the system (0132): the couple's phone on the gallery itself.
+  const [couplePhone, setCouplePhone] = useState("");
   // The couple's choice for the album (Avira, 0099).
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [folderUrl, setFolderUrl] = useState("");
@@ -186,6 +189,7 @@ export default function FilmsGalleryForm() {
         setMusic(g.music || "");
         setDriveButton(g.driveButtonOff !== true);
         setAlbumGuide(g.albumGuide === true);
+        setCouplePhone(g.couplePhone || "");
         setEventId(g.eventId || "");
         if (g.eventId) {
           supabase
@@ -309,6 +313,8 @@ export default function FilmsGalleryForm() {
   const save = async (e) => {
     e.preventDefault();
     setError("");
+    const phoneWrong = canEvents && !eventId && cleanPhone(couplePhone) && cleanPhone(couplePhone) !== (gallery?.couplePhone || "") ? phoneProblem(couplePhone) : "";
+    if (phoneWrong) return setError(phoneWrong);
     setBusy("save");
     try {
       const details = {
@@ -322,6 +328,7 @@ export default function FilmsGalleryForm() {
         ...(daysTouched || (isNew && daysFromSettings) ? { days } : {}),
         ...(seesSecrets ? { password, downloadPin } : {}),
         ...(canEvents && eventTouched ? { eventId } : {}),
+        ...(canEvents && !eventId && cleanPhone(couplePhone) !== (gallery?.couplePhone || "") ? { couplePhone: cleanPhone(couplePhone) } : {}),
       };
       // A photo gallery's folder and photos are saved by the photo tools, not here.
       const body = kind === "photos" ? { ...details, music, driveButtonOff: !driveButton, albumGuide } : { ...details, folderUrl, films };
@@ -403,18 +410,23 @@ export default function FilmsGalleryForm() {
       toast.error("קודם לשמור את הגלריה עם האירוע שנבחר");
       return;
     }
+    if (!gallery?.eventId && cleanPhone(couplePhone) !== (gallery?.couplePhone || "")) {
+      toast.error("קודם לשמור את הגלריה עם מספר הטלפון");
+      return;
+    }
     if (sendingNow) return;
     setSendingNow(true);
     try {
       const sent = await sendGalleryToCouple(gallery?.eventId, link, { gallery: { ...gallery, kind } });
       if (sent) {
-        setEventSent(true);
-        if (sent.expiresAt !== gallery?.expiresAt) setGallery((prev) => (prev ? { ...prev, expiresAt: sent.expiresAt } : prev));
+        if (gallery?.eventId) setEventSent(true);
+        setGallery((prev) => (prev ? { ...prev, expiresAt: sent.expiresAt, ...(sent.linkSentAt ? { linkSentAt: sent.linkSentAt } : {}) } : prev));
       }
     } finally {
       setSendingNow(false);
     }
   };
+  const linkSent = gallery?.eventId ? eventSent : Boolean(gallery?.linkSentAt);
   const pickEvent = (idPicked, labelPicked, ev) => {
     setEventId(idPicked);
     setEventLabel(labelPicked);
@@ -459,12 +471,12 @@ export default function FilmsGalleryForm() {
                   variant="outline"
                   disabled={sendingNow}
                   onClick={sendToCouple}
-                  className={eventSent ? "border-green-500/50 bg-green-500/20 text-green-300 hover:bg-green-500/30" : "border-purple-500/40 bg-purple-600/20 text-purple-300 hover:bg-purple-600/30"}
-                  title={gallery.eventId ? "הקישור לזוג בוואטסאפ, עם ההודעה של סטטוס עבודה" : "קודם לבחור את האירוע של הזוג"}
+                  className={linkSent ? "border-green-500/50 bg-green-500/20 text-green-300 hover:bg-green-500/30" : "border-purple-500/40 bg-purple-600/20 text-purple-300 hover:bg-purple-600/30"}
+                  title={gallery.eventId ? "הקישור לזוג בוואטסאפ, עם ההודעה של סטטוס עבודה" : gallery.couplePhone ? `הקישור לזוג בוואטסאפ, ל-${gallery.couplePhone}` : "קודם לבחור את האירוע של הזוג, או לכתוב את הטלפון שלהם"}
                   data-testid="send-to-couple"
                 >
                   <Send className="w-4 h-4 ml-2" />
-                  {sendingNow ? "שולח…" : eventSent ? "✓ נשלח לזוג" : "שלח לזוג"}
+                  {sendingNow ? "שולח…" : linkSent ? "✓ נשלח לזוג" : "שלח לזוג"}
                 </Button>
               )}
               {kind === "photos" && (
@@ -518,6 +530,13 @@ export default function FilmsGalleryForm() {
                     hint='בחירת האירוע ממלאת את השמות, התאריך והאולם. דרכו "שליחה לזוג" שולח את הקישור בוואטסאפ, כמו בסטטוס עבודה, והשורה שם מתעדכנת. גם אלבום שהזוג מעצב מצטרף להזמנה של האירוע.'
                   >
                     <EventPicker eventId={eventId} label={eventLabel} onPick={pickEvent} />
+                  </Field>
+                </div>
+              )}
+              {canEvents && !eventId && (
+                <div className="md:col-span-2">
+                  <Field label="אין אירוע במערכת? הטלפון של הזוג" hint='לגלריה חד־פעמית: "שלח לזוג" ישלח את הקישור בוואטסאפ למספר הזה. המספר נשמר רק כאן, והזוג והאורחים לא רואים אותו.'>
+                    <Input type="tel" dir="ltr" value={couplePhone} onChange={(e) => setCouplePhone(e.target.value)} placeholder="050-1234567" maxLength={30} className={inputCls} data-testid="gallery-couple-phone" />
                   </Field>
                 </div>
               )}

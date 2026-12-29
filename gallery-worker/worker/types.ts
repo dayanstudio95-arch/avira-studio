@@ -179,6 +179,9 @@ export interface Gallery {
    * couple's album order joins that event's open order.
    */
   eventId?: string;
+  /** Avira 0132: a gallery with no event keeps the couple's phone itself, and when their link went out. Studio only. */
+  couplePhone?: string;
+  linkSentAt?: string;
   days: number;
   createdAt: string;
   expiresAt: string;

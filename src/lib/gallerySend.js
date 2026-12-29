@@ -5,6 +5,7 @@ import { supabase } from "@/api/supabaseClient";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { closeFromSend } from "@films-shared/day";
 import { filmsApi } from "@/lib/filmsApi";
+import { chatIdOf, phoneProblem } from "@/lib/couplePhone";
 import { uploadsOf } from "@/lib/galleryUploads";
 import { markGallerySentInDrive } from "@/lib/driveUpload";
 
@@ -12,7 +13,8 @@ import { markGallerySentInDrive } from "@/lib/driveUpload";
 // send-to-couple function, with the gallery's couple link as the final link — in the gallery's own words since
 // 2026-11-02 (template "gallery": template_gallery_link, with the day the gallery closes). Then the event's "לינק סופי"
 // is that link, and the function marks it sent, so the work-status row turns green by itself. A gallery is sent through
-// the event it is linked to (the couple's names and phone are the event's).
+// the event it is linked to (the couple's names and phone are the event's) — or, with no event in the system (0132, 2026-12-29), to the phone kept
+// on the gallery itself, with the gallery's names, date and venue.
 
 /** The wedding's main photographer: the event's "צלם 1" ('' when none). */
 export const mainPhotographer = (team) => (Array.isArray(team) ? team.find((m) => m?.role === "photographer1")?.staffMemberName || "" : "");
@@ -48,9 +50,10 @@ export async function eventsInfo(eventIds) {
  * false when nothing was sent, else { expiresAt } — the gallery's closing time now.
  */
 export async function sendGalleryToCouple(eventId, link, { gallery = null } = {}) {
+  if (!eventId && gallery?.couplePhone) return sendToGalleryPhone(link, gallery);
   const expiresAt = gallery?.days >= 1 ? closeFromSend(gallery.expiresAt, gallery.days, Date.now()) : gallery?.expiresAt;
   if (!eventId) {
-    toast.error("קודם לבחור את האירוע של הזוג בעריכת הגלריה");
+    toast.error("צריך לבחור את האירוע של הזוג, או לכתוב בגלריה את הטלפון שלהם");
     return false;
   }
   const { data: ev, error } = await supabase
@@ -108,6 +111,43 @@ export async function sendGalleryToCouple(eventId, link, { gallery = null } = {}
     });
   } catch {
     toast.warning(`נשלח ל${names}, אבל הקישור לא נשמר ב"לינק סופי" בסטטוס עבודה`);
+    return sent;
+  }
+  toast.success(`נשלח ל${names} ✅`);
+  return sent;
+}
+
+// No event: the same message and the same closing-day rule; the gallery itself remembers that it was sent.
+async function sendToGalleryPhone(link, gallery) {
+  if (phoneProblem(gallery.couplePhone)) {
+    toast.error("מספר הטלפון שבגלריה לא תקין");
+    return false;
+  }
+  const names = gallery.coupleName || "הזוג";
+  if (gallery.linkSentAt && !(await confirmDialog(`${names} כבר קיבלו את הקישור לגלריה (${gallery.couplePhone}).\n\nלשלוח להם שוב?`))) return false;
+  const expiresAt = gallery.days >= 1 ? closeFromSend(gallery.expiresAt, gallery.days, Date.now()) : gallery.expiresAt;
+  try {
+    await base44.functions.invoke("sendToCouple", {
+      coupleNames: gallery.coupleName,
+      eventDate: gallery.date || null,
+      venue: gallery.venue || "",
+      phoneNumber: chatIdOf(gallery.couplePhone),
+      finalLink: link,
+      template: "gallery",
+      expiresAt: expiresAt || null,
+    });
+  } catch (err) {
+    toast.error("שגיאה בשליחה: " + (err?.message || ""));
+    return false;
+  }
+  markGallerySentInDrive(gallery.id);
+  const sent = { expiresAt: gallery.expiresAt, linkSentAt: new Date().toISOString() };
+  try {
+    const saved = await filmsApi("PUT", `/api/admin/galleries/${gallery.id}`, { linkSent: true, ...(expiresAt && expiresAt !== gallery.expiresAt ? { expiresAt } : {}) });
+    sent.expiresAt = saved.expiresAt;
+    sent.linkSentAt = saved.linkSentAt || sent.linkSentAt;
+  } catch (e) {
+    toast.warning(`נשלח ל${names}, אבל הסימון ותאריך הסגירה לא נשמרו בגלריה: ${e.message}`);
     return sent;
   }
   toast.success(`נשלח ל${names} ✅`);

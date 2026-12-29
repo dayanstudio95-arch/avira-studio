@@ -8,7 +8,7 @@ import { closeAfterDays, closeOfDay, israelDaysBetween } from '../shared/day';
 import { isIsoDate } from '../shared/event';
 import { randomId } from './auth';
 import { galleryChanges, type AlbumGuardState, type GalleryFields, type Store } from './store';
-import { publicView } from './settings';
+import { normalizePhone, publicView } from './settings';
 import type { Env, Film, Gallery, PhotoData, Settings } from './types';
 import { HttpError } from './types';
 import { READ_ONLY_REDUCE_WORDS } from './supabaseAuth';
@@ -42,6 +42,9 @@ export interface GalleryInput {
   guestHiddenSets?: string[];
   photographer?: string;
   studioFavorite?: boolean;
+  /** The couple's phone when there is no event (0132); `linkSent`: their link just went out to it. */
+  couplePhone?: string | null;
+  linkSent?: boolean;
   /** The couple's "הורדה מגוגל דרייב" button is off (0124). */
   driveButtonOff?: boolean;
   albumGuide?: boolean;
@@ -175,6 +178,15 @@ function applyInput(g: Gallery, input: GalleryInput, settings: Settings, env: En
     const ids = Array.isArray(input.guestHiddenSets) ? input.guestHiddenSets.map((x) => String(x ?? '').trim().slice(0, 40)).filter(Boolean) : [];
     g.guestHiddenSets = [...new Set(ids)].slice(0, 40);
   }
+  if (input.couplePhone !== undefined) {
+    const raw = String(input.couplePhone ?? '').trim();
+    const phone = normalizePhone(raw);
+    if (raw && !phone) throw new HttpError(400, 'מספר הטלפון לא תקין');
+    // Another number never got the link.
+    if ((phone || undefined) !== g.couplePhone) g.linkSentAt = undefined;
+    g.couplePhone = phone || undefined;
+  }
+  if (input.linkSent === true) g.linkSentAt = new Date().toISOString();
   if (input.eventId !== undefined) g.eventId = input.eventId ? String(input.eventId) : undefined;
   if (input.folderUrl !== undefined) {
     const raw = String(input.folderUrl).trim();

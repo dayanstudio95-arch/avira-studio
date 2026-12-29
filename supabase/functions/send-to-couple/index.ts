@@ -87,6 +87,9 @@ Deno.serve(async (req) => {
     const result = await sendWhatsApp(supabase, phoneNumber, message, undefined, { linkPreview: hasGalleryCard(message, GALLERY_BASE) });
     if (!result.success) return jsonResponse({ error: result.error }, { status: 502 });
 
+    // A gallery with no event (0132): the message went to the phone kept on the gallery; there is no event to mark.
+    if (fromGallery && !eventId) return jsonResponse({ success: true });
+
     let update: Record<string, unknown> = fromFilm ? { editor_done: true, film_sent_at: new Date().toISOString(), film_link: finalLink } : { final_done_manual: true };
     if (fromFix) {
       const { data: ev } = await supabase.from('events').select('film_fixes').eq('id', eventId).maybeSingle();

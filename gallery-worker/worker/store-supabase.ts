@@ -1103,6 +1103,8 @@ function toGallery(r: Row): Gallery {
     ...(r.album_guide === true ? { albumGuide: true } : {}),
     ...(r.drive_prev_parent ? { drivePrevParent: String(r.drive_prev_parent) } : {}),
     ...(r.event_id ? { eventId: String(r.event_id) } : {}),
+    ...(r.couple_phone ? { couplePhone: String(r.couple_phone) } : {}),
+    ...(r.link_sent_at ? { linkSentAt: new Date(String(r.link_sent_at)).toISOString() } : {}),
     days: Number(r.days ?? 0),
     createdAt: String(r.created_at),
     expiresAt: String(r.expires_at),
@@ -1143,7 +1145,7 @@ const LIST_COLUMN: Partial<Record<keyof Gallery, string>> = {
   deletedAt: 'deleted_at', coverKey: 'cover_key', hasThumb: 'has_thumb', views: 'views', guestViews: 'guest_views', downloads: 'downloads',
   coverVersion: 'cover_version', photosGen: 'photos_gen', eventId: 'event_id',
   choiceDoneAt: 'choice_done_at', choiceDoneCount: 'choice_done_count', photographer: 'photographer', studioFavorite: 'studio_favorite',
-  folderProvider: 'folder_provider', hideDate: 'hide_date', hideVenue: 'hide_venue', sample: 'sample',
+  folderProvider: 'folder_provider', hideDate: 'hide_date', hideVenue: 'hide_venue', sample: 'sample', couplePhone: 'couple_phone', linkSentAt: 'link_sent_at',
 };
 const LIST_COLUMNS = GALLERY_LIST_FIELDS.map((k) => LIST_COLUMN[k]).join(',');
 
@@ -1183,6 +1185,8 @@ const GALLERY_COLUMNS: Record<keyof GalleryFields, [string, (v: never) => unknow
   studioFavorite: ['studio_favorite', (v?: boolean) => v === true],
   driveButtonOff: ['drive_button_off', (v?: boolean) => v === true],
   albumGuide: ['album_guide', (v?: boolean) => v === true],
+  couplePhone: ['couple_phone', (v?: string) => v ?? null],
+  linkSentAt: ['link_sent_at', (v?: string) => v ?? null],
 };
 
 /** Written only when it has a value: a copy read before the column existed never clears it. */

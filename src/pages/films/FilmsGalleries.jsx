@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { cleanPhone, phoneProblem } from "@/lib/couplePhone";
 import { eventsInfo, mainPhotographer, sendGalleryToCouple } from "@/lib/gallerySend";
 import { galleryAlert } from "@/lib/galleryUploads";
 import { syncFolderColors } from "@/lib/driveUpload";
@@ -231,6 +232,8 @@ export default function FilmsGalleries() {
       live = false;
     };
   }, [canEvents, eventKey]);
+  // Whether the couple got their link: the event's mark, or — a gallery with no event (0132) — the gallery's own.
+  const sentOf = (g) => (g.eventId ? infoByEvent[g.eventId]?.sent === true : Boolean(g.linkSentAt));
   const photographerOf = (g) => g.photographer || infoByEvent[g.eventId]?.photographer || "";
   const uploadsFor = (g) => (g.eventId ? infoByEvent[g.eventId]?.uploads?.[kindOf(g)] || null : null);
   // "חיפוש לפי צלם" finds both photographers of the wedding (2026-11-09: the column shows both).
@@ -244,7 +247,7 @@ export default function FilmsGalleries() {
   // it went to the couple, then green — painted once the "sent" states are in, only when one changed (driveUpload.js).
   const colorKey = (list || [])
     .filter((g) => kindOf(g) === "photos" && g.folderProvider === "gdrive")
-    .map((g) => `${g.id}:${g.eventId && infoByEvent[g.eventId]?.sent ? 1 : 0}`)
+    .map((g) => `${g.id}:${sentOf(g) ? 1 : 0}`)
     .join(",");
   useEffect(() => {
     if (!canEvents || !colorKey || (eventKey.replace(/,/g, "") && !infoReady)) return;
@@ -282,7 +285,7 @@ export default function FilmsGalleries() {
   // A gallery without an event: first "which event is it?", then what was asked (send to the couple / an album order).
   const [linking, setLinking] = useState(null); // { g, then: "send" | "album" }
   const sendToCouple = async (g) => {
-    if (!g.eventId) {
+    if (!g.eventId && !g.couplePhone) {
       setLinking({ g, then: "send" });
       return;
     }
@@ -292,7 +295,8 @@ export default function FilmsGalleries() {
       // The access days count from the send (2026-11-03): gallerySend moves the closing day once the message went out.
       const sent = await sendGalleryToCouple(g.eventId, coupleLink(slug, g.id), { gallery: { ...g, kind } });
       if (sent) {
-        setInfoByEvent((m) => ({ ...m, [g.eventId]: { ...(m[g.eventId] || {}), sent: true } }));
+        if (g.eventId) setInfoByEvent((m) => ({ ...m, [g.eventId]: { ...(m[g.eventId] || {}), sent: true } }));
+        else setList((l) => l?.map((x) => (x.id === g.id ? { ...x, couplePhone: g.couplePhone, linkSentAt: sent.linkSentAt } : x)) ?? l);
         if (sent.expiresAt !== g.expiresAt) {
           const fresh = await filmsApi("GET", `/api/admin/galleries/${g.id}`).catch(() => null);
           setList((l) => l?.map((x) => (x.id === g.id ? { ...x, expiresAt: sent.expiresAt, ...(fresh ? { daysLeft: fresh.daysLeft, expired: fresh.expired } : {}) } : x)) ?? l);
@@ -328,6 +332,13 @@ export default function FilmsGalleries() {
     } catch (e) {
       toast.error(e.message || "שגיאה ביצירת ההזמנה");
     }
+  };
+  // No event in the system: the phone is kept on the gallery, and the link goes out to it.
+  const phoneSaved = (saved) => {
+    const g = { ...linking.g, couplePhone: saved.couplePhone, linkSentAt: saved.linkSentAt };
+    setLinking(null);
+    setList((l) => l?.map((x) => (x.id === g.id ? { ...x, couplePhone: g.couplePhone, linkSentAt: g.linkSentAt } : x)) ?? l);
+    sendToCouple(g);
   };
   const linked = (saved, ev) => {
     const then = linking?.then;
@@ -792,7 +803,7 @@ export default function FilmsGalleries() {
                         <div className="flex gap-1">
                           <IconButton onClick={() => toggleStar(g)} title={g.studioFavorite ? "מועדפת (לחיצה מורידה)" : "סימון כמועדפת"} icon={Star} />
                           {canEvents && !isEmpty(g) && (
-                            <IconButton onClick={() => sendToCouple(g)} title={g.eventId && infoByEvent[g.eventId]?.sent ? "נשלח לזוג (לחיצה שולחת שוב, אחרי אישור)" : "שלח לזוג בוואטסאפ"} icon={Send} />
+                            <IconButton onClick={() => sendToCouple(g)} title={sentOf(g) ? "נשלח לזוג (לחיצה שולחת שוב, אחרי אישור)" : "שלח לזוג בוואטסאפ"} icon={Send} />
                           )}
                           {kindOf(g) === "photos" && !isEmpty(g) && <IconButton onClick={() => openFaces(g)} title={faceOn.has(g.id) ? "זיהוי פנים פעיל — פתיחת הסריקה" : "זיהוי פנים כבוי"} icon={ScanFace} />}
                           <IconButton onClick={() => copyText(link).then((ok) => ok && toast.success("הקישור הועתק"))} title="העתקת הקישור לזוג" icon={Copy} />
@@ -858,7 +869,7 @@ export default function FilmsGalleries() {
                   }
                   const link = coupleLink(slug, g.id);
                   const order = kind === "photos" ? orderOf(g) : null;
-                  const sent = Boolean(g.eventId && infoByEvent[g.eventId]?.sent);
+                  const sent = sentOf(g);
                   const alert = alertFor(g);
                   return (
                     <Fragment key={g.id}>
@@ -970,7 +981,7 @@ export default function FilmsGalleries() {
                                     disabled={sending.has(g.id)}
                                     onClick={() => sendToCouple(g)}
                                     className={sent ? "border-green-500/50 bg-green-500/20 text-green-300 hover:bg-green-500/30" : "border-purple-500/40 bg-purple-600/20 text-purple-300 hover:bg-purple-600/30"}
-                                    title={sent ? "הזוג כבר קיבל את הקישור. לחיצה שולחת שוב (אחרי אישור)" : g.eventId ? "הקישור לזוג בוואטסאפ" : "הקישור לזוג בוואטסאפ (קודם בוחרים לאיזה אירוע הגלריה שייכת)"}
+                                    title={sent ? "הזוג כבר קיבל את הקישור. לחיצה שולחת שוב (אחרי אישור)" : g.eventId ? "הקישור לזוג בוואטסאפ" : g.couplePhone ? `הקישור לזוג בוואטסאפ, ל-${g.couplePhone}` : "הקישור לזוג בוואטסאפ (קודם בוחרים אירוע או כותבים טלפון)"}
                                     data-testid="row-send-to-couple"
                                   >
                                     <Send className="w-3.5 h-3.5 ml-1" />
@@ -1064,7 +1075,7 @@ export default function FilmsGalleries() {
         </>
       )}
 
-      {linking && <EventLinkDialog g={linking.g} then={linking.then} onClose={() => setLinking(null)} onLinked={linked} />}
+      {linking && <EventLinkDialog g={linking.g} then={linking.then} onClose={() => setLinking(null)} onLinked={linked} onPhone={phoneSaved} />}
       {choiceOf && (
         <ChoiceDialog
           galleryId={choiceOf.id}
@@ -1174,8 +1185,23 @@ function ExtendDialog({ galleries, onClose, onExtend }) {
 }
 
 /** "Which event is this gallery?" — then the send or the album order goes on (Avira, 2026-11-02). */
-function EventLinkDialog({ g, then, onClose, onLinked }) {
+function EventLinkDialog({ g, then, onClose, onLinked, onPhone }) {
   const [busy, setBusy] = useState(false);
+  const [phone, setPhone] = useState("");
+  const [problem, setProblem] = useState("");
+  const savePhone = async (e) => {
+    e.preventDefault();
+    const wrong = phoneProblem(phone);
+    setProblem(wrong);
+    if (wrong) return;
+    setBusy(true);
+    try {
+      onPhone(await filmsApi("PUT", `/api/admin/galleries/${g.id}`, { couplePhone: cleanPhone(phone) }));
+    } catch (err) {
+      toast.error(err.message);
+      setBusy(false);
+    }
+  };
   const pick = async (id, _label, ev) => {
     if (!id) return;
     setBusy(true);
@@ -1198,6 +1224,21 @@ function EventLinkDialog({ g, then, onClose, onLinked }) {
           {then === "send" ? "דרך האירוע נשלח לזוג (השם והטלפון שלו), וסטטוס עבודה מתעדכן לבד." : "הזמנת האלבום נפתחת על האירוע."} הגלריה תישאר מקושרת אליו.
         </p>
         {busy ? <Loader2 className="w-5 h-5 animate-spin text-brand-400" /> : <EventPicker eventId="" label="" onPick={pick} />}
+        {!busy && then === "send" && (
+          <form onSubmit={savePhone} className="border-t border-gray-800 pt-4 space-y-2" data-testid="send-by-phone">
+            <label htmlFor="couple-phone" className="block text-sm font-medium text-white">
+              האירוע לא רשום במערכת? אפשר לשלוח ישר לטלפון
+            </label>
+            <div className="flex gap-2">
+              <Input id="couple-phone" type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="050-1234567" className="bg-gray-800 border-gray-700 text-white" data-testid="couple-phone" />
+              <Button type="submit" className="bg-brand-400 hover:bg-brand-500 text-brand-fg font-semibold shrink-0" data-testid="send-by-phone-go">
+                <Send className="w-4 h-4 ml-1" />
+                שליחה
+              </Button>
+            </div>
+            {problem ? <p className="text-xs text-red-400">{problem}</p> : <p className="text-xs text-gray-400">המספר נשמר בגלריה הזו בלבד, ולא נפתח אירוע.</p>}
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );

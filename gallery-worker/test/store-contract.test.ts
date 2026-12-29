@@ -149,6 +149,15 @@ async function scenario(s: Store): Promise<Step[]> {
     const b = await s.getGallery(G.films);
     return [a?.photographer, a?.studioFavorite === true, listed?.photographer, listed?.studioFavorite === true, b?.photographer ?? null, b?.studioFavorite === true];
   });
+  // Avira 0132: no event — the couple's phone and when their link went out; read by the list too.
+  await step("the couple's phone and the sent day", async () => {
+    const at = '2026-12-29T10:00:00.000Z';
+    const a = await s.patchGallery(T1, G.films, { couplePhone: '050-1234567', linkSentAt: at });
+    const listed = (await s.listGalleries(T1)).find((g) => g.id === G.films);
+    await s.patchGallery(T1, G.films, { couplePhone: undefined, linkSentAt: undefined });
+    const b = await s.getGallery(G.films);
+    return [a?.couplePhone, a?.linkSentAt, listed?.couplePhone, listed?.linkSentAt, b?.couplePhone ?? null, b?.linkSentAt ?? null];
+  });
   // Avira 0124: the couple's Google Drive button, turned off for one gallery and on again.
   await step('the Google Drive button off, then on', async () => {
     const a = await s.patchGallery(T1, G.films, { driveButtonOff: true });
