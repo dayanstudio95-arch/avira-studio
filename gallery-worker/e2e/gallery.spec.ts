@@ -503,6 +503,32 @@ test('photos: the WhatsApp card shows the cover photo', async ({ request }) => {
 
 // ---------- phase 2b: the couple's photo gallery (browser) ----------
 
+test('photos: the sets row — every set in sight on a computer, the first one first on a phone', async ({ browser, request }) => {
+  const g = await (await request.post('/api/admin/galleries', { headers: OWNER, data: { kind: 'photos', coupleName: 'דניאלה & דן', date: '2026-06-28', venue: 'שפיים' } })).json();
+  const loaded = await (await request.post(`/api/admin/galleries/${g.id}/photos/load`, { headers: OWNER, data: { url: FOLDER } })).json();
+  const names = ['טיזר', 'התארגנות', 'צילומי חוץ', 'משפחות', 'אולם', 'טקס חופה', 'מסיבה', 'בחירת אלבום'];
+  const items = Object.fromEntries(names.map((_, i) => [loaded.items[i].key, { set: `s${i}` }]));
+  await request.put(`/api/admin/galleries/${g.id}/photos`, { headers: OWNER, data: { sets: names.map((name, i) => ({ id: `s${i}`, name })), items } });
+  const page = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL' })).newPage();
+  await page.goto(`/friend/${g.id}`);
+  await page.getByTestId('agree').check();
+  await page.getByTestId('enter').click();
+  await page.getByTestId('pg-enter').click();
+  await expect(page.getByTestId('pg-tab')).toHaveText(names);
+  // Cut = outside the row or the screen, on either side.
+  const cut = () =>
+    page.getByTestId('pg-tab').evaluateAll((tabs) => {
+      const nav = tabs[0].parentElement!.getBoundingClientRect();
+      return tabs.filter((t) => t.getBoundingClientRect().left < Math.max(0, nav.left) - 1 || t.getBoundingClientRect().right > Math.min(innerWidth, nav.right) + 1).map((t) => t.textContent);
+    });
+  for (const width of [1720, 1280, 1000, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(cut).toEqual([]);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(cut).not.toContain('טיזר');
+});
+
 test('photos: the couple browses sets, opens photos, hearts by name, downloads; Back closes a photo', async ({ browser, request }) => {
   const g = await (await request.post('/api/admin/galleries', { headers: OWNER, data: { kind: 'photos', coupleName: 'נועה & איתי', date: '2026-06-28', venue: 'גן הפקאן' } })).json();
   const loaded = await (await request.post(`/api/admin/galleries/${g.id}/photos/load`, { headers: OWNER, data: { url: FOLDER } })).json();

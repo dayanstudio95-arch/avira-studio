@@ -418,15 +418,17 @@ input, select, textarea { font: inherit; }
 .pg-enter { margin-top: 0.6rem; padding: 0.8rem 2.2rem; border: 1px solid rgba(255,255,255,0.85); background: transparent; color: #fff; letter-spacing: 0.2em; font-size: 0.85rem; border-radius: 0; transition: background 0.2s, color 0.2s; }
 .pg-enter:hover { background: #fff; color: #111; }
 .pg-body { padding: 0 clamp(0.5rem, 3vw, 2.5rem) 5rem; }
-.pg-bar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--pg-bg) 94%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--pg-line); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1rem; padding: 0.8rem 0; margin-bottom: 1rem; }
+.pg-bar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--pg-bg) 94%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--pg-line); display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.8rem 0; margin-bottom: 1rem; }
 .pg-bar-title { display: flex; flex-direction: column; line-height: 1.2; }
 .pg-bar-title b { font-family: var(--pg-title-font); font-weight: max(400, var(--pg-title-weight)); letter-spacing: var(--pg-title-spacing); font-size: 1.35rem; }
 .pg-bar-title span { color: var(--pg-muted); font-size: 0.72rem; letter-spacing: 0.18em; text-transform: uppercase; }
-.pg-tabs { display: flex; gap: 0.2rem; overflow-x: auto; justify-content: center; scrollbar-width: none; }
+/* Every set is in sight (2026-12-29): centred in one line that ran out of room, the row was cut on both sides, and its start
+   — "טיזר" — could not even be scrolled to. No room beside the names: the buttons go to a line of their own. */
+.pg-tabs { display: flex; flex-wrap: wrap; flex: 1 1 auto; gap: 0.2rem; justify-content: center; min-width: 0; }
 .pg-tabs button { background: none; border: 0; padding: 0.45rem 0.8rem; color: var(--pg-muted); letter-spacing: 0.05em; white-space: nowrap; border-bottom: 2px solid transparent; }
 .pg-tabs button:hover { color: var(--pg-ink); }
 .pg-tabs button.on { color: var(--pg-ink); border-bottom-color: var(--pg-ink); }
-.pg-bar-actions { display: flex; gap: 0.5rem; align-items: center; }
+.pg-bar-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-inline-start: auto; }
 .pg-fav-tab, .pg-download { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.45rem 0.9rem; border: 1px solid var(--pg-line); background: var(--pg-bg); color: var(--pg-ink); border-radius: 999px; font-size: 0.85rem; text-decoration: none; }
 .pg-fav-tab .icon { color: var(--pg-heart); }
 .pg-fav-tab.on { border-color: var(--pg-heart); }
@@ -470,13 +472,13 @@ input, select, textarea { font: inherit; }
 .pg-lb-nav.next { left: 1rem; }
 @media (max-width: 760px) {
   /* Phones: names on top, then the buttons in one row that scrolls sideways, then the sets. */
-  .pg-bar { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+  .pg-bar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
   .pg-bar-title { flex-direction: row; align-items: baseline; gap: 0.6rem; min-width: 0; }
   .pg-bar-title b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pg-bar-actions { grid-row: 2; min-width: 0; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .pg-bar-actions { grid-row: 2; flex-wrap: nowrap; margin-inline-start: 0; min-width: 0; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .pg-bar-actions::-webkit-scrollbar { display: none; }
   .pg-bar-actions > * { flex: none; white-space: nowrap; }
-  .pg-tabs { grid-column: 1 / -1; grid-row: 3; justify-content: flex-start; min-width: 0; }
+  .pg-tabs { grid-column: 1 / -1; grid-row: 3; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; min-width: 0; }
   .pg-download { padding: 0.45rem 0.7rem; }
   .pg-lb-nav { display: none; }
 }
