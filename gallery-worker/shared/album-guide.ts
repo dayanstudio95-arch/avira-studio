@@ -1,5 +1,5 @@
 // The couple builds the album themselves, chapter by chapter (Avira, 2026-12-27, the owner's request; docs/FEATURES.md
-// §12קעה, §12קעט). They choose as many photos of a chapter as they like, and the photos make its pages: about five on a
+// §12קעה, §12קעט, §12קפד). They choose as many photos of a chapter as they like, and the photos make its pages: about five on a
 // page, by the time they were taken, each page laid out for the photos on it (page-layouts.ts). A chapter with no photos
 // has no pages. The album is the same document the full editor, the order and the print export use: the chapter marks
 // sit on its pages (AlbumSpread.chapter / cap / fixed). Pure; tested in test/album-guide.test.ts.
@@ -481,6 +481,30 @@ export function takeOff(album: Album, key: string, guide: Guide): Album {
   return withPage(album, i, layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[i - 1]));
 }
 
+/** "להוציא מהדף": only this page is laid out again, and it stays as arranged by hand. */
+export function takeFromPage(album: Album, key: string, guide: Guide): Album {
+  const i = pageOf(album, key);
+  if (i < 0) return album;
+  const out = takeOff(album, key, guide);
+  return pagePhotos(out.spreads[i]).length ? setPage(out, i, out.spreads[i]) : out;
+}
+
+/** A photo from the tray, onto the page the couple is looking at. 'full' = no more photos fit on it. */
+export function putOnPage(album: Album, key: string, page: number, guide: Guide): Album | 'full' {
+  const s = album.spreads[page];
+  if (!s || placedAs(album, guide, key)) return album;
+  const there = pagePhotos(s);
+  if (there.length >= (s.chapter === OPENING ? MAX_OPENING : MAX_PER_PAGE)) return 'full';
+  const keys = s.chapter === OPENING ? [...there, key] : [...there, key].sort(byRank(guide));
+  return setPage(album, page, layPage(s, keys, guide, album.spreads[page - 1]));
+}
+
+/** The tray: a chapter's photos that are not in the album, in the order they were taken. */
+export function sparePhotos(album: Album, chapter: string, guide: Guide): GuidePhoto[] {
+  const inside = new Set(album.spreads.flatMap(pagePhotos));
+  return (guide.chapters.find((c) => c.id === chapter)?.photos ?? []).filter((p) => !inside.has(p.key) && !inside.has(guide.twin.get(p.key) ?? ''));
+}
+
 /** Puts a photo on the page of its chapter that is empty, or nearest in time; 'full' = none has room. */
 export function putOn(album: Album, chapter: string, key: string, guide: Guide): Album | 'full' {
   const count = (i: number) => pagePhotos(album.spreads[i]).length;
@@ -521,15 +545,6 @@ export function layoutChoices(album: Album, page: number, guide: Guide): { sprea
 
 /** The page as one of its choices. */
 export const chooseLayout = (album: Album, page: number, spread: AlbumSpread): Album => setPage(album, page, spread);
-
-/** "סידור אחר": the next layout that fits these photos well, round and round. */
-export function nextLayout(album: Album, page: number, guide: Guide): Album {
-  const s = album.spreads[page];
-  const list = goodLayouts(s, guide);
-  if (list.length < 2) return album;
-  const now = list.findIndex((l) => sameShape(l.template, template(s.template)));
-  return setPage(album, page, applyLayout(s, list[(now + 1) % list.length], guide));
-}
 
 const areaIn = (s: AlbumSpread, key: string) => {
   const i = s.fills.findIndex((f) => f.photo === key);
@@ -635,19 +650,6 @@ export const plainCrop = (key: string) => fillOf(key);
 
 /** `n` of these photos, spread evenly over them. */
 const pickSpread = (list: string[], n: number): string[] => Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
-
-/** Photos to swap a photo with: the same moment first, then the rest of the chapter by how near they are. */
-export function swapOptions(album: Album, chapter: string, key: string, guide: Guide): GuidePhoto[] {
-  const c = guide.chapters.find((x) => x.id === chapter);
-  if (!c) return [];
-  const inAlbum = new Set(album.spreads.flatMap(pagePhotos));
-  const at = Math.max(0, c.photos.findIndex((p) => p.key === key || p.key === guide.twin.get(key)));
-  return c.photos
-    .map((p, i) => ({ p, d: Math.abs(i - at) }))
-    .filter(({ p }) => !inAlbum.has(p.key) && !inAlbum.has(guide.twin.get(p.key) ?? ''))
-    .sort((a, b) => a.d - b.d)
-    .map(({ p }) => p);
-}
 
 // ---------- the price of pages ----------
 

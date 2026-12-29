@@ -1300,7 +1300,7 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
               </a>
             )}
             {!guest && (
-              <Link className="pg-download pg-album" to={albumPath} title={data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'} data-testid="pg-album">
+              <Link className="pg-download pg-album" to={albumPath} state={{ look: '' }} title={data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'} data-testid="pg-album">
                 <Ico d={ICONS.book} />
                 <span className="t">{data.albumGuide ? 'בניית האלבום' : 'עיצוב האלבום'}</span>
               </Link>
@@ -1442,8 +1442,8 @@ export function PhotoGallery({ data, preview = false }: { data: WatchData; previ
           <Heart on /> {choiceLocked ? `שלחתם לסטודיו ${choice.count === 1 ? 'תמונה אחת' : `${choice.count.toLocaleString('he-IL')} תמונות`} לאלבום ✓` : look ? (look.sent ? 'האלבום נשלח לסטודיו ✓' : look.count === 0 ? 'סמנו בלב כל תמונה שתרצו באלבום' : look.count === 1 ? 'תמונה אחת באלבום שלכם' : `${look.count.toLocaleString('he-IL')} תמונות באלבום שלכם`) : reading ? 'פותחים את האלבום שלכם…' : msg.text}
           {/* This couple builds the album themselves (Avira, 0126): the hearts go into its pages, nothing is sent from here. */}
           {data.albumGuide && !preview && (
-            <Link className="pg-me pg-done" to={albumPath} data-testid="pg-build-album">
-              לבניית האלבום ←
+            <Link className="pg-me pg-done" to={albumPath} state={{ look: '' }} data-testid="pg-build-album">
+              {look?.count ? 'האלבום שלכם ←' : 'לבניית האלבום ←'}
             </Link>
           )}
           {!choiceLocked && !data.albumGuide && favs.size > 0 && !preview && (

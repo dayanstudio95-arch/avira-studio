@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { albumPrice, checkAlbum, crossesFold, MAX_ALBUM_BYTES, slotAspect, albumSize, template, usedPhotos, type Album } from '../shared/album';
 import {
   addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cropPhoto, dropEmpty, emptyPages, enlargePhoto, freePages, homeOfPhoto, layoutChoices,
-  makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, nextLayout, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, removePage, removePhoto, setChosen, share, startAlbum, swapOptions, swapPhoto, takeOff, tradePlaces,
+  makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, putOnPage, removePage, removePhoto, setChosen, share, startAlbum, swapPhoto, takeOff, tradePlaces,
+  sparePhotos, takeFromPage,
   type Guide,
 } from '../shared/album-guide';
 import { pageLayouts } from '../shared/page-layouts';
@@ -52,6 +53,11 @@ const MOST = 30;
 const ok = (a: Album | 'full' | null): Album => {
   if (!a || a === 'full') throw new Error('full');
   return a;
+};
+/** The next of a page's layouts, as a couple that tries them one by one. */
+const nextLayout = (a: Album, page: number, g: Guide): Album => {
+  const list = layoutChoices(a, page, g);
+  return list.length < 2 ? a : chooseLayout(a, page, list[(list.findIndex((c) => c.on) + 1) % list.length].spread);
 };
 /** `n` photos of a chapter, spread over it. */
 const some = (g: Guide, id: string, n: number) => {
@@ -335,7 +341,7 @@ describe('what the couple does with a page', () => {
 
   it('swap changes that page only, and it stays as arranged when the chapter goes on', () => {
     const [first] = pagePhotos(start.spreads[page]);
-    const other = swapOptions(start, 'party', first, g);
+    const other = sparePhotos(start, 'party', g);
     expect(other.some((p) => pageOf(start, p.key) >= 0)).toBe(false);
     const a = swapPhoto(start, page, first, other[0].key, g);
     expect(pageOf(a, first)).toBe(-1);
@@ -361,6 +367,32 @@ describe('what the couple does with a page', () => {
     const two = ok(addPhoto(one, 'chuppah', rest[1], g, MOST));
     expect(pagesOf(two, 'chuppah')).toHaveLength(3);
     sound(two, g);
+  });
+
+  it('the tray: a tap adds to this page, taking off changes this page only, and both stay when the chapter goes on', () => {
+    const spare = sparePhotos(start, 'party', g);
+    expect(spare).toHaveLength(keysOf(g, 'party').length - 35);
+    expect(spare.some((p) => placedAs(start, g, p.key))).toBe(false);
+    const small = ok(moveToPage(start, pagePhotos(start.spreads[page])[0], page + 1, g));
+    const a = ok(putOnPage(small, spare[0].key, page, g));
+    expect(pageOf(a, spare[0].key)).toBe(page);
+    expect(sparePhotos(a, 'party', g)).toHaveLength(spare.length - 1);
+    a.spreads.forEach((s, i) => i !== page && expect(s).toBe(small.spreads[i]));
+    expect(putOnPage(a, spare[0].key, page, g)).toBe(a);
+    let full = a;
+    for (const p of spare.slice(1, 1 + MAX_PER_PAGE - pagePhotos(a.spreads[page]).length)) full = ok(putOnPage(full, p.key, page, g));
+    expect(putOnPage(full, spare[20].key, page, g)).toBe('full');
+    sound(full, g);
+    const b = takeFromPage(a, spare[0].key, g);
+    expect(b.spreads).toHaveLength(a.spreads.length);
+    expect(b.spreads[page].fixed).toBe(true);
+    b.spreads.forEach((s, i) => i !== page && expect(s).toBe(a.spreads[i]));
+    sound(b, g);
+    // The last one: the page is empty, for the couple it goes.
+    let c = b;
+    for (const k of pagePhotos(b.spreads[page])) c = takeFromPage(c, k, g);
+    expect(emptyPages(c)).toEqual([0, page]);
+    expect(dropEmpty(c).spreads).toHaveLength(b.spreads.length - 1);
   });
 
   it('the studio: a photo off or on changes its page only, and the number of pages stays', () => {
@@ -421,10 +453,15 @@ it('a long random session keeps the album sound', () => {
       else if (used.length) {
         const k = pick(used);
         const p = pageOf(a, k);
-        if (op < 0.84) a = nextLayout(a, p, g);
+        if (op < 0.79) {
+          const o = sparePhotos(a, a.spreads[p].chapter!, g);
+          const next = o.length ? putOnPage(a, pick(o).key, p, g) : 'full';
+          if (next !== 'full') a = next;
+        } else if (op < 0.81) a = dropEmpty(takeFromPage(a, k, g));
+        else if (op < 0.84) a = nextLayout(a, p, g);
         else if (op < 0.88) a = enlargePhoto(a, p, k, g) ?? a;
         else if (op < 0.94) {
-          const o = swapOptions(a, a.spreads[p].chapter!, k, g);
+          const o = sparePhotos(a, a.spreads[p].chapter!, g);
           if (o.length) a = swapPhoto(a, p, k, o[0].key, g);
         } else {
           const same = chosenIn(a, a.spreads[p].chapter!);

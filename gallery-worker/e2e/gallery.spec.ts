@@ -2,7 +2,7 @@
 // Studios manage galleries from the StudioOS hub; here that is done straight
 // through the admin API with a test session token. The couple's and the new
 // couple's (studio) pages are driven in a real browser.
-import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { readJpegInfo } from '../shared/print';
 import { encodeChunk } from '../shared/faces';
@@ -1761,7 +1761,7 @@ test('P65: a film gone from the cloud says so to the couple; the opening clip di
 
 // ---------- the album the couple builds chapter by chapter (Avira, §12קעה) ----------
 
-test('guided album: on for one couple, one photo at a time, the chapter as it is in the album, sent; off = the full editor', async ({ browser, request }) => {
+test('guided album: on for one couple, one photo at a time with the count, the album changed by hand on a phone, sent; off = the full editor', async ({ browser, request }) => {
   const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
   const g = await (await request.post('/api/admin/galleries', { headers: OWNER, data: { kind: 'photos', coupleName: 'נועה & איתי', date: '2026-09-18' } })).json();
   await request.post(`/api/admin/galleries/${g.id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
@@ -1777,7 +1777,7 @@ test('guided album: on for one couple, one photo at a time, the chapter as it is
   g.id = id;
   await phone.goto(`/watch/${id}/album`);
   await phone.getByTestId('ga-begin').click();
-  // One photo and one button; as many as they like, then the chapter as it is in the album.
+  // One photo and one button; as many as they like, and how many there are.
   await expect(phone.getByTestId('ga-count')).toContainText('שתיים או שלוש');
   await phone.locator('[data-testid=ga-chapter][data-id=outdoor]').click();
   const pick = async (n: number) => {
@@ -1789,14 +1789,21 @@ test('guided album: on for one couple, one photo at a time, the chapter as it is
   };
   await expect(phone.getByTestId('ga-done')).toContainText('לדלג על צילומי החוץ');
   await pick(3);
-  await expect(phone.getByTestId('ga-count')).toHaveText('בחרתם 3 תמונות');
+  await expect(phone.getByTestId('ga-count')).toContainText('3 תמונות באלבום');
+  await expect(phone.getByTestId('ga-count')).toContainText('3 מצילומי החוץ · 2 דפים מתוך 30');
+  await expect(phone.getByTestId('ga-to-album')).toContainText('3');
   await expect(phone.getByTestId('ga-save')).toHaveText('✓ נשמר');
   // The heart follows the album.
   await expect.poll(async () => (await (await request.get(`/api/watch/${id}`)).json()).favorites.length).toBe(3);
+  // On to the next chapter at once; the album is one tap away, at the pages of the chapter they were in.
   await phone.getByTestId('ga-done').click();
-  const spots = phone.getByTestId('ga-show').getByTestId('ga-spot');
-  await expect(phone.getByTestId('ga-shown-page')).toHaveCount(1);
+  await expect(phone.getByTestId('ga-choosing')).toBeVisible();
+  await phone.locator('[data-testid=ga-chapter][data-id=outdoor]').click();
+  await phone.getByTestId('ga-to-album').click();
+  await expect(phone.getByTestId('ga-page-title')).toContainText('דף 2 מתוך 2 · צילומי חוץ');
+  const spots = phone.getByTestId('ga-shown-page').getByTestId('ga-spot');
   await expect(spots).toHaveCount(3);
+  await expect(phone.getByTestId('ga-mini')).toHaveCount(2);
 
   // One photo tapped, then another: they change places; dragging does the same.
   const places = () => spots.evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.key));
@@ -1819,13 +1826,56 @@ test('guided album: on for one couple, one photo at a time, the chapter as it is
   await expect.poll(places).not.toEqual(now);
   await expect(phone.getByTestId('ga-tools')).toHaveCount(0);
 
-  // On to the next chapter, or straight to the whole album; the pages and the price of more are said before sending.
+  // The tray: a tap adds a photo to the page, "להוציא" sends it back; undo brings the page back as it was.
+  const tray = phone.getByTestId('ga-tray').getByTestId('ga-thumb');
+  const free = await tray.count();
+  await tray.nth(0).click();
+  await expect(spots).toHaveCount(4);
+  await expect(tray).toHaveCount(free - 1);
+  await spots.nth(0).click();
+  await phone.getByTestId('ga-remove').click();
+  await expect(spots).toHaveCount(3);
+  await phone.getByTestId('ga-undo').click();
+  await expect(spots).toHaveCount(4);
+  await phone.getByTestId('ga-undo').click();
+  await expect(spots).toHaveCount(3);
+  // A photo of the page picked, then one of the tray: it takes its place.
+  const [firstKey, inKey] = [await spots.nth(0).getAttribute('data-key'), await tray.nth(0).getAttribute('data-key')];
+  await spots.nth(0).click();
+  await tray.nth(0).click();
+  await expect.poll(places).toContain(inKey);
+  expect(await places()).not.toContain(firstKey);
+  // With a finger: hold a photo of the tray and drag it onto the page; a quick swipe over the page turns it.
+  const cdp = await phone.context().newCDPSession(phone);
+  const finger = async (from: Locator, to: { x: number; y: number }, hold: number) => {
+    await from.scrollIntoViewIfNeeded();
+    const b = (await from.boundingBox())!;
+    const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    if (hold) await phone.waitForTimeout(hold);
+    for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + ((to.x - x) * i) / 6, y: y + ((to.y - y) * i) / 6 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  await tray.nth(1).scrollIntoViewIfNeeded();
+  const onto = await at(0);
+  const byFinger = await tray.nth(1).getAttribute('data-key');
+  await finger(tray.nth(1), { x: onto[0], y: onto[1] }, 450);
+  await expect.poll(places).toContain(byFinger);
+  await expect(spots).toHaveCount(3);
+  const shown = (await phone.getByTestId('ga-shown-page').boundingBox())!;
+  await finger(phone.getByTestId('ga-shown-page'), { x: shown.x + 20, y: shown.y + shown.height / 2 }, 0);
+  await expect(phone.getByTestId('ga-page-title')).toContainText('דף 1 מתוך 2');
+  await phone.getByTestId('ga-page-next').click();
+  await expect(phone.getByTestId('ga-page-title')).toContainText('דף 2 מתוך 2');
+  // A chapter with no page yet leads to its photos.
+  await expect(phone.locator('[data-testid=ga-no-page][data-id=party]')).toBeAttached();
+  // The whole screen fits the phone's width.
+  expect(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  // The pages and the price of more are said before sending.
   await expect(phone.getByTestId('ga-save')).toHaveText('✓ נשמר');
-  await phone.getByTestId('ga-next').click();
-  await expect(phone.getByTestId('ga-choosing')).toBeVisible();
-  await phone.getByTestId('ga-to-album').click();
   await expect(phone.getByTestId('ga-price')).toContainText('מתוך 30 שכלולים במחיר');
-  await expect(phone.getByTestId('ga-album')).toContainText('52 ₪');
+  await expect(phone.getByTestId('guided-album')).toContainText('52 ₪');
   await phone.getByTestId('ga-finish').click();
   await expect(phone.getByTestId('ga-send-blank')).toBeVisible();
   await phone.getByTestId('ga-send-yes').click();
@@ -1858,8 +1908,11 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   await expect(page.getByTestId('lb-lists')).toHaveCount(0);
   await page.keyboard.press('1');
   await expect(page.getByTestId('al-toggle')).toHaveText('✓ באלבום');
+  await expect(page.getByTestId('ga-count')).toContainText('תמונה אחת באלבום');
   await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('1');
+  await expect(page.getByTestId('ga-count')).toContainText('2 תמונות באלבום');
+  await expect(page.getByTestId('al-open')).toHaveText('האלבום שלכם 2');
   await expect.poll(inside).toBe(2);
   await expect.poll(hearts).toBe(2);
   await page.keyboard.press('1');
@@ -1875,15 +1928,53 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   await expect(page.getByTestId('pg-tab').nth(1)).toHaveClass(/on/);
 
   // The opening: two photos are enough, and its names, font and layout are right there.
+  // "האלבום שלכם" leads to the album itself, with the opening's page first.
   await page.getByTestId('pg-build-album').click();
+  await expect(page.getByTestId('ga-page-title')).toContainText('דף 1 מתוך 2 · פתיחה');
+  await page.getByTestId('ga-to-choose').click();
   await expect(page.getByTestId('ga-choosing')).toBeVisible();
   for (const key of ['1', 'ArrowLeft', '1']) await page.keyboard.press(key);
-  await page.getByTestId('ga-done').click();
-  await expect(page.getByTestId('ga-show').getByTestId('ga-spot')).toHaveCount(2);
+  await page.getByTestId('ga-to-album').click();
+  await expect(page.getByTestId('ga-shown-page').getByTestId('ga-spot')).toHaveCount(2);
   await page.getByTestId('guide-names').fill('שירה ועידו');
   await page.locator('[data-testid=ga-font][data-font="David Libre"]').click();
   await page.getByTestId('ga-layout-choice').nth(1).click();
   await expect.poll(async () => (await album()).spreads[0].texts.map((t: { text: string; font: string }) => `${t.text}|${t.font}`)[0]).toBe('שירה ועידו|David Libre');
+
+  // With the mouse: from the tray onto a photo (it takes its place), onto a page in the strip, and back onto the tray.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('ga-mini').nth(1).click();
+  await expect(page.getByTestId('ga-page-title')).toContainText('דף 2 מתוך 2');
+  const spots = page.getByTestId('ga-shown-page').getByTestId('ga-spot');
+  const tray = page.getByTestId('ga-tray').getByTestId('ga-thumb');
+  const onPage = () => spots.evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.key));
+  const drag = async (from: Locator, to: Locator) => {
+    const [a, b] = [(await from.boundingBox())!, (await to.boundingBox())!];
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+  };
+  await expect(spots).toHaveCount(1);
+  const [old, fresh] = [(await onPage())[0], await tray.nth(1).getAttribute('data-key')];
+  await drag(tray.nth(1), spots.nth(0));
+  await expect.poll(onPage).toEqual([fresh]);
+  expect(old).not.toBe(fresh);
+  await tray.nth(2).click();
+  await tray.nth(2).click();
+  await expect(spots).toHaveCount(3);
+  await page.getByTestId('ga-layout-choice').nth(1).click();
+  await expect(page.getByTestId('ga-layout-choice').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await drag(spots.nth(0), page.getByTestId('ga-tray').locator('h2'));
+  await expect(spots).toHaveCount(2);
+  await drag(spots.nth(0), page.getByTestId('ga-mini').nth(0));
+  await expect(spots).toHaveCount(1);
+  await expect(page.getByTestId('ga-notice')).toContainText('עברה לדף 1');
+  // The keys: undo, and the next page.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(async () => page.getByTestId('ga-page-title').textContent()).toContain('דף 1');
+  await page.keyboard.press('ArrowLeft');
+  await expect(spots).toHaveCount(2);
 
   await expect(page.getByTestId('ga-save')).toHaveText('✓ נשמר');
   await request.post(`/api/watch/${id}/album/submit`, { data: {} });
@@ -1897,8 +1988,16 @@ test('guided album in the gallery: 1 puts the photo in the album, on to the next
   await expect(studio.getByTestId('ga-studio')).toBeVisible();
   await expect(studio.getByTestId('ga-finish')).toHaveCount(0);
   const before = await album();
-  await studio.getByTestId('ga-shown-page').first().getByTestId('ga-spot').first().click();
-  await studio.getByTestId('ga-layout').click();
+  await studio.getByTestId('ga-mini').nth(1).click();
+  // Emptied, the page stays: as many pages as were ordered.
+  for (let left = 2; left > 0; left--) {
+    await studio.getByTestId('ga-spot').first().click();
+    await studio.getByTestId('ga-remove').click();
+    await expect(studio.getByTestId('ga-spot')).toHaveCount(left - 1);
+  }
+  await expect(studio.getByTestId('ga-mini')).toHaveCount(before.spreads.length);
+  await studio.getByTestId('ga-tray').getByTestId('ga-thumb').first().click();
+  await expect(studio.getByTestId('ga-spot')).toHaveCount(1);
   await expect.poll(async () => (await album()).rev).toBeGreaterThan(before.rev);
   const after = await album();
   expect(after).toMatchObject({ status: 'submitted', submittedAt: before.submittedAt });

@@ -1,6 +1,7 @@
 // Choosing in the gallery and building the album are one thing (Avira, 2026-12-27, the owner's request;
-// docs/FEATURES.md §12קעז, §12קעט). For a couple that builds the album themselves, a heart (or 1) puts the photo in its
-// chapter at once, wherever in the gallery it is; under the full-screen photo there is one button for it. How the pages
+// docs/FEATURES.md §12קעז, §12קעט, §12קפד). For a couple that builds the album themselves, a heart (or 1) puts the photo in its
+// chapter at once, wherever in the gallery it is; under the full-screen photo there is one button for it, how many were
+// chosen, and the way to the album. How the pages
 // look is shown on the album page (GuidedAlbum.tsx): the same draft, saved the same way.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,7 +11,7 @@ import { addPhoto, adoptAlbum, chosenCount, dropEmpty, freePages, homeOfPhoto, m
 import { api } from '../lib/api';
 import type { WatchData } from '../watch/types';
 import { guideFor, type AlbumAnswer, type AlbumOrdering } from './loadAlbum';
-import { FullAlbum, Heart, photosWord } from './parts';
+import { ChosenCount, FullAlbum, Heart, photosWord } from './parts';
 import { albumSettled } from './settled';
 import { useAlbumDraft } from './useAlbumDraft';
 
@@ -188,15 +189,16 @@ function Live({ data, guide, album: initial, ordering, hearted, onHearts, onNoti
   const inside = Boolean(used) || Boolean(photo && loose(photo).length);
   const bar = photo && strip && (
     <div className="al al-bar" data-testid="album-bar" onTouchStart={(e) => e.stopPropagation()} onTouchEnd={(e) => e.stopPropagation()}>
+      {!sent && <ChosenCount album={album} guide={guide} chapter={homeOfPhoto(guide, photo)} price={priceOf(album, ordering)} />}
       {sent ? (
-        <p>האלבום נשלח לסטודיו ✓</p>
+        <p className="al-sent">האלבום נשלח לסטודיו ✓</p>
       ) : (
         <button type="button" className={`al-toggle${inside ? ' in' : ''}`} onClick={() => acts.toggle(photo)} aria-pressed={inside} data-testid="al-toggle">
           {used ? '✓ באלבום' : inside ? '✓ סימנתם בלב' : <><Heart /> לאלבום</>}
         </button>
       )}
-      <Link to={albumPath} data-testid="al-open">
-        האלבום שלכם ←
+      <Link className="al-open" to={albumPath} state={{ look: used || photo }} data-testid="al-open">
+        האלבום שלכם <b>{chosenCount(album)}</b>
       </Link>
     </div>
   );

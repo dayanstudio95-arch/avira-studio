@@ -1,7 +1,7 @@
 // What the couple's album page (GuidedAlbum.tsx) and the gallery's hearts (AlbumLive.tsx) share.
 import { useRef, type ReactNode } from 'react';
-import { template, type AlbumSpread } from '../../shared/album';
-import { pagePhotos, type Guide, type PagePrice } from '../../shared/album-guide';
+import { template, type Album, type AlbumSpread } from '../../shared/album';
+import { chosenCount, chosenIn, OPENING, pagePhotos, type Guide, type PagePrice } from '../../shared/album-guide';
 import { useDialog } from '../lib/dialog';
 import { photoDrag } from './photoDrag';
 import { SpreadView } from './SpreadView';
@@ -69,11 +69,20 @@ export function Page({ spread, index, guide, base, mini, selected, fresh, onPick
   );
 }
 
-export function Thumb({ photo, ar, base, onClick, label }: { photo: string; ar: number; base: string; onClick: () => void; label: string }) {
+/** How much was chosen, all in all and from this chapter: under the photo while choosing, here and in the gallery. */
+export function ChosenCount({ album, guide, chapter, price }: { album: Album; guide: Guide; chapter: string; price: PagePrice }) {
+  const all = chosenCount(album);
+  const here = chapter ? chosenIn(album, chapter).length : 0;
+  const the = guide.chapters.find((c) => c.id === chapter)?.the ?? '';
+  const parts = [
+    here > 0 && `${here === 1 ? 'אחת' : here} ${chapter === OPENING ? 'בדף הפתיחה' : `מ${the}`}`,
+    all > 0 && (price.extra > 0 ? `${pagesWord(price.pages)}, ${price.included} כלולים במחיר` : `${pagesWord(price.pages)} מתוך ${price.included}`),
+  ].filter(Boolean);
   return (
-    <button type="button" className="ga-thumb" style={{ aspectRatio: String(ar) }} onClick={onClick} aria-label={label} data-testid="ga-thumb" data-key={photo}>
-      <img src={`${base}/${photo}?s=m`} alt="" loading="lazy" />
-    </button>
+    <p className="ga-count" aria-live="polite" data-testid="ga-count">
+      <b>{all ? `${photosWord(all)} באלבום` : 'עוד לא בחרתם תמונות'}</b>
+      <span>{chapter === OPENING && here < 2 ? 'לפתיחה: שתיים או שלוש תמונות, ליד השמות שלכם' : parts.length ? parts.join(' · ') : 'בחרו כמה שבא לכם'}</span>
+    </p>
   );
 }
 

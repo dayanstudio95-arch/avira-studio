@@ -6,8 +6,8 @@ const EDGE = 90;
 /**
  * Dragging a photo of a page onto another photo or page (the album built chapter by chapter, GuidedAlbum.tsx): with a
  * mouse at once, with a finger after a short hold (a quick swipe still scrolls). A small copy follows the pointer, and
- * the page scrolls near the top and the bottom of the screen. Targets carry `data-key` (a photo) inside
- * `data-drop-page` (its page).
+ * the page scrolls near the top and the bottom of the screen, a `data-scroll-x` row near its two ends. Targets carry
+ * `data-key` (a photo) inside `data-drop-page` (its page); page -1 is the tray, where only the whole of it is a target.
  */
 export function photoDrag(src: string, onDrop: (to: { page: number; key?: string }) => void) {
   const lift = (x0: number, y0: number, self: HTMLElement) => {
@@ -23,11 +23,15 @@ export function photoDrag(src: string, onDrop: (to: { page: number; key?: string
     const mark = () => {
       ghost.style.transform = `translate(${at.x - 40}px, ${at.y - 40}px)`;
       const el = document.elementFromPoint(at.x, at.y) as HTMLElement | null;
+      const page = el?.closest<HTMLElement>('[data-drop-page]') ?? null;
       const photo = el?.closest<HTMLElement>('[data-key]');
-      const next = photo?.closest('[data-drop-page]') ? photo : (el?.closest<HTMLElement>('[data-drop-page]') ?? null);
+      const tray = page?.dataset.dropPage === '-1';
+      const found = !tray && page && photo && page.contains(photo) ? photo : page;
+      // Not onto itself, and a photo of the tray not back onto the tray.
+      const next = found === self || (tray && page?.contains(self)) ? null : found;
       if (next === over) return;
       over?.classList.remove('drop-over');
-      over = next === self ? null : next;
+      over = next;
       over?.classList.add('drop-over');
     };
     const scroll = () => {
@@ -35,6 +39,15 @@ export function photoDrag(src: string, onDrop: (to: { page: number; key?: string
       if (d) {
         window.scrollBy(0, d / 6);
         mark();
+      }
+      const row = (document.elementFromPoint(at.x, at.y) as HTMLElement | null)?.closest<HTMLElement>('[data-scroll-x]');
+      if (row) {
+        const r = row.getBoundingClientRect();
+        const by = at.x < r.left + EDGE / 2 ? -9 : at.x > r.right - EDGE / 2 ? 9 : 0;
+        if (by) {
+          row.scrollLeft += by;
+          mark();
+        }
       }
       raf = requestAnimationFrame(scroll);
     };

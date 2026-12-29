@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
 import { adoptAlbum, canGuide, chosenCount, dropEmpty, freePages, heartsInOrder, makeGuide, startAlbum, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
@@ -32,6 +32,8 @@ async function orderUrl(id: string): Promise<string> {
 export function AlbumPage() {
   const { id = '', studio } = useParams();
   const navigate = useNavigate();
+  // From the gallery's "האלבום שלכם": the album itself, at the page of the photo that was open there.
+  const [look, setLook] = useState((useLocation().state as { look?: string } | null)?.look);
   const [data, setData] = useState<WatchData | null>(null);
   const [album, setAlbum] = useState<Album | null>(null);
   const [favs, setFavs] = useState<Set<string>>(new Set());
@@ -88,10 +90,12 @@ export function AlbumPage() {
           setGuide(g);
           // Nothing in it (never started, or started over): the opening screen, with the hearts there are now.
           const blank = !r.album || (r.album.guided && r.album.status === 'draft' && chosenCount(r.album) === 0);
-          setOffer(blank || (!r.album?.guided && r.album?.status === 'draft'));
+          const start = blank ? { ...startAlbum(g, d.favorites ?? [], freePages({ size: g.size }, r.ordering)), rev: r.album?.rev } : null;
+          // Whoever came to see the photos they already marked sees them, not the explanation first.
+          setOffer(start ? look === undefined || chosenCount(start) === 0 : !r.album?.guided && r.album?.status === 'draft');
           // A draft from before the pages followed the photos had empty ones waiting; a sent album stays as it was sent.
           const kept = () => (r.album!.status === 'draft' ? dropEmpty(adoptAlbum(r.album!, g)) : adoptAlbum(r.album!, g));
-          setAlbum(blank ? { ...startAlbum(g, d.favorites ?? [], freePages({ size: g.size }, r.ordering)), rev: r.album?.rev } : r.album!.guided ? kept() : r.album!);
+          setAlbum(start ?? (r.album!.guided ? kept() : r.album!));
           return;
         }
         if (r.album) setAlbum(r.album);
@@ -120,6 +124,8 @@ export function AlbumPage() {
         setError((e as Error).message);
       }
     })();
+    // `look` only says how the page was entered.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, editing]);
 
   const favorite = async (key: string) => {
@@ -168,8 +174,8 @@ export function AlbumPage() {
           <ClosingNote closes={data.expiresAt} />
           <ol>
             <li>עוברים פרק אחרי פרק ובוחרים תמונות לאלבום, כמה שבא לכם.</li>
-            <li>בסוף כל פרק רואים אותו כבר מסודר בדפים, ומשנים מה שרוצים.</li>
-            <li>בסוף רואים את כל האלבום ושולחים לנו.</li>
+            <li>התמונות מסתדרות לבד בדפים. ב"האלבום שלכם" רואים אותם, ומשנים מה שרוצים בגרירה.</li>
+            <li>כשהכול מוכן, שולחים לנו.</li>
           </ol>
           <p>
             {ordering ? `האלבום כולל עד ${freePages(fresh, ordering)} דפים. ` : ''}הכול נשמר לבד, ואפשר לעצור ולהמשיך מתי שנוח.
@@ -180,6 +186,7 @@ export function AlbumPage() {
             className="ga-btn pri wide"
             onClick={() => {
               setAlbum(fresh);
+              setLook(undefined);
               setOffer(false);
             }}
             data-testid="ga-begin"
@@ -230,6 +237,7 @@ export function AlbumPage() {
         }}
         onReplaced={(a) => (editing && a.status !== 'submitted' ? opened() : !a.guided && setAlbum(a))}
         studio={editing ? { coupleName: data.coupleName } : undefined}
+        look={look}
       />
     );
 
