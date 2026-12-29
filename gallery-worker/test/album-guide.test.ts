@@ -3,7 +3,7 @@ import { albumPrice, checkAlbum, crossesFold, MAX_ALBUM_BYTES, slotAspect, album
 import {
   addPage, addPhoto, adoptAlbum, canGuide, chapterOfPhoto, chooseLayout, chosenCount, chosenIn, cleanGuide, cropPhoto, dropEmpty, emptyPages, enlargePhoto, freePages, homeOfPhoto, layoutChoices,
   makeGuide, makeRoom, MAX_PER_PAGE, moveToPage, OPENING, pageOf, pagePhotos, pagesFor, pagesOf, pagesShort, placedAs, priceOf, putOn, putOnPage, removePage, removePhoto, setChosen, shareOut, startAlbum, swapPhoto, swapShape, takeOff, tradePlaces,
-  pageNeed, sparePhotos, takeFromPage,
+  movePhotos, moveToNewPage, pageNeed, roomOn, sparePhotos, takeFromPage,
   type Guide,
 } from '../shared/album-guide';
 import { hasMargins, isTall, mixOf, pageLayouts } from '../shared/page-layouts';
@@ -543,6 +543,12 @@ it('a long random session keeps the album sound', () => {
         } else {
           const same = chosenIn(a, a.spreads[p].chapter!);
           a = op < 0.97 ? tradePlaces(a, k, pick(same), g) : a;
+          if (op > 0.98) {
+            const some = pagePhotos(a.spreads[pageOf(a, k)]).filter((x) => x === k || r() < 0.4);
+            const at = a.spreads.length;
+            const next = moveToNewPage(a, some, g);
+            if (next) expect((a = next.album).spreads).toHaveLength(at + 1);
+          }
           const to = moveToPage(a, k, pick(pagesOf(a, a.spreads[pageOf(a, k)].chapter!)), g);
           if (to !== 'full') a = dropEmpty(to);
         }
@@ -629,6 +635,49 @@ describe('dragging a photo onto another, and moving it in its frame', () => {
     for (const key of pagePhotos(six.spreads[1])) c = ok(moveToPage(c, key, 2, g));
     expect(emptyPages(c)).toEqual([0, 1]);
     expect(dropEmpty(c).spreads).toHaveLength(2);
+  });
+
+  it('several photos at once, to another page or to a page of their own right after it (§12קפו)', () => {
+    const page = pagesOf(full, 'outdoor').find((i) => pagePhotos(full.spreads[i]).length > 3)!;
+    const [x, y, ...rest] = pagePhotos(full.spreads[page]);
+    const made = moveToNewPage(full, [x, y], g)!;
+    const a = made.album;
+    expect(a.spreads).toHaveLength(full.spreads.length + 1);
+    expect(a.spreads[page + 1]).toMatchObject({ id: made.id, chapter: 'outdoor', fixed: true, cap: 2 });
+    expect(pagePhotos(a.spreads[page + 1]).sort()).toEqual([x, y].sort());
+    expect(pagePhotos(a.spreads[page]).sort()).toEqual([...rest].sort());
+    expect(chosenCount(a)).toBe(chosenCount(full));
+    a.spreads.forEach((s, i) => i !== page && i !== page + 1 && expect(s).toBe(full.spreads[i > page ? i - 1 : i]));
+    sound(a, g);
+    // Back again: the page they had is empty, and goes.
+    const back = ok(movePhotos(a, [x, y], page, g));
+    expect(emptyPages(back)).toEqual([page + 1]);
+    expect(dropEmpty(back).spreads).toHaveLength(full.spreads.length);
+    // Not the whole page, and not more than the other page has room for.
+    expect(moveToNewPage(full, pagePhotos(full.spreads[page]), g)).toBeNull();
+    const to = pagesOf(full, 'party')[0];
+    const many = pagePhotos(full.spreads[page]);
+    expect(movePhotos(full, many, to, g) === 'full').toBe(roomOn(full.spreads[to]) < many.length);
+    expect(movePhotos(full, [x], page, g)).toBe(full);
+    // From the opening: the first page of the chapter the photo is from.
+    const [o] = pagePhotos(full.spreads[0]);
+    const out = moveToNewPage(full, [o], g)!;
+    const at = pageOf(out.album, o);
+    expect(out.album.spreads[at].chapter).toBe(chapterOfPhoto(g, o));
+    expect(pagesOf(out.album, chapterOfPhoto(g, o))[0]).toBe(at);
+    sound(out.album, g);
+  });
+
+  it('a page added by hand stays when the couple goes on choosing in its chapter', () => {
+    const ten = choose(startAlbum(g), g, 'party', 10);
+    const at = pagesOf(ten, 'party')[0];
+    const a = moveToNewPage(ten, pagePhotos(ten.spreads[at]).slice(0, 2), g)!.album;
+    expect(pagesOf(a, 'party')).toHaveLength(3);
+    const less = removePhoto(a, pagePhotos(a.spreads.at(-1)!)[0], g, MOST);
+    expect(pagesOf(less, 'party')).toHaveLength(3);
+    const more = ok(addPhoto(less, 'party', keysOf(g, 'party').find((k) => !placedAs(less, g, k))!, g, MOST));
+    expect(pagesOf(more, 'party')).toHaveLength(3);
+    sound(more, g);
   });
 
   it('a photo moved in its frame stays so while its frame keeps its shape', () => {

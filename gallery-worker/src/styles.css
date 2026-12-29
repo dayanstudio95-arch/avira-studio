@@ -919,6 +919,13 @@ input, select, textarea { font: inherit; }
 .bk-tray .ga-thumb { flex: none; height: 74px; cursor: grab; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .bk-tray .ga-thumb img { pointer-events: none; }
 .bk-tray .ga-thumb.lifted { opacity: 0.4; }
+/* Taken off just now: first in the tray, and said so. */
+.bk-tray .ga-thumb:has(> span) { position: relative; min-width: 5.4rem; box-shadow: 0 0 0 2px var(--ga-gold); margin: 2px; height: 70px; }
+.bk-tray .ga-thumb > span { position: absolute; inset: auto 0 0; padding: 0.1rem 0.2rem; background: #f4efe6; color: #14130f; font-size: 0.72rem; font-weight: 600; text-align: center; pointer-events: none; }
+/* "להעביר לדף אחר": the marked photos, and where they can go. */
+.ga-tick { position: absolute; top: 0.4rem; inset-inline-start: 0.4rem; display: grid; place-items: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--ga-gold); color: #fff; font-weight: 700; }
+.bk-mini.none.new i { border-color: var(--ga-gold); color: #f4efe6; font-weight: 600; }
+.bk-mini:disabled { opacity: 0.35; cursor: default; }
 /* A page whose photos do not fill it (§12קפה). */
 .bk-need { margin: 0.3rem 1rem 0.4rem; padding: 0.5rem 0.7rem 0.2rem; border: 1px solid var(--ga-gold); border-radius: 8px; }
 .bk-need h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.6rem; }
@@ -968,6 +975,9 @@ input, select, textarea { font: inherit; }
   .bk-acts .ga-acts { flex-wrap: nowrap; }
   .bk-acts .ga-btn { flex: 1 1 0; padding-inline: 0.2rem; font-size: 0.84rem; line-height: 1.15; }
   .bk-acts .ga-acts p { display: none; }
+  .bk-acts .bk-moving { flex-wrap: wrap; }
+  .bk-acts .bk-moving p { display: block; flex: 1 1 100%; }
+  .bk-moving .ga-btn { flex: 1 1 40%; }
   .bk-mini { width: 118px; }
   .bk-need h2 small { display: none; }
   .ga-choosing { grid-template: "photo photo photo" minmax(0, 1fr) "prev toggle next" auto "foot foot foot" auto / 4.4rem minmax(0, 1fr) 4.4rem; }

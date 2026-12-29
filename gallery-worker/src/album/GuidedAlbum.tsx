@@ -28,7 +28,7 @@ import {
   takeOff,
   type Guide,
 } from '../../shared/album-guide';
-import { AlbumBook } from './AlbumBook';
+import { AlbumBook, type TakenOff } from './AlbumBook';
 import { FramePhoto } from './FramePhoto';
 import { ChosenCount, FullAlbum, Heart, nextPageWords, Page, PAGES_FIXED_WORDS, pagesWord, photosWord, Sheet, shekel } from './parts';
 import { useAlbumDraft } from './useAlbumDraft';
@@ -141,6 +141,8 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
   /** The photo each chapter was left at. */
   const left = useRef<Record<string, string | undefined>>({ [spot.chapter]: spot.photo });
   const [picked, setPicked] = useState('');
+  /** What was taken off the album here, the last first: found at once in the tray. */
+  const [outs, setOuts] = useState<TakenOff[]>([]);
   const [sheet, openSheet] = useState<Sheet>(null);
   const setSheet = (next: Sheet) => {
     if (next) setNotice('');
@@ -420,6 +422,10 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
             base={base}
             page={page}
             onPage={toPage}
+            onShow={(id) => setSpot({ ...spot, page: id })}
+            outs={outs}
+            onOuts={setOuts}
+            newPage={studio || price.next === null ? undefined : nextPageWords(price)}
             picked={picked}
             onPick={setPicked}
             onChange={change}

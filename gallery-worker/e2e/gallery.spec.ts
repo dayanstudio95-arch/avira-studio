@@ -2045,3 +2045,68 @@ test('guided album: a page its photos do not fill offers the photo that is missi
   await expect(page.getByTestId('ga-need')).toHaveCount(0);
   await page.context().close();
 });
+
+test('guided album: marked photos go to a new page or to another page, and what was taken off is first in the tray', async ({ browser, request }) => {
+  const WEDDING = 'https://www.dropbox.com/scl/fo/hjecwtz48w4x4cn9fzhhc/APatafn2WmVp90e3_ta1Wvo?rlkey=rt210l0oiiavsf9cple3u8hb7&mock=wedding&dl=0';
+  const id = await quickPhotoGallery(request, 'מאיה & תום');
+  await request.post(`/api/admin/galleries/${id}/photos/load`, { headers: OWNER, data: { url: WEDDING } });
+  await request.put(`/api/admin/galleries/${id}`, { headers: OWNER, data: { albumGuide: true } });
+  const page = await (await browser.newContext({ baseURL: 'http://localhost:8789', locale: 'he-IL', viewport: { width: 1440, height: 900 } })).newPage();
+  await page.goto(`/watch/${id}/album`);
+  await page.getByTestId('ga-begin').click();
+  await page.locator('[data-testid=ga-chapter][data-id=outdoor]').click();
+  for (let i = 0; i < 5; i++) {
+    await page.getByTestId('ga-toggle').click();
+    await page.getByTestId('ga-next-photo').click();
+  }
+  await page.getByTestId('ga-to-album').click();
+  const title = page.getByTestId('ga-page-title');
+  const spots = page.getByTestId('ga-shown-page').getByTestId('ga-spot');
+  const keys = () => spots.evaluateAll((l) => l.map((e) => (e as HTMLElement).dataset.key));
+  await expect(title).toContainText('דף 2 מתוך 2');
+  await expect(spots).toHaveCount(5);
+  const was = await keys();
+
+  // Two marked, onto a page of their own: the next one, which opens.
+  await spots.nth(0).click();
+  await page.getByTestId('ga-move-page').click();
+  await expect(page.getByTestId('ga-moving')).toContainText('תמונה אחת להעברה');
+  await spots.nth(1).click();
+  await expect(page.getByTestId('ga-moving')).toContainText('2 תמונות להעברה');
+  await page.getByTestId('ga-new-page').click();
+  await expect(title).toContainText('דף 3 מתוך 3 · צילומי חוץ');
+  await expect(page.getByTestId('ga-moving')).toHaveCount(0);
+  expect((await keys()).sort()).toEqual([was[0], was[1]].sort());
+
+  // One of them back, by the strip; then given up on.
+  await spots.nth(0).click();
+  const [one, two] = await keys();
+  await page.getByTestId('ga-move-page').click();
+  await page.getByTestId('ga-mini').nth(1).click();
+  await expect(page.getByTestId('ga-notice')).toContainText('עברה לדף 2');
+  await expect.poll(keys).toEqual([two]);
+  await page.getByTestId('ga-mini').nth(1).click();
+  await expect.poll(keys).toContain(one);
+  await spots.nth(0).click();
+  await page.getByTestId('ga-move-page').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('ga-moving')).toHaveCount(0);
+  await expect(spots).toHaveCount(4);
+
+  // Taken off: first in the tray, with its word, also after the page was turned; a tap brings it back.
+  await page.keyboard.press('Escape');
+  const off = (await keys())[2];
+  await spots.nth(2).click();
+  await page.getByTestId('ga-remove').click();
+  const first = page.getByTestId('ga-tray').getByTestId('ga-thumb').first();
+  await expect(first).toHaveAttribute('data-key', off!);
+  await expect(first).toContainText('הוצאתם עכשיו');
+  await page.keyboard.press('ArrowLeft');
+  await expect(title).toContainText('דף 3');
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toHaveAttribute('data-key', off!);
+  await first.click();
+  await expect.poll(keys).toContain(off);
+  await expect(page.getByTestId('ga-just-out')).toHaveCount(0);
+  await page.context().close();
+});

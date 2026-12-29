@@ -381,7 +381,9 @@ export function setChosen(album: Album, chapter: string, photos: string[], guide
     return withLayouts({ ...album, spreads: at === undefined ? [page, ...album.spreads] : album.spreads.map((x, i) => (i === at ? page : x)) });
   }
   const own = pagesOf(album, chapter).length;
-  const count = Math.min(pagesFor(photos.length), Math.max(most - pagesBeside(album, chapter), own));
+  // A page the couple added by hand ("+ דף חדש") stays when they go on choosing.
+  const added = Math.max(0, own - pagesFor(had));
+  const count = Math.min(Math.max(pagesFor(photos.length), Math.min(own, pagesFor(photos.length) + added)), Math.max(most - pagesBeside(album, chapter), own));
   if (photos.length > had && photos.length > count * MAX_PER_PAGE) return 'full';
   return layChapter(album, chapter, photos, guide, Math.max(count, Math.ceil(photos.length / MAX_PER_PAGE)));
 }
@@ -699,17 +701,43 @@ export function tradePlaces(album: Album, key: string, other: string, guide: Gui
   return setPage(album, a, best && best.l.cost < 1.6 ? applyLayout(s, best.l, guide) : straight);
 }
 
+/** The page without these photos, as arranged by hand; left empty, it is a plain empty page again. */
+function leavePage(album: Album, page: number, keys: string[], guide: Guide): Album {
+  const s = album.spreads[page];
+  const left = layPage(s, pagePhotos(s).filter((k) => !keys.includes(k)), guide, album.spreads[page - 1]);
+  return pagePhotos(left).length ? setPage(album, page, left) : withPage(album, page, left);
+}
+
+/** How many more photos fit on a page. */
+export const roomOn = (s: AlbumSpread): number => (s.chapter === OPENING ? MAX_OPENING : MAX_PER_PAGE) - pagePhotos(s).length;
+
+/** Photos of one page, to another page of the album (§12קפו). 'full' = they do not all fit on it. */
+export function movePhotos(album: Album, keys: string[], page: number, guide: Guide): Album | 'full' {
+  const from = pageOf(album, keys[0]);
+  const u = album.spreads[page];
+  if (from < 0 || !u || from === page) return album;
+  if (roomOn(u) < keys.length) return 'full';
+  return setPage(leavePage(album, from, keys, guide), page, layPage(u, [...pagePhotos(u), ...keys], guide, album.spreads[page - 1]));
+}
+
 /** A photo dragged to another page, not onto a photo there. 'full' = no more photos fit on that page. */
-export function moveToPage(album: Album, key: string, page: number, guide: Guide): Album | 'full' {
-  const a = pageOf(album, key);
-  const [s, u] = [album.spreads[a], album.spreads[page]];
-  if (!s || !u || a === page) return album;
-  const there = pagePhotos(u);
-  if (there.length >= (u.chapter === OPENING ? MAX_OPENING : MAX_PER_PAGE)) return 'full';
-  const left = layPage(s, pagePhotos(s).filter((k) => k !== key), guide, album.spreads[a - 1]);
-  // A page left empty is a plain empty page again.
-  const out = pagePhotos(left).length ? setPage(album, a, left) : withPage(album, a, left);
-  return setPage(out, page, layPage(u, [...there, key], guide, album.spreads[page - 1]));
+export const moveToPage = (album: Album, key: string, page: number, guide: Guide): Album | 'full' => movePhotos(album, [key], page, guide);
+
+/**
+ * "+ דף חדש": photos of one page, onto a page of their own right after it (§12קפו); from the opening, the first page of
+ * the chapter they were taken in. Null = the album is as large as it gets, or no photo would be left on the page.
+ */
+export function moveToNewPage(album: Album, keys: string[], guide: Guide): { album: Album; id: string } | null {
+  const from = pageOf(album, keys[0]);
+  const s = album.spreads[from];
+  if (!s || pagePhotos(s).every((k) => keys.includes(k)) || keys.length > MAX_PER_PAGE || album.spreads.length >= albumSize(album.size).maxSpreads) return null;
+  const opening = s.chapter === OPENING;
+  const chapter = (opening ? chapterOfPhoto(guide, keys[0]) || guide.chapters[1]?.id : s.chapter) ?? '';
+  const at = opening ? Math.max(1, placeOf(album, chapter, guide)) : from + 1;
+  const left = leavePage(album, from, keys, guide);
+  const fresh = layPage(newPage(chapter, guide), [...keys].sort(byRank(guide)), guide, left.spreads[at - 1]);
+  const spreads = [...left.spreads.slice(0, at), { ...fresh, cap: keys.length, fixed: true }, ...left.spreads.slice(at)];
+  return { album: withLayouts({ ...left, spreads }), id: fresh.id };
 }
 
 /** "להזיז במסגרת": which part of the photo its frame shows. */

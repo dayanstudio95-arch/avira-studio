@@ -4,18 +4,21 @@
 // a page in the strip = it moves there, onto the tray = it leaves the album. The same by tapping, for whoever does not
 // drag. Used by the couple and by the studio's "עריכת הסקיצה". Saving and undo are in useAlbumDraft.ts.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { albumSize, type Album } from '../../shared/album';
+import { albumSize, usedPhotos, type Album } from '../../shared/album';
 import {
   chooseLayout,
   dropEmpty,
   enlargePhoto,
   layoutChoices,
+  movePhotos,
+  moveToNewPage,
   moveToPage,
   OPENING,
   pageNeed,
   pageOf,
   pagePhotos,
   putOnPage,
+  roomOn,
   sparePhotos,
   swapPhoto,
   swapShape,
@@ -24,9 +27,14 @@ import {
   type Guide,
 } from '../../shared/album-guide';
 import { OpeningDesign } from './OpeningDesign';
-import { Page } from './parts';
+import { Page, photosWord } from './parts';
 import { photoDrag } from './photoDrag';
 import { SpreadView } from './SpreadView';
+
+/** A photo that was taken off the album, and the chapter of the page it was on. */
+export type TakenOff = { key: string; chapter: string };
+/** How many of them are kept in mind. */
+const MOST_OUTS = 24;
 
 interface Props {
   album: Album;
@@ -35,6 +43,12 @@ interface Props {
   /** The page being looked at. */
   page: number;
   onPage: (index: number) => void;
+  /** To a page that is new in the album just given to onChange. */
+  onShow: (id: string) => void;
+  outs: TakenOff[];
+  onOuts: (outs: TakenOff[]) => void;
+  /** What one more page costs now, in words; undefined = no page can be added. */
+  newPage?: string;
   picked: string;
   onPick: (key: string) => void;
   onChange: (next: Album, group?: string) => void;
@@ -68,11 +82,20 @@ function lacks({ tall, wide }: { tall: number; wide: number }): string {
   return n === 1 ? `חסרה כאן תמונה אחת${kinds}` : `חסרות כאן ${n} תמונות${kinds}`;
 }
 
-export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, onChange, onUndo, onFrame, onChoose, flash, studio, covered, offer }: Props) {
+export function AlbumBook({ album, guide, base, page, onPage, onShow, outs, onOuts, newPage, picked, onPick, onChange, onUndo, onFrame, onChoose, flash, studio, covered, offer }: Props) {
   const spread = album.spreads[page];
   const chapter = guide.chapters.find((c) => c.id === spread?.chapter) ?? guide.chapters[0];
   const opening = chapter.id === OPENING;
-  const spare = useMemo(() => sparePhotos(album, chapter.id, guide), [album, chapter.id, guide]);
+  /** Of those taken off just now, the ones of this chapter or its pages: first in the tray. */
+  const taken = useMemo(() => {
+    const inside = usedPhotos(album);
+    const own = new Set(chapter.photos.map((p) => p.key));
+    return outs.filter((o) => !inside.has(o.key) && !inside.has(guide.twin.get(o.key) ?? '') && guide.ars.has(o.key) && (o.chapter === chapter.id || own.has(o.key))).map((o) => o.key);
+  }, [outs, album, chapter, guide]);
+  const spare = useMemo(
+    () => [...taken.map((key) => ({ key, ar: guide.ars.get(key)! })), ...sparePhotos(album, chapter.id, guide).filter((p) => !taken.includes(p.key))],
+    [album, chapter.id, guide, taken],
+  );
   const choices = useMemo(() => (spread ? layoutChoices(album, page, guide) : []), [album, page, guide, spread]);
   // A page whose photos do not fill it: what would (§12קפה). "זה בסדר ככה" puts it away until the page's photos change.
   const need = useMemo(() => pageNeed(album, page, guide), [album, page, guide]);
@@ -84,10 +107,19 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
   const strip = useRef<HTMLDivElement>(null);
   const tray = useRef<HTMLDivElement>(null);
   const last = album.spreads.length - 1;
+  /** "להעביר לדף אחר": the photos marked to move; null = not moving. */
+  const [moving, setMoving] = useState<string[] | null>(null);
+  useEffect(() => setMoving(null), [spread?.id, covered]);
 
   /** What a change left: for the couple a page with no photo goes; the studio's stays. */
   const put = (next: Album, said = '') => {
     const kept = studio ? next : dropEmpty(next);
+    const after = usedPhotos(kept);
+    const gone = album.spreads.flatMap((s) => pagePhotos(s).filter((k) => !after.has(k)).map((key) => ({ key, chapter: s.chapter ?? '' })));
+    if (gone.length) {
+      onOuts([...gone, ...outs.filter((o) => !gone.some((g) => g.key === o.key))].slice(0, MOST_OUTS));
+      if (tray.current) tray.current.scrollLeft = 0;
+    }
     onChange(kept);
     onPick('');
     if (kept.spreads.length < next.spreads.length) flash('הדף התרוקן, ולכן ירד מהאלבום');
@@ -96,11 +128,30 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
   const fullWords = opening ? 'בדף הפתיחה נכנסות עד שלוש תמונות. גררו תמונה על אחת מהן כדי להחליף.' : 'הדף מלא. גררו את התמונה על אחת התמונות שבו, והיא תיכנס במקומה.';
 
   const tap = (key: string) => {
+    if (moving) return setMoving(moving.includes(key) ? moving.filter((k) => k !== key) : [...moving, key]);
     if (!picked) return onPick(key);
     if (picked !== key) onChange(tradePlaces(album, picked, key, guide));
     onPick('');
   };
-  const out = (key: string) => put(takeFromPage(album, key, guide));
+  const out = (key: string) => put(takeFromPage(album, key, guide), 'התמונה ירדה מהאלבום. היא ראשונה בשורת התמונות למטה.');
+  const went = (n: number, to: number) => (n === 1 ? `עברה לדף ${to + 1}` : `${n} תמונות עברו לדף ${to + 1}`);
+  /** The marked photos, to a page of the strip. */
+  const moveTo = (to: number) => {
+    if (!moving?.length) return flash('סמנו קודם תמונה אחת לפחות');
+    const next = movePhotos(album, moving, to, guide);
+    if (next === 'full') return flash('אין בדף הזה מקום לכולן');
+    setMoving(null);
+    put(next, went(moving.length, to));
+  };
+  /** ...or to a page of their own. */
+  const moveToNew = () => {
+    if (!moving?.length) return flash('סמנו קודם תמונה אחת לפחות');
+    const next = moveToNewPage(album, moving, guide);
+    if (!next) return flash(moving.length === pagePhotos(spread).length ? 'סימנתם את כל התמונות בדף. השאירו בו לפחות אחת.' : 'האלבום כבר בגודל הכי גדול שאפשר');
+    setMoving(null);
+    put(next.album, went(moving.length, next.album.spreads.findIndex((s) => s.id === next.id)));
+    onShow(next.id);
+  };
   const add = (key: string, to: number) => {
     const next = putOnPage(album, key, to, guide);
     if (next === 'full') return flash(fullWords);
@@ -113,7 +164,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
     if (to.page === page) return onPick('');
     const next = moveToPage(album, key, to.page, guide);
     if (next === 'full') return flash('הדף הזה מלא');
-    put(next, `עברה לדף ${to.page + 1}`);
+    put(next, went(1, to.page));
   };
   /** A photo of the tray was dropped. */
   const bring = (key: string, to: { page: number; key?: string }) => {
@@ -137,6 +188,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
     else if (e.key === 'ArrowLeft' && page < last) onPage(page + 1);
     else if (e.key === 'ArrowRight' && page > 0) onPage(page - 1);
     else if ((e.key === 'Delete' || e.key === 'Backspace') && picked) out(picked);
+    else if (e.key === 'Escape' && moving) setMoving(null);
     else if (e.key === 'Escape' && picked) onPick('');
     else return false;
     return true;
@@ -151,7 +203,8 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
     showIn(strip.current, strip.current?.querySelector('[aria-current="true"]'));
     // The tray opens near the page's own moment.
     const from = Math.min(...(spread ? pagePhotos(spread) : []).map((k) => guide.rank.get(k) ?? Infinity));
-    const near = opening || from === Infinity ? 0 : spare.findIndex((p) => (guide.rank.get(p.key) ?? 0) >= from);
+    // ...or at what was just taken off.
+    const near = opening || from === Infinity || taken.length ? 0 : spare.findIndex((p) => (guide.rank.get(p.key) ?? 0) >= from);
     showIn(tray.current, tray.current?.children[Math.max(0, near)], true);
     // Only on the way to another page: the rows stay where the couple left them while they work on one.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,15 +218,32 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
   album.spreads.forEach((s, i) => {
     const name = guide.chapters.find((c) => c.id === s.chapter)?.name ?? '';
     tiles.push(
-      <button key={s.id} type="button" className="bk-mini" aria-current={i === page} aria-label={`דף ${i + 1}, ${name}`} onClick={() => onPage(i)} data-drop-page={i} data-testid="ga-mini">
+      <button
+        key={s.id}
+        type="button"
+        className="bk-mini"
+        aria-current={i === page}
+        aria-label={moving && i !== page ? `להעביר לדף ${i + 1}, ${name}` : `דף ${i + 1}, ${name}`}
+        disabled={Boolean(moving) && i !== page && roomOn(s) < Math.max(1, moving!.length)}
+        onClick={() => (moving ? i !== page && moveTo(i) : onPage(i))}
+        data-drop-page={i}
+        data-testid="ga-mini"
+      >
         <SpreadView spread={s} sizeKey={guide.size} ars={guide.ars} base={base} editable={false} mini />
         <span>
           {i + 1} · {name}
         </span>
       </button>,
     );
+    if (moving && newPage && i === page)
+      tiles.push(
+        <button key="new-page" type="button" className="bk-mini none new" onClick={moveToNew} data-testid="ga-new-page-tile">
+          <i style={{ aspectRatio: `${size.widthCm} / ${size.heightCm}` }}>+ דף חדש</i>
+          <span>{newPage}</span>
+        </button>,
+      );
   });
-  if (!studio) {
+  if (!studio && !moving) {
     const order = guide.chapters.map((c) => c.id);
     guide.chapters.forEach((c, n) => {
       if (album.spreads.some((s) => s.chapter === c.id)) return;
@@ -207,7 +277,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
           <div
             className="bk-stage"
             style={{ '--ar': size.widthCm / size.heightCm } as React.CSSProperties}
-            onClick={(e) => !(e.target as HTMLElement).closest('.bk-page') && onPick('')}
+            onClick={(e) => !moving && !(e.target as HTMLElement).closest('.bk-page') && onPick('')}
             onTouchStart={(e) => (swipe.current = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: Date.now() } : null)}
             onTouchEnd={(e) => {
               const from = swipe.current;
@@ -222,16 +292,33 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
           >
             <div className="bk-fit">
               <div className="bk-page" data-testid="ga-shown-page">
-                <Page spread={spread} index={page} guide={guide} base={base} selected={isPicked ? picked : undefined} onPick={tap} onDrop={drop} />
+                <Page spread={spread} index={page} guide={guide} base={base} selected={isPicked && !moving ? picked : undefined} marked={moving ?? undefined} onPick={tap} onDrop={moving ? undefined : drop} />
               </div>
             </div>
           </div>
 
           <div className="bk-acts">
-            {isPicked ? (
+            {moving ? (
+              <div className="ga-acts bk-moving" data-testid="ga-moving">
+                <p aria-live="polite">
+                  <b>{moving.length ? `${photosWord(moving.length)} להעברה.` : 'סמנו תמונות בדף.'}</b> אפשר לסמן עוד בדף, ואז לחצו למטה על הדף שאליו להעביר{newPage ? ', או:' : ''}
+                </p>
+                {newPage && (
+                  <button type="button" className="ga-btn gold" onClick={moveToNew} data-testid="ga-new-page">
+                    + דף חדש <small>{newPage}</small>
+                  </button>
+                )}
+                <button type="button" className="ga-btn" onClick={() => setMoving(null)} data-testid="ga-move-cancel">
+                  לא להעביר
+                </button>
+              </div>
+            ) : isPicked ? (
               <div className="ga-acts" data-testid="ga-tools">
                 <button type="button" className="ga-btn" onClick={() => out(picked)} data-testid="ga-remove">
                   להוציא מהדף
+                </button>
+                <button type="button" className="ga-btn" onClick={() => setMoving([picked])} data-testid="ga-move-page">
+                  להעביר לדף אחר
                 </button>
                 <button type="button" className="ga-btn" onClick={enlarge} data-testid="ga-enlarge">
                   להגדיל
@@ -253,9 +340,9 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
               <p>הדף ריק. לחצו על תמונות למטה כדי להוסיף אותן.</p>
             )}
           </div>
-          {offer}
+          {!moving && offer}
 
-          {lacking && (
+          {!moving && lacking && (
             <section className="bk-row bk-need" aria-label="מה ימלא את הדף" data-testid="ga-need">
               <h2>
                 <span data-testid="ga-need-title">{need.add ? lacks(need.add) : 'התמונות האלה לא ממלאות את הדף'}</span>
@@ -286,7 +373,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
             </section>
           )}
 
-          {opening ? (
+          {moving ? null : opening ? (
             <div className="ga-card">
               <OpeningDesign
                 spread={spread}
@@ -312,7 +399,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
             )
           )}
 
-          <section className="bk-row" aria-label="תמונות שלא באלבום" data-drop-page={-1} data-testid="ga-tray">
+          <section className="bk-row" aria-label="תמונות שלא באלבום" data-drop-page={-1} hidden={Boolean(moving)} data-testid="ga-tray">
             <h2>
               {spare.length ? `עוד תמונות ${opening ? 'לדף הפתיחה' : `מ${chapter.the}`} שלא באלבום` : `כל התמונות ${opening ? 'לדף הפתיחה' : `מ${chapter.the}`} באלבום`}
               {spare.length > 0 && <small>{isPicked ? 'לחיצה תחליף את זו שסימנתם' : <>לחיצה מוסיפה לדף<span className="by-mouse">, גרירה על תמונה מחליפה אותה</span></>}</small>}
@@ -332,6 +419,7 @@ export function AlbumBook({ album, guide, base, page, onPage, picked, onPick, on
                     data-key={p.key}
                   >
                     <img src={`${base}/${p.key}?s=m`} alt="" loading="lazy" draggable={false} />
+                    {taken.includes(p.key) && <span data-testid="ga-just-out">הוצאתם עכשיו</span>}
                   </button>
                 ))}
               </div>

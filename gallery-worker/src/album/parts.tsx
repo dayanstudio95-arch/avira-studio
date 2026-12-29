@@ -39,7 +39,7 @@ export function Sheet({ title, onClose, children, testid }: { title: string; onC
 }
 
 /** One page as it will be printed, with its photos to tap. */
-export function Page({ spread, index, guide, base, mini, selected, fresh, onPick, onDrop }: { spread: AlbumSpread; index: number; guide: Guide; base: string; mini?: boolean; selected?: string; fresh?: string; onPick?: (key: string) => void; onDrop?: (key: string, to: { page: number; key?: string }) => void }) {
+export function Page({ spread, index, guide, base, mini, selected, marked, fresh, onPick, onDrop }: { spread: AlbumSpread; index: number; guide: Guide; base: string; mini?: boolean; selected?: string; marked?: string[]; fresh?: string; onPick?: (key: string) => void; onDrop?: (key: string, to: { page: number; key?: string }) => void }) {
   const slots = template(spread.template).slots;
   const empty = pagePhotos(spread).length === 0;
   return (
@@ -54,15 +54,17 @@ export function Page({ spread, index, guide, base, mini, selected, fresh, onPick
               <button
                 key={f.photo}
                 type="button"
-                className={`ga-spot${selected === f.photo ? ' on' : ''}${fresh === f.photo ? ' fresh' : ''}`}
+                className={`ga-spot${selected === f.photo || marked?.includes(f.photo) ? ' on' : ''}${fresh === f.photo ? ' fresh' : ''}`}
                 style={{ left: `${slots[i].x * 100}%`, top: `${slots[i].y * 100}%`, width: `${slots[i].w * 100}%`, height: `${slots[i].h * 100}%` }}
                 onClick={() => onPick(f.photo)}
                 {...(onDrop ? photoDrag(`${base}/${f.photo}?s=m`, (to) => onDrop(f.photo, to)) : {})}
-                aria-label="תמונה בדף: לחצו כדי לשנות"
-                aria-pressed={selected === f.photo}
+                aria-label={marked ? 'תמונה בדף: לחצו כדי לסמן להעברה' : 'תמונה בדף: לחצו כדי לשנות'}
+                aria-pressed={selected === f.photo || Boolean(marked?.includes(f.photo))}
                 data-testid="ga-spot"
                 data-key={f.photo}
-              />
+              >
+                {marked?.includes(f.photo) && <span className="ga-tick">✓</span>}
+              </button>
             ),
         )}
     </div>
