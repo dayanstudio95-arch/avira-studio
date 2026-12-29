@@ -31,8 +31,11 @@ import {
   ChevronRight,
   ChevronLeft,
   Pencil,
+  Image as ImageIcon,
 } from "lucide-react";
 import { engravingLinesProblem, shippingPhoneProblem, shippingFromOrder } from "@/lib/albumChoice";
+import GalleryPhotoPicker from "@/components/albums/GalleryPhotoPicker";
+import { loadPickerTabs, pickPhoto } from "@/lib/galleryPick";
 import { readImageSize, enlargementFileProblem, uploadNameWithSize, sizeFromKey, sizeText } from "@/lib/albumEnlargement";
 
 // Public, no-login couple-facing wedding album portal -- /album/:token.
@@ -648,6 +651,9 @@ function PurchaseWizard({ token, order, onReloaded }) {
   const [selectedAddons, setSelectedAddons] = useState({}); // addonId -> quantity
   const [addonImages, setAddonImages] = useState({}); // addonId -> [{path, previewUrl, uploading}]
   const [addonUploadError, setAddonUploadError] = useState({}); // addonId -> message
+  // The couple's own gallery, to pick an enlargement's photo from (2026-12-29, §12קפז); [] = none, they upload a file.
+  const [galleryTabs, setGalleryTabs] = useState([]);
+  const [pickingFor, setPickingFor] = useState(null); // the add-on
   // City and street separately (2026-10-29) — the print shop's order form wants them apart.
   const [shipping, setShipping] = useState({ name: "", phone: "", city: "", street: "", notes: "" });
   const [phoneTouched, setPhoneTouched] = useState(false);
@@ -720,6 +726,16 @@ function PurchaseWizard({ token, order, onReloaded }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [showPayment]);
+
+  const wantsPhoto = catalog.addons.some((a) => a.requiresUpload);
+  useEffect(() => {
+    if (!wantsPhoto) return undefined;
+    let cancelled = false;
+    loadPickerTabs(token).then((tabs) => !cancelled && setGalleryTabs(tabs));
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsPhoto, token]);
 
   const selectedProduct = catalog.products.find((p) => p.id === selectedProductId);
   const selectedCover = catalog.covers.find((c) => c.id === selectedCoverId);
@@ -840,6 +856,39 @@ function PurchaseWizard({ token, order, onReloaded }) {
       }
     }
     if (refused.length) setAddonUploadError((prev) => ({ ...prev, [addon.id]: refused.join("\n") }));
+  };
+
+  // One photo for each unit ordered; with one unit, a new pick takes the place of the photo that is there.
+  const photosFor = (addon) => (addon.allowsMultipleImages ? Math.max(1, selectedAddons[addon.id] || 1) : 1);
+  const openPicker = (addon) => {
+    const full = photosFor(addon) > 1 && (addonImages[addon.id] || []).length >= photosFor(addon);
+    setAddonUploadError((prev) => ({ ...prev, [addon.id]: full ? "כבר יש תמונה לכל יחידה. כדי להחליף, הסירו קודם אחת מהן." : "" }));
+    if (!full) setPickingFor(addon);
+  };
+  const handlePicked = async (addon, photos) => {
+    setPickingFor(null);
+    const replaces = photosFor(addon) === 1;
+    const tiles = photos.map((photo, i) => ({ photo, localId: `${photo.id}-${Date.now()}-${i}` }));
+    setAddonImages((prev) => ({
+      ...prev,
+      [addon.id]: [...(prev[addon.id] || []), ...tiles.map(({ photo, localId }) => ({ localId, previewUrl: photo.src, path: null, uploading: true }))],
+    }));
+    const problems = [];
+    for (const { photo, localId } of tiles) {
+      try {
+        const { path, width, height } = await pickPhoto(token, addon.id, photo);
+        setAddonImages((prev) => ({
+          ...prev,
+          [addon.id]: (prev[addon.id] || [])
+            .filter((img) => !replaces || img.localId === localId)
+            .map((img) => (img.localId === localId ? { ...img, path, uploading: false, size: { width, height } } : img)),
+        }));
+      } catch (e) {
+        problems.push(e.message);
+        setAddonImages((prev) => ({ ...prev, [addon.id]: (prev[addon.id] || []).filter((img) => img.localId !== localId) }));
+      }
+    }
+    if (problems.length) setAddonUploadError((prev) => ({ ...prev, [addon.id]: [...new Set(problems)].join("\n") }));
   };
 
   const removeAddonImage = (addonId, localId) => {
@@ -1261,6 +1310,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
               const checked = !!qty;
               const images = addonImages[a.id] || [];
               const hasUploadedImage = images.some((img) => img.path && !img.uploading);
+              const hasGallery = galleryTabs.length > 0;
               return (
                 <div
                   key={a.id}
@@ -1283,7 +1333,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
                         <span className="text-gray-500 text-xs block mt-0.5">
                           {a.category ? ADDON_CATEGORY_LABELS[a.category] || a.category : ""}
                           {a.category && a.requiresUpload ? " · " : ""}
-                          {a.requiresUpload ? `דורש העלאת תמונה${a.allowsMultipleImages ? " (כמה תמונות)" : ""}` : ""}
+                          {a.requiresUpload ? `${hasGallery ? "בוחרים תמונה מהגלריה" : "דורש העלאת תמונה"}${a.allowsMultipleImages ? " (כמה תמונות)" : ""}` : ""}
                         </span>
                       )}
                     </div>
@@ -1304,7 +1354,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
                             size="icon"
                             variant="outline"
                             onClick={() => decrementAddon(a.id)}
-                            className="w-7 h-7 border-gray-700 text-gray-300 hover:bg-gray-700"
+                            className="w-7 h-7 border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white"
                           >
                             <Minus className="w-3.5 h-3.5" />
                           </Button>
@@ -1314,7 +1364,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
                             size="icon"
                             variant="outline"
                             onClick={() => incrementAddon(a.id)}
-                            className="w-7 h-7 border-gray-700 text-gray-300 hover:bg-gray-700"
+                            className="w-7 h-7 border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700 hover:text-white"
                           >
                             <Plus className="w-3.5 h-3.5" />
                           </Button>
@@ -1325,18 +1375,31 @@ function PurchaseWizard({ token, order, onReloaded }) {
 
                   {checked && a.requiresUpload && (
                     <div className="mt-3 pt-3 border-t border-gray-700/50 space-y-2">
+                      {hasGallery && (
+                        <>
+                          <Button type="button" onClick={() => openPicker(a)} className="w-full bg-yellow-400 text-gray-900 hover:bg-yellow-500 font-bold gap-2" data-testid="album-enlargement-pick">
+                            <ImageIcon className="w-4 h-4" />
+                            {images.length && photosFor(a) === 1 ? "לבחור תמונה אחרת מהגלריה" : "לבחור מהגלריה שלכם"}
+                          </Button>
+                          <p className="text-gray-400 text-xs leading-relaxed" data-testid="album-enlargement-gallery-hint">
+                            התמונה שתבחרו נשמרת כאן באיכות המלאה, בלי להוריד ולהעלות.
+                          </p>
+                        </>
+                      )}
+                      {!hasGallery && (
                       <p className="text-amber-200/90 text-xs leading-relaxed bg-amber-400/10 border border-amber-400/20 rounded-lg px-2.5 py-2" data-testid="album-enlargement-hint">
                         צריך את הקובץ המקורי באיכות מלאה — לא צילום מסך ולא תמונה ששלחו בוואטסאפ.
                         <br />
                         בגלריה: פתחו את התמונה ← הורדה ← האיכות הגבוהה ביותר (בפיקסיסט: High Resolution), ואז העלו אותה כאן.
                       </p>
+                      )}
                       <div className="flex items-center justify-between">
                         <span className="text-gray-300 text-xs font-medium">
-                          תמונה להגדלה {a.allowsMultipleImages ? "" : "(תמונה אחת)"}
+                          {hasGallery ? "התמונה לא בגלריה? העלו את הקובץ המקורי" : `תמונה להגדלה ${a.allowsMultipleImages ? "" : "(תמונה אחת)"}`}
                         </span>
-                        <label className="cursor-pointer text-yellow-400 text-xs font-medium flex items-center gap-1">
+                        <label className="cursor-pointer text-yellow-400 text-xs font-medium flex items-center gap-1 shrink-0">
                           <Upload className="w-3.5 h-3.5" />
-                          העלה תמונה
+                          {hasGallery ? "להעלות קובץ" : "העלה תמונה"}
                           <input
                             type="file"
                             accept="image/*"
@@ -1378,9 +1441,12 @@ function PurchaseWizard({ token, order, onReloaded }) {
                           ))}
                         </div>
                       )}
+                      {hasGallery && images.some((img) => img.uploading) && (
+                        <p className="text-gray-400 text-xs" aria-live="polite">שומרים את התמונה באיכות מלאה…</p>
+                      )}
                       {hasUploadedImage && a.allowsMultipleImages && qty > 1 && images.length === 1 && (
                         <p className="text-gray-400 text-xs" data-testid="album-enlargement-same-photo">
-                          העליתם תמונה אחת ל-{qty} יחידות — כולן יודפסו מאותה תמונה. רוצים תמונות שונות? העלו עוד.
+                          {hasGallery ? "בחרתם" : "העליתם"} תמונה אחת ל-{qty} יחידות — כולן יודפסו מאותה תמונה. רוצים תמונות שונות? {hasGallery ? "בחרו" : "העלו"} עוד.
                         </p>
                       )}
                       {addonUploadError[a.id] && (
@@ -1390,7 +1456,7 @@ function PurchaseWizard({ token, order, onReloaded }) {
                       )}
                       {!hasUploadedImage && (
                         <p className="text-orange-400 text-xs flex items-center gap-1">
-                          <AlertTriangle className="w-3 h-3 shrink-0" /> יש להעלות תמונה כדי להמשיך
+                          <AlertTriangle className="w-3 h-3 shrink-0" /> {hasGallery ? "צריך לבחור תמונה כדי להמשיך" : "יש להעלות תמונה כדי להמשיך"}
                         </p>
                       )}
                     </div>
@@ -1402,6 +1468,16 @@ function PurchaseWizard({ token, order, onReloaded }) {
               <p className="text-gray-500 text-sm">אין תוספות זמינות כרגע.</p>
             )}
           </div>
+          {pickingFor && (
+            <GalleryPhotoPicker
+              token={token}
+              tabs={galleryTabs}
+              title={pickingFor.name}
+              limit={Math.max(1, photosFor(pickingFor) - (photosFor(pickingFor) > 1 ? (addonImages[pickingFor.id] || []).length : 0))}
+              onClose={() => setPickingFor(null)}
+              onDone={(photos) => handlePicked(pickingFor, photos)}
+            />
+          )}
         </div>
       )}
 

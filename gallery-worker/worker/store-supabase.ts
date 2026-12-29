@@ -1,7 +1,7 @@
 // Store backed by the StudioOS Supabase database, called over its REST API with
 // the service role (RLS bypassed). Every query is scoped by tenant_id explicitly.
 import type { Album, AlbumTemplate } from '../shared/album';
-import { defaultFilmsStudio, GALLERY_LIST_FIELDS, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, KEYS_PER_DELETE, LIST_NAME_TAKEN, SLUG_CHANGES_LIMIT, SLUG_INVALID, SLUG_RESERVED, SLUG_TAKEN, type Access, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceChunkRead, type FaceCleanupCandidate, type FacePlan, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PatchedPhotos, type PhotoDiff, type PhotoItemRead, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary } from './store';
+import { defaultFilmsStudio, GALLERY_LIST_FIELDS, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, KEYS_PER_DELETE, LIST_NAME_TAKEN, SLUG_CHANGES_LIMIT, SLUG_INVALID, SLUG_RESERVED, SLUG_TAKEN, type Access, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumPortalOrder, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceChunkRead, type FaceCleanupCandidate, type FacePlan, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PatchedPhotos, type PhotoDiff, type PhotoItemRead, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary } from './store';
 import type { Film, Gallery, Lead, MusicTrack, PhotoData, PhotoItem, Review, StudioPage } from './types';
 import { randomId } from './auth';
 import { HttpError } from './types';
@@ -692,6 +692,49 @@ export class SupabaseStore implements Store {
     }
     const galleries = Array.isArray(r.galleries) ? r.galleries.filter((g): g is string => typeof g === 'string') : [];
     return { ok: true, tenantId: String(r.tenantId), orderId: String(r.orderId), readOnly: Boolean(r.readOnly), galleries };
+  }
+
+  async albumPortalOrder(tokenHash: string): Promise<AlbumPortalOrder | null> {
+    if (!/^[0-9a-f]{64}$/.test(tokenHash)) return null;
+    const [o] = await this.rows(`/rest/v1/album_orders?portal_token_hash=eq.${tokenHash}&portal_token_revoked_at=is.null&select=id,tenant_id,event_id,films_gallery_id,workflow_status,payment_status,transfer_proof_file_key,invoices_list`);
+    if (!o) return null;
+    const own = o.films_gallery_id ? [String(o.films_gallery_id)] : [];
+    const event = o.event_id
+      ? await this.rows(`/rest/v1/films_galleries?tenant_id=eq.${encodeURIComponent(String(o.tenant_id))}&event_id=eq.${encodeURIComponent(String(o.event_id))}&kind=eq.photos&deleted_at=is.null&select=id&order=created_at.asc&limit=5`)
+      : [];
+    return {
+      tenantId: String(o.tenant_id),
+      orderId: String(o.id),
+      workflowStatus: String(o.workflow_status ?? ''),
+      paymentStatus: String(o.payment_status ?? ''),
+      proof: Boolean(o.transfer_proof_file_key),
+      invoices: Array.isArray(o.invoices_list) ? o.invoices_list.length : 0,
+      galleries: [...new Set([...own, ...event.map((g) => String(g.id))])],
+    };
+  }
+
+  async albumAddonTakesPhoto(tenantId: string, addonId: string): Promise<boolean> {
+    if (!UUID_RE.test(addonId)) return false;
+    const rows = await this.rows(`/rest/v1/album_addons?id=eq.${addonId}&tenant_id=eq.${encodeURIComponent(tenantId)}&requires_upload=is.true&active=is.true&select=id`);
+    return rows.length > 0;
+  }
+
+  async putAlbumFile(path: string, body: ReadableStream<Uint8Array>, type: string, length: number): Promise<void> {
+    // Streamed (an original is up to 40MB): a fixed length, so a file cut on the way is refused and never kept.
+    let send: BodyInit = body;
+    if (length && typeof FixedLengthStream !== 'undefined') send = body.pipeThrough(new FixedLengthStream(length));
+    else {
+      const all = await new Response(body).arrayBuffer();
+      if (length && all.byteLength !== length) throw new Error('album file: the original arrived cut');
+      send = all;
+    }
+    const res = await this.fetch(`${this.url.replace(/\/$/, '')}/storage/v1/object/album-files/${path.split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'POST',
+      headers: { apikey: this.key, Authorization: `Bearer ${this.key}`, 'Content-Type': type },
+      body: send,
+    });
+    if (!res.ok) throw new Error(`album file: the upload failed (${res.status}) ${(await res.text()).slice(0, 200)}`);
+    await res.body?.cancel().catch(() => {});
   }
 
   async albumOrderFromDesign(galleryId: string, spreads: number, tokenHash: string) {

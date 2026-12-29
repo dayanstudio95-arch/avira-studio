@@ -8,6 +8,7 @@ import { compressImageForThumb } from "@/lib/imageCompress";
 import {
   readImageSize,
   sizeFromKey,
+  fromGallery,
   sizeFromThumbName,
   findThumbName,
   thumbKeyFor,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/albumEnlargement";
 
 // The add-ons of an album order on the studio's order page (2026-12-09, the owner asked): each photo a couple
-// uploaded for an enlargement shows as a row — a small preview, its pixel size and weight, "מתאים להגדלה" or
+// uploaded (or picked from their gallery, §12קפז) for an enlargement shows as a row — a small preview, its pixel size and weight, "מתאים להגדלה" or
 // "קטן מדי להגדלה", open / download in full quality / a print-shop link — and one button copies a ready message for
 // the print shop with every link (src/lib/albumEnlargement.js). Storage calls run in the studio's own session
 // (album-files policies: owner / admin / studio_manager / album_manager), as before.
@@ -200,6 +201,7 @@ export default function AddonFilesSection({ orderId, addons, coupleName, dateTex
               const p = previews[key] || {};
               const size = p.size || sizeFromKey(key);
               const quality = QUALITY[enlargementQuality(size)];
+              const picked = fromGallery(key);
               const note = files.length > 1 ? `תמונה ${i + 1} מתוך ${files.length}` : qty > 1 ? `תמונה אחת לכל ה-${qty}` : "";
               return (
                 <div
@@ -223,6 +225,11 @@ export default function AddonFilesSection({ orderId, addons, coupleName, dateTex
                   </button>
                   <div className="flex-1 min-w-0 text-xs space-y-0.5">
                     {note && <p className="text-gray-400">{note}</p>}
+                    {picked && (
+                      <p className="text-gray-300 truncate" data-testid="album-enlargement-from-gallery">
+                        נבחרה מהגלריה{picked.set ? `: ${picked.set}` : ""} · <span dir="ltr">{picked.name}</span>
+                      </p>
+                    )}
                     <p className="text-gray-500">
                       {[size ? <span key="s" dir="ltr">{sizeText(size)}</span> : null, mbText(bytesOf(key))]
                         .filter(Boolean)

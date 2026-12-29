@@ -10,8 +10,9 @@ import { dashboard } from './dashboard';
 import { addFacesChunk, FACE_CONSENT, FACE_SEARCHES_PER_HOUR, FACE_TOKEN_SECONDS, faceToken, faceTokenValid, guestChunk, removeFacePhotos, removePerson, type PersonFace } from './faces';
 import { DESIGN_BANK_LIMITS, DESIGNER_ROLES, designerGalleries, designerPhotos, pixelSize } from './albumDesigner';
 import { albumOpenAtCouple, albumOrderToken, albumSummary, orderingOf, orderLink, orderNeeded, orderStateOrNull, revOf, saveAlbumDraft, sha256Hex, resetAlbum, saveSentAlbum, submitAlbum, unlockAlbum } from './albums';
+import { choiceOpen, copyOriginal, PICK_LIMITS, pickable } from './enlargements';
 import { cleanCustom, MAX_ALBUM_BYTES, usedPhotos, type Album } from '../shared/album';
-import { rightTimes } from '../shared/wedding';
+import { NOT_ALBUM, rightTimes } from '../shared/wedding';
 import { accessOf, ensureGuestId, isStudioPreview, NO_ACCESS_VERSION, previewToken, requireView, rotateGuestId, studioCookieFor, thumbsToken, unlockCookie, viewerGallery, type Role } from './access';
 import { canGuide, cleanGuide, makeGuide, startAlbum } from '../shared/album-guide';
 import { cleanDesign, effectiveDesign } from '../shared/design';
@@ -53,7 +54,7 @@ import { streamFilm, streamFolderZip } from './providers/stream';
 import { adminView, getSettings, musicUrl, normalizeSocial, studioNameOf, whatsappNumber } from './settings';
 import { MIT4MIT_DECLARATION, fetchMit4mitReviews, isMit4mitUrl, mit4mitBizId } from './mit4mit';
 import { ADMIN_UPLOADS_PER_HOUR, checkTurnstile, cleanReviews, clientIp, getStudioPage, leadLimits, mergeImport, publicStudio, rateLimit, saveStudioPage, validateLead } from './studio';
-import { DROPBOX_SECRET, MAX_LISTS, storeFor, studioChanges, type FilmsStudio, type Store, type StudioUser, type TenantInfo } from './store';
+import { DROPBOX_SECRET, MAX_LISTS, storeFor, studioChanges, type AlbumPortalOrder, type FilmsStudio, type Store, type StudioUser, type TenantInfo } from './store';
 import { READ_ONLY_REDUCE_WORDS, requireKind, requireStudioAdmin } from './supabaseAuth';
 import { PRINT_BLOCK_WORDS, PRINT_EXPIRED_WORDS, printBlock, printLinkExpiresAt, printLinkExpired } from './printLink';
 import { sealSecret } from './secretBox';
@@ -1024,6 +1025,72 @@ route('POST', '/api/album-portal/design-bank', async ({ request, env, store }) =
     galleries.push({ id: g.id, ...photos, thumbsToken: thumbs });
   }
   return json({ readOnly: bank.readOnly, galleries }, { headers: { 'Cache-Control': 'no-store' } });
+});
+
+// ---------- the photo of an enlargement, picked from the couple's gallery (Avira, §12קפז; worker/enlargements.ts) ----------
+// Opened by the album portal's link alone (its SHA-256, as album-portal does): never a gallery the order does not own.
+// A gallery that was closed still opens here (the owner's decision: orders are finished after it closes); one in the
+// trash does not. The large preview is a POST, so the link never goes into an address.
+async function pickOrder({ request, store }: Ctx, token: unknown, what: 'list' | 'preview' | 'pick') {
+  const busy = 'יותר מדי בקשות, נסו שוב בעוד כמה דקות';
+  if (!(await store.hit(`enlarge:${clientIp(request)}`, PICK_LIMITS.perAddress, PICK_LIMITS.windowSeconds))) throw new HttpError(429, busy);
+  if (typeof token !== 'string' || token.length < 16 || token.length > 256) throw new HttpError(404, 'הקישור לא נמצא');
+  const order = await store.albumPortalOrder(await sha256Hex(token));
+  if (!order) throw new HttpError(404, 'הקישור לא נמצא');
+  if (!(await store.hit(`enlarge-${what}:${order.orderId}`, PICK_LIMITS[what], PICK_LIMITS.windowSeconds))) throw new HttpError(429, busy);
+  const tenant = await store.getTenant(order.tenantId);
+  if (!tenant || tenant.access === 'blocked' || !tenant.photos) throw new HttpError(403, 'הגלריה לא זמינה כרגע');
+  if (!choiceOpen(order)) throw new HttpError(403, 'ההזמנה כבר בשלב התשלום, אז אי אפשר לשנות את הבחירה מכאן. כתבו לנו ונעדכן עבורכם.');
+  return { order, tenant };
+}
+
+async function pickGallery(store: Store, order: AlbumPortalOrder, id: string): Promise<Gallery | null> {
+  if (!order.galleries.includes(id)) return null;
+  const g = await store.getGallery(id);
+  return g && g.tenantId === order.tenantId && kindOf(g) === 'photos' && !g.deletedAt ? g : null;
+}
+
+/** One photo of the couple's gallery with its possible copies: never a hidden one. */
+async function pickPhoto(store: Store, order: AlbumPortalOrder, galleryId: unknown, key: unknown) {
+  const g = await pickGallery(store, order, String(galleryId ?? ''));
+  const read = g && /^[0-9a-f]{8}$/.test(String(key ?? '')) ? await store.getPhotoItem(g.tenantId, g.id, String(key), { copies: true }) : null;
+  const item = read?.item;
+  if (!g || !read || !item || item.hidden) throw new HttpError(404, 'התמונה לא נמצאה');
+  return { g, read: { ...read, item } };
+}
+
+route('POST', '/api/album-portal/gallery', async (ctx) => {
+  const { env, store, request } = ctx;
+  const { order, tenant } = await pickOrder(ctx, (await body<{ token?: unknown }>(request)).token, 'list');
+  const galleries = [];
+  for (const id of order.galleries) {
+    const g = await pickGallery(store, order, id);
+    const data = g ? pickable((await photoDoc(store, g))?.data ?? null) : null;
+    if (!g || !data?.photos.length) continue;
+    galleries.push({ id, ...data, thumbsToken: await thumbsToken(stateSecret(env), { galleryId: id, tenantId: order.tenantId, version: versionOf(tenant) }) });
+  }
+  return json({ galleries }, { headers: { 'Cache-Control': 'no-store' } });
+});
+
+route('POST', '/api/album-portal/gallery/preview', async (ctx) => {
+  const { env, store, request } = ctx;
+  const { token, galleryId, key } = await body<Record<string, unknown>>(request);
+  const { order, tenant } = await pickOrder(ctx, token, 'preview');
+  const { g, read } = await pickPhoto(store, order, galleryId, key);
+  return photoResponse(env, () => getSettings(env, store, g.tenantId, tenant), read.data, read.item, 'l', request, false, g.id);
+});
+
+route('POST', '/api/album-portal/gallery/pick', async (ctx) => {
+  const { env, store, request, url } = ctx;
+  const { token, addonId, galleryId, key } = await body<Record<string, unknown>>(request);
+  const { order, tenant } = await pickOrder(ctx, token, 'pick');
+  if (!(await store.albumAddonTakesPhoto(order.tenantId, String(addonId ?? '')))) throw new HttpError(404, 'התוספת לא נמצאה');
+  const { g, read } = await pickPhoto(store, order, galleryId, key);
+  // The set's name is in the whole list only. The price list is not a photo to print.
+  const setName = (await photoDoc(store, g))?.data?.sets?.find((s) => s.id === read.item.set)?.name ?? '';
+  if (NOT_ALBUM.test(setName)) throw new HttpError(404, 'התמונה לא נמצאה');
+  const settings = await getSettings(env, store, g.tenantId, tenant);
+  return json(await copyOriginal({ env, store, settings, origin: url.origin }, order, String(addonId), g, read, setName));
 });
 
 // ---------- linking a couple's film gallery and photo gallery ----------
@@ -2428,6 +2495,17 @@ route('POST', '/api/__test/design-bank', async ({ request, env, store }) => {
   const { MemoryStore } = await import('./store-memory');
   if (!(store instanceof MemoryStore)) throw new HttpError(404, 'לא נמצא');
   store.seedDesignBank(String(d.tokenHash), { tenantId: String(d.tenantId), orderId: String(d.orderId), galleries: (d.galleries ?? []).map(String), open: d.open !== false });
+  return json({ ok: true });
+});
+
+// The hub's screens of §12קפז: an album order by the SHA-256 of its portal link, and its enlargement add-ons.
+route('POST', '/api/__test/album-portal', async ({ request, env, store }) => {
+  if (!env.CLOUD_MOCK || env.SUPABASE_URL) throw new HttpError(404, 'לא נמצא');
+  const d = await body<{ tokenHash: string; tenantId: string; galleries: string[]; addons: string[] }>(request);
+  const { MemoryStore } = await import('./store-memory');
+  if (!(store instanceof MemoryStore)) throw new HttpError(404, 'לא נמצא');
+  store.portalOrders.set(d.tokenHash, { tenantId: d.tenantId, orderId: 'order-1', workflowStatus: 'approved', paymentStatus: 'unpaid', proof: false, invoices: 0, galleries: d.galleries });
+  for (const a of d.addons) store.photoAddons.add(`${d.tenantId}/${a}`);
   return json({ ok: true });
 });
 

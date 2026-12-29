@@ -76,6 +76,20 @@ export type AlbumDesignBank =
   | { ok: true; tenantId: string; orderId: string; readOnly: boolean; galleries: string[] }
   | { ok: false; reason: 'not_found' | 'revoked' | 'unavailable' | 'closed' };
 
+/** An album order opened by its portal link (enlargements.ts): what is needed to pick an enlargement's photo. */
+export interface AlbumPortalOrder {
+  tenantId: string;
+  orderId: string;
+  workflowStatus: string;
+  paymentStatus: string;
+  /** A transfer proof was uploaded. */
+  proof: boolean;
+  /** Invoices issued. */
+  invoices: number;
+  /** The couple's photo galleries: the one the album was designed in, then the event's. */
+  galleries: string[];
+}
+
 export interface AlbumOrderState {
   crm: boolean;
   /** The studio's "extra page" price in its album catalog; null = none set (the couple cannot buy more pages yet, P53). */
@@ -401,6 +415,12 @@ export interface Store {
    * suspended and has `photos`, a design open to the couple → its studio, order and gallery ids; else why not.
    */
   albumDesignBank(tokenHash: string): Promise<AlbumDesignBank>;
+  /** The order of an album portal link, by the link's SHA-256 (§12קפז); null = no such link, or it was revoked. */
+  albumPortalOrder(tokenHash: string): Promise<AlbumPortalOrder | null>;
+  /** An active add-on of the studio that needs a photo (an enlargement). */
+  albumAddonTakesPhoto(tenantId: string, addonId: string): Promise<boolean>;
+  /** A new file in the hub's private `album-files` bucket. `length` 0 = not known. Throws when it was not kept whole. */
+  putAlbumFile(path: string, body: ReadableStream<Uint8Array>, type: string, length: number): Promise<void>;
   /**
    * The couple sent their album: make or refresh its order (and notify the studio); P57: it may join the studio's open
    * order of the gallery's event (`joined`). null = the studio has no album orders.

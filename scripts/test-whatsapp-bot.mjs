@@ -5139,6 +5139,23 @@ console.log('\n— PART 75: album group messages + list order —');
     en.findThumbName(names, 't/o/addons/a/1796000000000-6000x4000-a.jpg'),
     en.isThumbName('x.jpg'),
   ], [`${key}.thumb-1080x1350.jpg`, `${key}.thumb.jpg`, '1795430917436-IMG_3258.jpeg.thumb-1080x1350.jpg', { width: 1080, height: 1350 }, null, false]);
+  // §12קפז: a photo picked from the couple's gallery — named by the gallery Worker, read back here.
+  const gp = await loadModule('gallery-worker/worker/enlargements.ts', 'gallery_enlargements');
+  const pickedKey = `t/o/addons/a/${gp.pickedName(1796000000000, [4000, 6000], 'צילומי חוץ', 'IMG_12.jpg')}`;
+  check('a picked photo: its set, name and size come back from the stored name; an uploaded one has none', [
+    en.fromGallery(pickedKey), en.sizeFromKey(pickedKey), en.fromGallery(`t/o/addons/a/${gp.pickedName(1, [6000, 4000], '', 'a.jpg')}`), en.fromGallery('t/o/addons/a/1796000000000-6000x4000-a.jpg'),
+    /^[\w/!.*'() &$@=;:+,?-]+$/.test(pickedKey),
+  ], [{ set: 'צילומי חוץ', name: 'IMG_12.jpg' }, { width: 4000, height: 6000 }, { set: '', name: 'a.jpg' }, null, true]);
+  check('the gallery Worker keeps the same smallest size', gp.MIN_LONG_SIDE, en.MIN_ENLARGEMENT_LONG_SIDE);
+  const ac = await loadModule('supabase/functions/_shared/albumChoice.ts', 'album_choice_enl');
+  const states = ['approved', 'product_selected', 'awaiting_payment', 'in_review', 'in_print', 'completed'].flatMap((w) => ['unpaid', 'paid', ''].flatMap((p) => [false, true].flatMap((proof) => [0, 1].map((inv) => [w, p, proof, inv]))));
+  check('...and lets the couple pick exactly when they may change their choice', states.filter(([w, p, proof, inv]) =>
+    gp.choiceOpen({ workflowStatus: w, paymentStatus: p, proof, invoices: inv }) !== ac.canCoupleChangeChoice({ workflow_status: w, payment_status: p, transfer_proof_file_key: proof ? 'x' : null, invoices_list: inv ? [{}] : [] })), []);
+  const pick = await loadModule('src/lib/galleryPick.js', 'gallery_pick');
+  const tabs = pick.pickerTabs([{ id: 'g1', gen: 7, thumbsToken: 'a+b', sets: [{ id: 's2', name: 'טיזר' }, { id: 's1', name: 'משפחות' }, { id: 's9', name: 'ריק' }], photos: [{ key: 'k1', set: 's1', ar: 0.667 }, { key: 'k2', set: '' }, { key: 'k3', set: 's2', ar: 1.5 }] }], 'https://g');
+  check('the picker: the gallery\'s sets in their order, photos in no set at the end', tabs.map((x) => [x.name, x.photos.map((p) => p.key)]), [['טיזר', ['k3']], ['משפחות', ['k1']], ['תמונות נוספות', ['k2']]]);
+  check('...a small preview by the gallery\'s generation', tabs[1].photos[0].src, 'https://g/api/photos/g1/v7/k1?s=m&pt=a%2Bb');
+  check('...a gallery without sets is one tab', pick.pickerTabs([{ id: 'g', sets: [], photos: [{ key: 'k', set: '' }] }], '').map((x) => x.name), ['כל התמונות']);
   check('quality label for the studio', [en.enlargementQuality({ width: 6000, height: 4000 }), en.enlargementQuality({ width: 1080, height: 1350 }), en.enlargementQuality(null)], ['ok', 'small', 'unknown']);
   check('the print shop file name: couple - add-on (50/70 → 50x70), numbered only when several', [
     en.printFileName({ coupleName: 'זיו וטוהר', addonName: 'הגדלה זכוכית 50/70', key }),

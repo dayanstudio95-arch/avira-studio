@@ -7,7 +7,8 @@
 //   - the studio's order page shows a small preview (made once in the studio's browser, kept next to the original as
 //     `<original>.thumb-<w>x<h>.jpg` — never re-encodes the original), the size, a full-quality download and a print-shop
 //     link with a clear file name, and one "copy a message for the print shop" with every link.
-// Pixieset couples and couples of the studio's own galleries upload the same way (the owner chose "same principle").
+// Couples of the studio's own galleries pick the photo from the gallery instead (2026-12-29, §12קפז, src/lib/galleryPick.js):
+// the gallery Worker copies the original into the same folder, its set in the name. Pixieset couples upload a file.
 
 /** The long side, in pixels, an enlargement photo needs (60/90 cm at about 85 dpi; an original is about 6000). */
 export const MIN_ENLARGEMENT_LONG_SIDE = 3000;
@@ -108,6 +109,21 @@ const lastPart = (key) => String(key || "").split("/").pop();
 export function sizeFromKey(key) {
   const m = /^\d+-(\d{2,5})x(\d{2,5})-/.exec(lastPart(key));
   return m ? { width: Number(m[1]), height: Number(m[2]) } : null;
+}
+
+/**
+ * A photo the couple picked from their gallery (`<ms>-<w>x<h>-@<set, base64url>@-<file name>`, pickedName in
+ * gallery-worker/worker/enlargements.ts) → { set, name }; null for a file they uploaded.
+ */
+export function fromGallery(key) {
+  const m = /^\d+-\d+x\d+-@([A-Za-z0-9_-]*)@-(.+)$/.exec(lastPart(key));
+  if (!m) return null;
+  try {
+    const bytes = Uint8Array.from(atob(m[1].replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+    return { set: new TextDecoder().decode(bytes), name: m[2] };
+  } catch {
+    return { set: "", name: m[2] };
+  }
 }
 
 /** The studio's preview of an add-on file, kept next to it. */

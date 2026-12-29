@@ -4,7 +4,7 @@ import type { Album } from '../shared/album';
 import { summaryFrom } from './dashboard';
 import { extendedTo, kindOf } from './galleries';
 import { applyPhotoDiff, coverOf, patchChangesShown } from './photos';
-import { defaultFilmsStudio, LIST_NAME_TAKEN, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, SLUG_CHANGES_LIMIT, SLUG_CHANGES_PER_30_DAYS, SLUG_INVALID, SLUG_KEPT_DAYS, SLUG_RESERVED, SLUG_TAKEN, listView, MAX_LISTS, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceCleanupCandidate, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PhotoDiff, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary, termsSummary } from './store';
+import { defaultFilmsStudio, LIST_NAME_TAKEN, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, SLUG_CHANGES_LIMIT, SLUG_CHANGES_PER_30_DAYS, SLUG_INVALID, SLUG_KEPT_DAYS, SLUG_RESERVED, SLUG_TAKEN, listView, MAX_LISTS, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumPortalOrder, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceCleanupCandidate, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PhotoDiff, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary, termsSummary } from './store';
 import type { Gallery, Lead, PhotoData, PhotoItem } from './types';
 import { CONNECTION_PROVIDERS } from '../shared/providers';
 import { HttpError } from './types';
@@ -809,6 +809,20 @@ export class MemoryStore implements Store {
     if (!t || t.access === 'blocked' || !t.photos) return { ok: false, reason: 'unavailable' };
     if (!d.open) return { ok: false, reason: 'closed' };
     return { ok: true, tenantId: d.tenantId, orderId: d.orderId, readOnly: t.access === 'read_only', galleries: [...new Set(d.galleries.filter((g) => /^[0-9a-f]{8,32}$/.test(g)))] };
+  }
+
+  /** Album orders by the SHA-256 of their portal link, the enlargement add-ons, and the files put in them (§12קפז). */
+  portalOrders = new Map<string, AlbumPortalOrder>();
+  photoAddons = new Set<string>();
+  albumFiles = new Map<string, { bytes: Uint8Array; type: string }>();
+  async albumPortalOrder(tokenHash: string): Promise<AlbumPortalOrder | null> {
+    return this.portalOrders.get(tokenHash) ?? null;
+  }
+  async albumAddonTakesPhoto(tenantId: string, addonId: string): Promise<boolean> {
+    return this.photoAddons.has(`${tenantId}/${addonId}`);
+  }
+  async putAlbumFile(path: string, body: ReadableStream<Uint8Array>, type: string): Promise<void> {
+    this.albumFiles.set(path, { bytes: new Uint8Array(await new Response(body).arrayBuffer()), type });
   }
 
   /** Test hook: the next albumOrderState / albumOrderFromDesign calls throw (a passing database error). */
