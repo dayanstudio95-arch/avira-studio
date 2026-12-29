@@ -13,6 +13,7 @@ import { compressImageForThumb } from "./imageCompress";
 import { renderSpread, bitmapCache } from "./albumRender";
 import { fetchDriveImage } from "./googleDrive";
 import { withRetry, reasonText } from "./netRetry";
+import { isTooBig, uploadErrorText } from "./albumUpload";
 
 const BUCKET = "album-files";
 const pad = (n, w) => String(n).padStart(w, "0");
@@ -95,7 +96,7 @@ export async function continueExport(job, { design, tenantId, branding = null, o
       try {
         await withRetry(() => must(supabase.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", upsert: true })), retry);
       } catch (e) {
-        throw new Error(`העלאת כפולה ${seq} נכשלה — ${reasonText(e)}`);
+        throw new Error(`העלאת כפולה ${seq} נכשלה — ${isTooBig(e) ? uploadErrorText(e, blob) : reasonText(e)}`);
       }
       if (!job.uploaded.includes(path)) job.uploaded.push(path);
       let thumbPath = null;

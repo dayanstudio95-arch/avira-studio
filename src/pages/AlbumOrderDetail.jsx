@@ -25,6 +25,7 @@ import {
 import AlbumInvoiceDialog from "@/components/albums/AlbumInvoiceDialog";
 import { albumInvoices, albumInvoiceState, leftToInvoice, invoiceDateText } from "@/lib/albumInvoice";
 import { reviewedVersionId } from "@/lib/albumFixRequests";
+import { checkSpreadFile, uploadErrorText, missingPages, pagesText } from "@/lib/albumUpload";
 import SpreadReviewViewer, { SPREAD_STATUS_STYLES } from "@/components/albums/SpreadReviewViewer";
 import { WORKFLOW_STATUS_LABELS, WORKFLOW_STATUS_COLORS, PAYMENT_STATUS_LABELS, PAYMENT_STATUS_COLORS, getOrderNameColorClass } from "./AlbumOrders";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
@@ -100,6 +101,10 @@ export default function AlbumOrderDetail() {
   const replaceFileInputRef = useRef(null);
   const [replaceTarget, setReplaceTarget] = useState(null); // {spreadId, versionId, sequenceNumber, oldFileKey}
   const [replacingSpreadId, setReplacingSpreadId] = useState(null);
+  const missingFileInputRef = useRef(null);
+  const [missingTarget, setMissingTarget] = useState(null); // {versionId, sequenceNumber} -- the missing page a file is being picked for
+  const [uploadingMissing, setUploadingMissing] = useState(null); // same shape, while its file uploads
+  const [uploadingVersionId, setUploadingVersionId] = useState(null); // the version handleFilesSelected is filling right now
   const [sendingMessageType, setSendingMessageType] = useState(null);
 
   const invalidateOrder = () => queryClient.invalidateQueries({ queryKey: ["albumOrder", orderId] });
@@ -198,6 +203,9 @@ export default function AlbumOrderDetail() {
   const displayDate = order?.eventId ? event?.date : order?.weddingDateManual;
   const displayPhone = order?.eventId ? event?.phoneNumber : order?.phoneManual;
 
+  // The pages a version lacks; [] while its spreads are still loading.
+  const missingOf = (version) => (version && spreadCounts[version.id] ? missingPages(spreadCounts[version.id], version.expectedSpreads) : []);
+
   // --- Sketch version upload ---------------------------------------------------
   const handleUploadClick = () => fileInputRef.current?.click();
 
@@ -233,17 +241,66 @@ export default function AlbumOrderDetail() {
   // defaults to false for a brand-new upload (never silently overwrite), but is
   // passed true on retry so re-attempting the same sequenceNumber/path is safe.
   const uploadOneSpread = async (file, sequenceNumber, versionId, { upsert = false } = {}) => {
+    checkSpreadFile(file);
     const path = `${user.tenant_id}/${orderId}/${versionId}/spread-${String(sequenceNumber).padStart(2, "0")}-${sanitizeFileName(file.name)}`;
     const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, { upsert });
     if (uploadError) throw uploadError;
     const thumbFileKey = await uploadThumbForSpread(file, versionId, sequenceNumber);
-    await base44.entities.AlbumSpread.create({
-      versionId,
-      sequenceNumber,
-      fileKey: path,
-      thumbFileKey,
-      processingStatus: "ready",
+    let row;
+    try {
+      row = await base44.entities.AlbumSpread.create({
+        versionId,
+        sequenceNumber,
+        fileKey: path,
+        thumbFileKey,
+        processingStatus: "ready",
+      });
+    } catch (err) {
+      if (err?.code !== "23505") throw err;
+      // The page is already there: an earlier try whose answer was lost, or it was uploaded in another window.
+      row = (await base44.entities.AlbumSpread.filter({ versionId, sequenceNumber }))[0];
+      if (!row) throw err;
+      if (row.fileKey !== path) {
+        supabase.storage.from(BUCKET).remove([path]).catch(() => {});
+        throw new Error("העמוד הזה כבר הועלה בחלון אחר. רעננו את הדף");
+      }
+    }
+    await addToPreviews(versionId, row);
+  };
+
+  // A page that came in later joins the grid if that version's grid is already built (toggleExpandVersion keeps it).
+  const addToPreviews = async (versionId, row) => {
+    const { data } = row.thumbFileKey ? await supabase.storage.from(BUCKET).createSignedUrl(row.thumbFileKey, 60 * 10) : { data: null };
+    setVersionPreviews((prev) => {
+      if (!prev[versionId]) return prev;
+      const tile = { id: row.id, sequenceNumber: row.sequenceNumber, fileKey: row.fileKey, thumbFileKey: row.thumbFileKey || null, thumbUrl: data?.signedUrl || null };
+      const rest = prev[versionId].filter((p) => p.sequenceNumber !== row.sequenceNumber);
+      return { ...prev, [versionId]: [...rest, tile].sort((a, b) => a.sequenceNumber - b.sequenceNumber) };
     });
+  };
+
+  // The couple sees a version only once every page is in (2026-12-29: a page too big for the storage was left out, and
+  // the version went to the couple without it). Reads everything again, so it is right also after a retry or with a
+  // second window open. An older version completed late never replaces a newer one. → the page numbers still missing.
+  const publishIfWhole = async (versionId) => {
+    const [now, all, spreads] = await Promise.all([
+      base44.entities.AlbumOrder.get(orderId),
+      base44.entities.AlbumVersion.filter({ albumOrderId: orderId }),
+      base44.entities.AlbumSpread.filter({ versionId }),
+    ]);
+    const version = all.find((v) => v.id === versionId);
+    const missing = missingPages(spreads, version.expectedSpreads);
+    const shown = all.find((v) => v.id === now.currentVersionId)?.versionNumber || 0;
+    if (missing.length === 0 && spreads.length > 0 && version.versionNumber > shown) {
+      await base44.entities.AlbumOrder.update(orderId, { currentVersionId: versionId, workflowStatus: "in_review" });
+    }
+    return missing;
+  };
+
+  const refreshVersions = () => {
+    queryClient.invalidateQueries({ queryKey: ["albumVersions", orderId] });
+    queryClient.invalidateQueries({ queryKey: ["albumSpreadCounts", orderId] });
+    invalidateOrder();
   };
 
   const handleFilesSelected = async (e) => {
@@ -261,7 +318,9 @@ export default function AlbumOrderDetail() {
       const newVersion = await base44.entities.AlbumVersion.create({
         albumOrderId: orderId,
         versionNumber: nextVersionNumber,
+        expectedSpreads: sorted.length,
       });
+      setUploadingVersionId(newVersion.id);
 
       // Each file is uploaded in its own try/catch -- a single failed file (bad
       // network blip, storage error, etc.) no longer aborts every remaining file
@@ -281,37 +340,24 @@ export default function AlbumOrderDetail() {
             sequenceNumber,
             versionId: newVersion.id,
             fileName: file.name,
-            errorMessage: fileErr?.message || "שגיאה לא ידועה",
+            errorMessage: uploadErrorText(fileErr, file),
           });
         }
         setUploadProgress({ current: i + 1, total: sorted.length });
       }
 
-      // Only point the order at the new version if at least one spread actually
-      // made it in -- never leave the order referencing an empty version.
-      if (successCount > 0) {
-        await base44.entities.AlbumOrder.update(orderId, {
-          currentVersionId: newVersion.id,
-          workflowStatus: "in_review",
-        });
-      }
-
-      queryClient.invalidateQueries({ queryKey: ["albumVersions", orderId] });
-      queryClient.invalidateQueries({ queryKey: ["albumSpreadCounts", orderId] });
-      invalidateOrder();
-
-      if (failures.length === 0) {
+      setFailedUploads(failures);
+      const missing = await publishIfWhole(newVersion.id);
+      if (missing.length === 0) {
         toast.success(`גרסה ${nextVersionNumber} הועלתה בהצלחה (${sorted.length} כפולות)`);
-      } else if (successCount > 0) {
-        toast.error(`הועלו ${successCount} מתוך ${sorted.length} כפולות. ${failures.length} נכשלו -- ראו פירוט למטה ולחצו "נסה שוב"`);
-        setFailedUploads(failures);
       } else {
-        toast.error(`ההעלאה נכשלה לחלוטין (0 מתוך ${sorted.length} כפולות) -- ראו פירוט למטה`);
-        setFailedUploads(failures);
+        toast.error(`הועלו ${successCount} מתוך ${sorted.length} כפולות. הגרסה לא תוצג לזוג עד שכל העמודים יעלו`);
       }
     } catch (err) {
       toast.error(err.message || "שגיאה בהעלאת הסקיצה");
     } finally {
+      refreshVersions();
+      setUploadingVersionId(null);
       setIsUploading(false);
       setUploadProgress({ current: 0, total: 0 });
     }
@@ -334,7 +380,7 @@ export default function AlbumOrderDetail() {
         await uploadOneSpread(item.file, item.sequenceNumber, item.versionId, { upsert: true });
         recoveredCount++;
       } catch (err) {
-        stillFailing.push({ ...item, errorMessage: err?.message || "שגיאה לא ידועה" });
+        stillFailing.push({ ...item, errorMessage: uploadErrorText(err, item.file) });
       }
       setUploadProgress({ current: i + 1, total: failedUploads.length });
     }
@@ -343,27 +389,39 @@ export default function AlbumOrderDetail() {
     setUploadProgress({ current: 0, total: 0 });
 
     if (recoveredCount > 0 && versionId) {
-      // If this version had zero successful spreads until now, make sure the
-      // order actually points at it -- mirrors the same guard in handleFilesSelected.
-      if (order?.currentVersionId !== versionId) {
-        try {
-          await base44.entities.AlbumOrder.update(orderId, {
-            currentVersionId: versionId,
-            workflowStatus: "in_review",
-          });
-        } catch {
-          // best-effort -- don't block reporting the retry result on this
-        }
+      try {
+        await publishIfWhole(versionId);
+      } catch (err) {
+        toast.error(`העמודים עלו, אבל הצגת הגרסה לזוג נכשלה: ${uploadErrorText(err)}`);
       }
-      queryClient.invalidateQueries({ queryKey: ["albumVersions", orderId] });
-      queryClient.invalidateQueries({ queryKey: ["albumSpreadCounts", orderId] });
-      invalidateOrder();
+      refreshVersions();
     }
 
     if (stillFailing.length === 0) {
       toast.success(`כל הכפולות שנכשלו הועלו בהצלחה (${recoveredCount})`);
     } else {
       toast.error(`הועלו ${recoveredCount} מתוך ${failedUploads.length} בניסיון החוזר. ${stillFailing.length} עדיין נכשלו`);
+    }
+  };
+
+  // One missing page, from a file picked now -- works also after the page was closed, when "נסה שוב" has no files to retry.
+  const handleMissingFileSelected = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !missingTarget) return;
+    const { versionId, sequenceNumber } = missingTarget;
+    setUploadingMissing(missingTarget);
+    try {
+      await uploadOneSpread(file, sequenceNumber, versionId, { upsert: true });
+      setFailedUploads((prev) => prev.filter((f) => f.versionId !== versionId || f.sequenceNumber !== sequenceNumber));
+      const missing = await publishIfWhole(versionId);
+      toast.success(missing.length === 0 ? `עמוד ${sequenceNumber} הועלה, והגרסה שלמה` : `עמוד ${sequenceNumber} הועלה. עדיין חסר: ${pagesText(missing)}`);
+    } catch (err) {
+      toast.error(`עמוד ${sequenceNumber} לא הועלה: ${uploadErrorText(err, file)}`, { duration: 12000 });
+    } finally {
+      refreshVersions();
+      setUploadingMissing(null);
+      setMissingTarget(null);
     }
   };
 
@@ -516,6 +574,7 @@ export default function AlbumOrderDetail() {
     const { spreadId, versionId, sequenceNumber, oldFileKey, oldThumbFileKey } = replaceTarget;
     setReplacingSpreadId(spreadId);
     try {
+      checkSpreadFile(file);
       const path = `${user.tenant_id}/${orderId}/${versionId}/spread-${String(sequenceNumber).padStart(2, "0")}-replaced-${Date.now()}-${sanitizeFileName(file.name)}`;
       const { error: uploadError } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: false });
       if (uploadError) throw uploadError;
@@ -527,7 +586,8 @@ export default function AlbumOrderDetail() {
       const newThumbFileKey = await uploadThumbForSpread(file, versionId, sequenceNumber);
       const thumbFileKey = newThumbFileKey || oldThumbFileKey || null;
       await base44.entities.AlbumSpread.update(spreadId, { fileKey: path, thumbFileKey, processingStatus: "ready" });
-      if (order?.workflowStatus !== "in_review") {
+      // A version still short of pages is not in front of the couple, so the order's status stays.
+      if (order?.workflowStatus !== "in_review" && missingOf(versions.find((v) => v.id === versionId)).length === 0) {
         await base44.entities.AlbumOrder.update(orderId, { workflowStatus: "in_review" });
       }
       if (oldFileKey) {
@@ -564,7 +624,7 @@ export default function AlbumOrderDetail() {
       invalidateOrder();
       toast.success("הכפולה הוחלפה בהצלחה" + (staleDecisions.length > 0 ? " -- וסומנה כמטופלת" : ""));
     } catch (err) {
-      toast.error(err.message || "שגיאה בהחלפת הקובץ");
+      toast.error(uploadErrorText(err, file), { duration: 12000 });
     } finally {
       setReplacingSpreadId(null);
       setReplaceTarget(null);
@@ -832,6 +892,10 @@ export default function AlbumOrderDetail() {
   // the studio never has to scroll down to the review-history card to find out
   // what was asked for. reviewRounds is already sorted "-roundNumber", so the
   // first round seen for a version is that version's latest round.
+  // The newest version is short of pages: nothing goes to the couple until it is whole (or deleted).
+  const newestVersion = versions.reduce((a, v) => (!a || v.versionNumber > a.versionNumber ? v : a), null);
+  const newestMissing = newestVersion && newestVersion.id !== uploadingVersionId ? missingOf(newestVersion) : [];
+
   const latestRoundByVersionId = {};
   reviewRounds.forEach((r) => {
     if (!latestRoundByVersionId[r.versionId]) latestRoundByVersionId[r.versionId] = r;
@@ -973,12 +1037,13 @@ export default function AlbumOrderDetail() {
           </CardHeader>
           <CardContent className="space-y-3">
             <input ref={replaceFileInputRef} type="file" accept="image/*" className="hidden" onChange={handleReplaceFileSelected} />
+            <input ref={missingFileInputRef} type="file" accept="image/*" className="hidden" onChange={handleMissingFileSelected} data-testid="missing-file" />
             {failedUploads.length > 0 && (
               <div className="border border-red-800 bg-red-950/30 rounded-lg p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <p className="text-red-400 text-sm flex items-center gap-1.5 font-medium">
                     <AlertTriangle className="w-4 h-4" />
-                    {failedUploads.length} כפולות לא הועלו -- לא הועלה קובץ בטעות
+                    {failedUploads.length === 1 ? "כפולה אחת לא הועלתה" : `${failedUploads.length} כפולות לא הועלו`}
                   </p>
                   <Button
                     size="sm"
@@ -1009,6 +1074,7 @@ export default function AlbumOrderDetail() {
                 const isExpanded = expandedVersionId === v.id;
                 const isApproved = order.approvedVersionId === v.id;
                 const isCurrent = order.currentVersionId === v.id;
+                const missing = v.id === uploadingVersionId ? [] : missingOf(v);
                 const versionDecisions = decisionsByVersionId[v.id] || {};
                 const versionFlagged = new Set(
                   Object.values(versionDecisions).filter((d) => d.decision === "needs_revision").map((d) => d.spreadId)
@@ -1024,7 +1090,8 @@ export default function AlbumOrderDetail() {
                         className="flex items-center gap-2 flex-1"
                       >
                         <span className="text-white font-medium">גרסה {v.versionNumber}</span>
-                        <span className="text-gray-500 text-sm">{spreads.length} כפולות</span>
+                        <span className="text-gray-500 text-sm">{missing.length > 0 ? `${spreads.length} מתוך ${spreads.length + missing.length} כפולות` : `${spreads.length} כפולות`}</span>
+                        {missing.length > 0 && <Badge className="bg-amber-500/20 text-amber-300 border-amber-500/30 text-xs">לא שלמה</Badge>}
                         {isCurrent && <Badge className="bg-blue-500/20 text-blue-400 border-blue-500/30 text-xs">מוצגת לזוג</Badge>}
                         {isApproved && <Badge className="bg-teal-500/20 text-teal-400 border-teal-500/30 text-xs">מאושרת</Badge>}
                       </button>
@@ -1046,6 +1113,37 @@ export default function AlbumOrderDetail() {
                         </button>
                       </div>
                     </div>
+                    {missing.length > 0 && (
+                      <div className="mx-3 mb-3 border border-amber-700/70 bg-amber-950/30 rounded-lg p-3 space-y-2" data-testid="missing-pages">
+                        <p className="text-amber-300 text-sm flex items-start gap-1.5">
+                          <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                          <span>
+                            {missing.length === 1 ? "חסר" : "חסרים"} {pagesText(missing)}.{" "}
+                            {isCurrent ? "זו הגרסה שהזוג רואה, בלי מה שחסר." : "הגרסה לא מוצגת לזוג עד שהיא שלמה."}
+                          </span>
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {missing.map((n) => {
+                            const busy = uploadingMissing?.versionId === v.id && uploadingMissing.sequenceNumber === n;
+                            return (
+                              <Button
+                                key={n}
+                                size="sm"
+                                disabled={!!uploadingMissing || isUploading || retryingUploads}
+                                onClick={() => {
+                                  setMissingTarget({ versionId: v.id, sequenceNumber: n });
+                                  missingFileInputRef.current?.click();
+                                }}
+                                className="bg-yellow-400 text-gray-900 hover:bg-yellow-500"
+                              >
+                                {busy ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Upload className="w-4 h-4 mr-2" />}
+                                {busy ? "מעלה..." : `העלאת עמוד ${n}`}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {isExpanded && (
                       <div className="p-3 border-t border-gray-800 space-y-3">
                         {backfillProgress[v.id] && (
@@ -1149,7 +1247,7 @@ export default function AlbumOrderDetail() {
                             );
                           })}
                         </div>
-                        {!isApproved && (
+                        {!isApproved && missing.length === 0 && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -1218,10 +1316,15 @@ export default function AlbumOrderDetail() {
 
             <div className="border-t border-gray-800 pt-3 space-y-2">
               <p className="text-gray-400 text-sm">שליחת הודעה לזוג בוואטסאפ</p>
+              {newestMissing.length > 0 && (
+                <p className="text-amber-300 text-sm" data-testid="send-blocked">
+                  בגרסה {newestVersion.versionNumber} {newestMissing.length === 1 ? "חסר" : "חסרים"} {pagesText(newestMissing)}. אפשר לשלוח לזוג אחרי שהגרסה שלמה.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <Button
                   size="sm"
-                  disabled={!displayPhone || !!sendingMessageType}
+                  disabled={!displayPhone || !!sendingMessageType || newestMissing.length > 0}
                   onClick={() => handleSendWhatsApp("send_to_couple")}
                   className="bg-yellow-400 text-gray-900 hover:bg-yellow-500"
                 >
@@ -1231,7 +1334,7 @@ export default function AlbumOrderDetail() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!displayPhone || !!sendingMessageType}
+                  disabled={!displayPhone || !!sendingMessageType || newestMissing.length > 0}
                   onClick={() => handleSendWhatsApp("sketch")}
                   className="border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700"
                 >
@@ -1241,7 +1344,7 @@ export default function AlbumOrderDetail() {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={!displayPhone || !!sendingMessageType}
+                  disabled={!displayPhone || !!sendingMessageType || newestMissing.length > 0}
                   onClick={() => handleSendWhatsApp("fix")}
                   className="border-gray-700 bg-gray-800 text-gray-300 hover:bg-gray-700"
                 >
