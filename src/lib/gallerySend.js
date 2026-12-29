@@ -14,7 +14,7 @@ import { markGallerySentInDrive } from "@/lib/driveUpload";
 // 2026-11-02 (template "gallery": template_gallery_link, with the day the gallery closes). Then the event's "לינק סופי"
 // is that link, and the function marks it sent, so the work-status row turns green by itself. A gallery is sent through
 // the event it is linked to (the couple's names and phone are the event's) — or, with no event in the system (0132, 2026-12-29), to the phone kept
-// on the gallery itself, with the gallery's names, date and venue.
+// on the gallery itself (sendToGalleryPhone), after the studio read and approved the words.
 
 /** The wedding's main photographer: the event's "צלם 1" ('' when none). */
 export const mainPhotographer = (team) => (Array.isArray(team) ? team.find((m) => m?.role === "photographer1")?.staffMemberName || "" : "");
@@ -50,7 +50,6 @@ export async function eventsInfo(eventIds) {
  * false when nothing was sent, else { expiresAt } — the gallery's closing time now.
  */
 export async function sendGalleryToCouple(eventId, link, { gallery = null } = {}) {
-  if (!eventId && gallery?.couplePhone) return sendToGalleryPhone(link, gallery);
   const expiresAt = gallery?.days >= 1 ? closeFromSend(gallery.expiresAt, gallery.days, Date.now()) : gallery?.expiresAt;
   if (!eventId) {
     toast.error("צריך לבחור את האירוע של הזוג, או לכתוב בגלריה את הטלפון שלהם");
@@ -117,25 +116,18 @@ export async function sendGalleryToCouple(eventId, link, { gallery = null } = {}
   return sent;
 }
 
-// No event: the same message and the same closing-day rule; the gallery itself remembers that it was sent.
-async function sendToGalleryPhone(link, gallery) {
+/**
+ * No event in the system: `message`, the words approved in PhoneSendDialog, to the phone kept on the gallery; the gallery
+ * remembers it was sent, and closes on `expiresAt`, the day the message says. false when nothing was sent.
+ */
+export async function sendToGalleryPhone(gallery, message, expiresAt) {
   if (phoneProblem(gallery.couplePhone)) {
     toast.error("מספר הטלפון שבגלריה לא תקין");
     return false;
   }
   const names = gallery.coupleName || "הזוג";
-  if (gallery.linkSentAt && !(await confirmDialog(`${names} כבר קיבלו את הקישור לגלריה (${gallery.couplePhone}).\n\nלשלוח להם שוב?`))) return false;
-  const expiresAt = gallery.days >= 1 ? closeFromSend(gallery.expiresAt, gallery.days, Date.now()) : gallery.expiresAt;
   try {
-    await base44.functions.invoke("sendToCouple", {
-      coupleNames: gallery.coupleName,
-      eventDate: gallery.date || null,
-      venue: gallery.venue || "",
-      phoneNumber: chatIdOf(gallery.couplePhone),
-      finalLink: link,
-      template: "gallery",
-      expiresAt: expiresAt || null,
-    });
+    await base44.functions.invoke("sendWhatsAppMessage", { chatId: chatIdOf(gallery.couplePhone), message });
   } catch (err) {
     toast.error("שגיאה בשליחה: " + (err?.message || ""));
     return false;

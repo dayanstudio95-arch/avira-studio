@@ -25,17 +25,21 @@ import { galleryAlert } from "@/lib/galleryUploads";
 import { syncFolderColors } from "@/lib/driveUpload";
 import ChoiceDialog from "@/components/films/ChoiceDialog";
 import EventPicker from "@/components/films/EventPicker";
+import PhoneSendDialog from "@/components/films/PhoneSendDialog";
 import { base44 } from "@/api/base44Client";
 import { supabase } from "@/api/supabaseClient";
 import { WORKFLOW_STATUS_COLORS, WORKFLOW_STATUS_LABELS } from "@/pages/AlbumOrders";
 import { bytesText, driveSpace } from "@/lib/driveSpace";
 import MessageTextsDialog from "@/components/common/MessageTextsDialog";
-import { DEFAULT_GALLERY_LINK_TEMPLATE, GALLERY_LINK_TEMPLATE_KEY, renderGalleryLink } from "@/lib/galleryLinkMessage";
+import { DEFAULT_GALLERY_LINK_TEMPLATE, DEFAULT_GALLERY_SHORT_TEMPLATE, GALLERY_LINK_TEMPLATE_KEY, GALLERY_SHORT_TEMPLATE_KEY, renderGalleryLink } from "@/lib/galleryLinkMessage";
 
 // "המלל לזוג" (2026-11-06, the owner's request, as on "עריכת וידאו"): the words of "שלח לזוג" (template_gallery_link),
 // edited from the galleries page — the same setting as Settings ← תבניות הודעה. "→ זוג" on work status (Pixieset)
 // keeps its own message (the owner's choice).
-const GALLERY_TEXTS = [{ key: GALLERY_LINK_TEMPLATE_KEY, label: "הגלריה לזוג", fallback: DEFAULT_GALLERY_LINK_TEMPLATE, render: renderGalleryLink }];
+const GALLERY_TEXTS = [
+  { key: GALLERY_LINK_TEMPLATE_KEY, label: "הגלריה לזוג", fallback: DEFAULT_GALLERY_LINK_TEMPLATE, render: renderGalleryLink },
+  { key: GALLERY_SHORT_TEMPLATE_KEY, label: "נוסח קצר (לא חתונה)", fallback: DEFAULT_GALLERY_SHORT_TEMPLATE, render: renderGalleryLink },
+];
 const GALLERY_TEXT_VARS = [
   ["{{link}}", "= הקישור לגלריה"],
   ["{{names}}", "= שמות הזוג"],
@@ -284,9 +288,26 @@ export default function FilmsGalleries() {
   const orderOf = (g) => ordersBy.gallery[g.id] || (g.eventId ? ordersBy.event[g.eventId] : null) || null;
   // A gallery without an event: first "which event is it?", then what was asked (send to the couple / an album order).
   const [linking, setLinking] = useState(null); // { g, then: "send" | "album" }
+  const [phoneSend, setPhoneSend] = useState(null); // the gallery whose message is being approved
+  const showNewClosing = async (g, sent) => {
+    if (sent.expiresAt === g.expiresAt) return;
+    const fresh = await filmsApi("GET", `/api/admin/galleries/${g.id}`).catch(() => null);
+    setList((l) => l?.map((x) => (x.id === g.id ? { ...x, expiresAt: sent.expiresAt, ...(fresh ? { daysLeft: fresh.daysLeft, expired: fresh.expired } : {}) } : x)) ?? l);
+  };
+  const phoneSent = (sent) => {
+    const g = phoneSend;
+    setPhoneSend(null);
+    setList((l) => l?.map((x) => (x.id === g.id ? { ...x, linkSentAt: sent.linkSentAt } : x)) ?? l);
+    showNewClosing(g, sent);
+  };
   const sendToCouple = async (g) => {
     if (!g.eventId && !g.couplePhone) {
       setLinking({ g, then: "send" });
+      return;
+    }
+    // No event: the message is read and approved first, and goes to the gallery's phone.
+    if (!g.eventId) {
+      setPhoneSend(g);
       return;
     }
     if (sending.has(g.id)) return;
@@ -295,12 +316,8 @@ export default function FilmsGalleries() {
       // The access days count from the send (2026-11-03): gallerySend moves the closing day once the message went out.
       const sent = await sendGalleryToCouple(g.eventId, coupleLink(slug, g.id), { gallery: { ...g, kind } });
       if (sent) {
-        if (g.eventId) setInfoByEvent((m) => ({ ...m, [g.eventId]: { ...(m[g.eventId] || {}), sent: true } }));
-        else setList((l) => l?.map((x) => (x.id === g.id ? { ...x, couplePhone: g.couplePhone, linkSentAt: sent.linkSentAt } : x)) ?? l);
-        if (sent.expiresAt !== g.expiresAt) {
-          const fresh = await filmsApi("GET", `/api/admin/galleries/${g.id}`).catch(() => null);
-          setList((l) => l?.map((x) => (x.id === g.id ? { ...x, expiresAt: sent.expiresAt, ...(fresh ? { daysLeft: fresh.daysLeft, expired: fresh.expired } : {}) } : x)) ?? l);
-        }
+        setInfoByEvent((m) => ({ ...m, [g.eventId]: { ...(m[g.eventId] || {}), sent: true } }));
+        await showNewClosing(g, sent);
       }
     } finally {
       setSending((s) => {
@@ -1075,6 +1092,7 @@ export default function FilmsGalleries() {
         </>
       )}
 
+      {phoneSend && <PhoneSendDialog gallery={{ ...phoneSend, kind }} link={coupleLink(slug, phoneSend.id)} onClose={() => setPhoneSend(null)} onSent={phoneSent} />}
       {linking && <EventLinkDialog g={linking.g} then={linking.then} onClose={() => setLinking(null)} onLinked={linked} onPhone={phoneSaved} />}
       {choiceOf && (
         <ChoiceDialog
@@ -1232,11 +1250,10 @@ function EventLinkDialog({ g, then, onClose, onLinked, onPhone }) {
             <div className="flex gap-2">
               <Input id="couple-phone" type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="050-1234567" className="bg-gray-800 border-gray-700 text-white" data-testid="couple-phone" />
               <Button type="submit" className="bg-brand-400 hover:bg-brand-500 text-brand-fg font-semibold shrink-0" data-testid="send-by-phone-go">
-                <Send className="w-4 h-4 ml-1" />
-                שליחה
+                המשך להודעה
               </Button>
             </div>
-            {problem ? <p className="text-xs text-red-400">{problem}</p> : <p className="text-xs text-gray-400">המספר נשמר בגלריה הזו בלבד, ולא נפתח אירוע.</p>}
+            {problem ? <p className="text-xs text-red-400">{problem}</p> : <p className="text-xs text-gray-400">עוד לא נשלח כלום: קודם תראו את ההודעה ותוכלו לערוך. המספר נשמר רק בגלריה הזו.</p>}
           </form>
         )}
       </DialogContent>

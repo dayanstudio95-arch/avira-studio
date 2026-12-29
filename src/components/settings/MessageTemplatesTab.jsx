@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Save, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { DEFAULT_FILM_FIX_TEMPLATE, DEFAULT_FILM_TEMPLATE, FILM_FIX_TEMPLATE_KEY, FILM_TEMPLATE_KEY } from "@/lib/videoEditing";
-import { DEFAULT_GALLERY_LINK_TEMPLATE } from "@/lib/galleryLinkMessage";
+import { DEFAULT_GALLERY_LINK_TEMPLATE, DEFAULT_GALLERY_SHORT_TEMPLATE } from "@/lib/galleryLinkMessage";
 
 const TEMPLATES = [
   {
@@ -232,6 +232,13 @@ const TEMPLATES = [
     label: "שליחת הגלריה לזוג (הגלריה שלנו)",
     description: "ההודעה מהכפתור \"שלח לזוג\" בגלריות. {{link}} = הקישור של הזוג לגלריה, {{expires}} = היום שבו הגלריה נסגרת. שורה שהמשתנה שלה ריק לא תופיע. (\"→ זוג\" בסטטוס עבודה ממשיך לשלוח את \"לינק סופי\".) אפשר לערוך גם מהכפתור \"המלל לזוג\" בדף הגלריות.",
     defaultValue: DEFAULT_GALLERY_LINK_TEMPLATE,
+    variables: ["{{names}}", "{{link}}", "{{expires}}", "{{event_date}}", "{{venue}}", "{{album_guide_link}}"],
+  },
+  {
+    key: "template_gallery_link_short",
+    label: "שליחת גלריה בלי אירוע — נוסח קצר (לא חתונה)",
+    description: "ההודעה שמוצגת לעריכה ולאישור ב\"שלח לזוג\" בגלריה שאין לה אירוע במערכת (ברית, יום הולדת). שורה שהמשתנה שלה ריק לא תופיע.",
+    defaultValue: DEFAULT_GALLERY_SHORT_TEMPLATE,
     variables: ["{{names}}", "{{link}}", "{{expires}}", "{{event_date}}", "{{venue}}", "{{album_guide_link}}"],
   },
   {

@@ -22,6 +22,7 @@ import { formatDateShort, formatDateTime, israelToday } from "@/lib/dates";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { cleanPhone, phoneProblem } from "@/lib/couplePhone";
 import { mainPhotographer, sendGalleryToCouple } from "@/lib/gallerySend";
+import PhoneSendDialog from "@/components/films/PhoneSendDialog";
 import EventPicker, { EVENT_FIELDS, eventPickLabel } from "@/components/films/EventPicker";
 import DriveUploadPanel from "@/components/films/DriveUploadPanel";
 import { startUpload } from "@/lib/driveUpload";
@@ -134,6 +135,7 @@ export default function FilmsGalleryForm() {
   const [eventSent, setEventSent] = useState(false);
   // A gallery with no event in the system (0132): the couple's phone on the gallery itself.
   const [couplePhone, setCouplePhone] = useState("");
+  const [phoneSend, setPhoneSend] = useState(false);
   // The couple's choice for the album (Avira, 0099).
   const [choiceOpen, setChoiceOpen] = useState(false);
   const [folderUrl, setFolderUrl] = useState("");
@@ -414,13 +416,18 @@ export default function FilmsGalleryForm() {
       toast.error("קודם לשמור את הגלריה עם מספר הטלפון");
       return;
     }
+    // No event: the message is read and approved first (PhoneSendDialog).
+    if (!gallery?.eventId && gallery?.couplePhone) {
+      setPhoneSend(true);
+      return;
+    }
     if (sendingNow) return;
     setSendingNow(true);
     try {
       const sent = await sendGalleryToCouple(gallery?.eventId, link, { gallery: { ...gallery, kind } });
       if (sent) {
-        if (gallery?.eventId) setEventSent(true);
-        setGallery((prev) => (prev ? { ...prev, expiresAt: sent.expiresAt, ...(sent.linkSentAt ? { linkSentAt: sent.linkSentAt } : {}) } : prev));
+        setEventSent(true);
+        if (sent.expiresAt !== gallery?.expiresAt) setGallery((prev) => (prev ? { ...prev, expiresAt: sent.expiresAt } : prev));
       }
     } finally {
       setSendingNow(false);
@@ -447,6 +454,17 @@ export default function FilmsGalleryForm() {
 
   return (
     <div className="min-h-screen bg-gray-950 p-4 md:p-8" dir="rtl">
+      {phoneSend && gallery && (
+        <PhoneSendDialog
+          gallery={{ ...gallery, kind }}
+          link={link}
+          onClose={() => setPhoneSend(false)}
+          onSent={(sent) => {
+            setPhoneSend(false);
+            setGallery((prev) => (prev ? { ...prev, expiresAt: sent.expiresAt, linkSentAt: sent.linkSentAt } : prev));
+          }}
+        />
+      )}
       {choiceOpen && gallery && (
         <ChoiceDialog
           galleryId={gallery.id}
@@ -535,7 +553,7 @@ export default function FilmsGalleryForm() {
               )}
               {canEvents && !eventId && (
                 <div className="md:col-span-2">
-                  <Field label="אין אירוע במערכת? הטלפון של הזוג" hint='לגלריה חד־פעמית: "שלח לזוג" ישלח את הקישור בוואטסאפ למספר הזה. המספר נשמר רק כאן, והזוג והאורחים לא רואים אותו.'>
+                  <Field label="אין אירוע במערכת? הטלפון של הזוג" hint='לגלריה חד־פעמית: "שלח לזוג" יציג את ההודעה לעריכה ולאישור, וישלח אותה בוואטסאפ למספר הזה. המספר נשמר רק כאן, והזוג והאורחים לא רואים אותו.'>
                     <Input type="tel" dir="ltr" value={couplePhone} onChange={(e) => setCouplePhone(e.target.value)} placeholder="050-1234567" maxLength={30} className={inputCls} data-testid="gallery-couple-phone" />
                   </Field>
                 </div>

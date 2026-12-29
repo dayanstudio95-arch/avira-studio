@@ -4342,6 +4342,13 @@ console.log('\n— PART 75: album group messages + list order —');
     js.DEFAULT_GALLERY_LINK_TEMPLATE === ts.DEFAULT_GALLERY_LINK_TEMPLATE, js.GALLERY_LINK_TEMPLATE_KEY === ts.GALLERY_LINK_TEMPLATE_KEY,
     js.renderGalleryLink('', vars) === ts.renderGalleryLink('', vars), js.renderGalleryLink(custom, vars), js.renderGalleryLink(custom, vars) === ts.renderGalleryLink(custom, vars),
   ], [true, true, true, 'היי נועה ונועם\nהגלריה: https://g/x\nעד 6.1.2027', true]);
+  const gallery = { coupleName: 'מעיין ואליאור', date: '2026-12-27', venue: '' };
+  const short = js.renderGalleryLink(js.DEFAULT_GALLERY_SHORT_TEMPLATE, js.galleryMessageVars(gallery, 'https://g/x', '2027-01-28T21:59:59.000Z'));
+  check('a gallery with no event: the short words name no wedding and no album, with the link and the closing day', [
+    /חתונה|אלבום|כלה|חתן|\{\{/.test(short), short.includes('https://g/x'), short.includes('פתוחה עד 28.1.2027'), short.startsWith('היי מעיין ואליאור'),
+    js.galleryMessageVars(gallery, 'l', '').expires, js.galleryMessageVars(gallery, 'l', '').event_date,
+    js.renderGalleryLink(js.DEFAULT_GALLERY_SHORT_TEMPLATE, js.galleryMessageVars(gallery, 'l', '')).includes('פתוחה'),
+  ], [false, true, true, true, '', '27.12.2026', false]);
 }
 
 {
