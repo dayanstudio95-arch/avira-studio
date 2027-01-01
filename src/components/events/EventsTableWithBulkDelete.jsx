@@ -21,6 +21,7 @@ import { crewCostWarning } from "@/lib/staffRates";
 import { eventTeamRoleLabel } from "@/lib/staffRoles";
 import EventMobileCards from "./EventMobileCards";
 import MobileStaffAssignmentSheet from "./MobileStaffAssignmentSheet";
+import RequestedStaffBadges from "./RequestedStaffBadges";
 import { sendCalendarInviteByName } from "@/lib/calendarInvites";
 import { calendarSyncOutcome, settledCounts } from "@/lib/actionOutcome";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
@@ -382,6 +383,7 @@ export default function EventsTableWithBulkDelete({ events, allEvents = null, is
     <div className="md:hidden">
       <EventMobileCards
         events={events}
+        staffMembers={staffMembers}
         signedLeadIds={signedLeadIds}
         isLoading={isLoading}
         onOpenDetail={openUnifiedPanelForEvent}
@@ -544,6 +546,7 @@ export default function EventsTableWithBulkDelete({ events, allEvents = null, is
                             {signedLeadIds.has(event.sourceLeadId || event.leadId) && (
                               <Badge className="bg-green-500/20 text-green-400 border-green-500/30 border w-fit text-[9px] font-medium px-1 py-0">✅ חתם</Badge>
                             )}
+                            <RequestedStaffBadges event={event} staffMembers={staffMembers} compact />
                           </div>
                         </TableCell>
 

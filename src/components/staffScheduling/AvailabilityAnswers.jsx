@@ -14,6 +14,7 @@ import { assignStaffToEventSlot } from "@/lib/assignStaffToEvent";
 import { formatDateWithWeekday } from "@/lib/chatModel";
 import StaffBookingMessageDialog from "@/components/events/StaffBookingMessageDialog";
 import CrewAvailabilityDialog from "@/components/staffScheduling/CrewAvailabilityDialog";
+import RequestedStaffBadges from "@/components/events/RequestedStaffBadges";
 import ReminderDialog from "@/components/staffScheduling/ReminderDialog";
 
 export const AVAILABILITY_INBOX_KEY = ["availabilityInbox"];
@@ -305,6 +306,7 @@ export default function AvailabilityAnswers({ events, staffMembers, onEventsChan
                   )}
                   {/* The notes (2026-11-11, "ככה אני יוכל לדעת אם הם ביקשו צלם ספציפי"): the event's, its lead's, and
                       what the couple wrote when signing. */}
+                  {g.event && <RequestedStaffBadges event={g.event} staffMembers={staffMembers} className="mt-1.5" />}
                   <CardNotes notes={g.event?.displayNotes || ""} couple={g.event?.coupleNotes || ""} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

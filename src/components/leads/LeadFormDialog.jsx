@@ -16,6 +16,8 @@ import { parseWhatsAppLead } from "@/lib/whatsappLeadParser";
 import { leadSyncOutcome } from "@/lib/actionOutcome";
 import { applyLeadTemplateVariables } from "@/lib/leadMessages";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
+import { RequestedStaffFields } from "@/components/events/RequestedStaffBox";
+import { cleanRequests } from "@/lib/requestedStaff";
 
 // ששת הערכים שה-CHECK ב-0001_init.sql:106 מתיר. 'חוזה' נכתב ע"י sign-lead-public
 // בכל חתימה ציבורית — בלעדיו ה-Select נשאר ריק בעריכת ליד חתום.
@@ -43,6 +45,24 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
       .then(({ data }) => setUsedSources((data || []).map((r) => r.source)))
       .catch(() => {});
   }, [isOpen]);
+  // Who the couple asked for (2027-01-01). Read fresh (the lead handed in may be an old or partial copy) and saved only
+  // when changed here. null = an existing lead whose answer is not read yet; nothing can be marked over it.
+  const [requested, setRequested] = useState([]);
+  const [requestedEdited, setRequestedEdited] = useState(false);
+  const [staffMembers, setStaffMembers] = useState([]);
+  useEffect(() => {
+    if (!isOpen) return;
+    let mounted = true;
+    setRequestedEdited(false);
+    setRequested(lead?.id ? null : []);
+    base44.entities.StaffMember.list().then((rows) => { if (mounted) setStaffMembers(rows || []); }).catch(() => {});
+    if (lead?.id) {
+      base44.entities.Lead.filter({ id: lead.id }, undefined, 1, "id, requested_staff")
+        .then((rows) => { if (mounted) setRequested(cleanRequests(rows?.[0]?.requestedStaff)); })
+        .catch(() => {});
+    }
+    return () => { mounted = false; };
+  }, [isOpen, lead?.id]);
   const [form, setForm] = useState({
     coupleNames: "",
     eventDate: "",
@@ -235,6 +255,7 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
         source: String(form.source || "").trim() || null,
         contractTerms: form.contractTerms || DEFAULT_CONTRACT_TERMS,
         packageDetails: form.packageDetails || undefined,
+        ...(requestedEdited ? { requestedStaff: requested } : {}),
       };
 
       if (lead) {
@@ -507,6 +528,15 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
               placeholder="או כתבו מקור אחר..."
             />
           </div>
+
+          {requested && staffMembers.length > 0 && (
+            <div data-testid="lead-requested">
+              <Label className="text-gray-300">הזוג ביקש צלם מסוים?</Label>
+              <div className="mt-1.5">
+                <RequestedStaffFields value={requested} onChange={(next) => { setRequested(next); setRequestedEdited(true); }} staffMembers={staffMembers} />
+              </div>
+            </div>
+          )}
 
           <div>
             <Label className="text-gray-300">הערות</Label>

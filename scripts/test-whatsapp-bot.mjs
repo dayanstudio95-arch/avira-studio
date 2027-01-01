@@ -5411,5 +5411,54 @@ console.log('\n— PART 75: album group messages + list order —');
   check('a sample\'s Drive folder is never the couple\'s own', [du.sampleFolderName('אביהו', 'נועה ואיתי', '2026-06-12'), du.sampleFolderName('אביהו', 'נועה ואיתי', '') !== du.galleryFolderName('נועה ואיתי', '')], ['אביהו · נועה ואיתי 12/6/26', true]);
 }
 
+{
+  section('who the couple asked for: "הזוג ביקש" (2027-01-01, 0133)');
+  const rs = await loadModule('src/lib/requestedStaff.js', 'rs172');
+  const sp = await loadModule('src/lib/staffPicker.js', 'sp172');
+  const me = { id: 'd', name: 'אני (דניאל)', role: 'photographer', phoneNumber: '1', orderIndex: 2 };
+  const joni = { id: 'j', name: 'ג׳וני', role: 'photographer', phoneNumber: '2', isFavorite: true, orderIndex: 3 };
+  const slava = { id: 's', name: 'סלבה', role: 'photographer', phoneNumber: '3', isFavorite: true, orderIndex: 1 };
+  const yariv = { id: 'y', name: 'יריב', role: 'photographer', phoneNumber: '4', orderIndex: 0 };
+  const rudi = { id: 'r', name: 'רודי', role: 'videographer', phoneNumber: '5', isFavorite: true, orderIndex: 0 };
+  const staff = [rudi, slava, yariv, joni, me, { id: 'e', name: 'דרור', role: 'editor' }, { id: 'n', name: 'אין סטילס', role: 'photographer', isFavorite: true }];
+  const names = (l) => l.map((x) => x.name);
+  let list = rs.toggleRequest(null, me);
+  list = rs.toggleRequest(list, joni);
+  list = rs.setRequestLevel(list, rs.requestFor(joni, list), 'prefer');
+  check('a click marks as "חייב"; the level changes for that person only', list, [
+    { staffMemberId: 'd', name: 'אני (דניאל)', level: 'must' }, { staffMemberId: 'j', name: 'ג׳וני', level: 'prefer' }]);
+  check('a second click takes the mark off', [names(rs.toggleRequest(list, me)), rs.toggleRequest(rs.toggleRequest([], me), me)], [['ג׳וני'], []]);
+  check('what was saved is cleaned: no name, twice, an unknown level, not a list', [
+    rs.cleanRequests([{ name: ' ' }, { name: 'א', level: 'x' }, { name: 'א ' }, null]), rs.cleanRequests(null), rs.cleanRequests({})],
+  [[{ staffMemberId: null, name: 'א', level: 'must' }], [], []]);
+  const ev = (team, requestedStaff = list, date = '2027-06-09') => ({ id: 'ev', date, requestedStaff, team });
+  const team = [{ role: 'photographer1', staffMemberName: 'אביהו' }, { role: 'photographer2', staffMemberName: 'ג׳וני ' }];
+  check('booked in a slot, or not yet', rs.requestStatus(ev(team), staff).map((r) => [r.name, r.slot]), [['אני (דניאל)', null], ['ג׳וני', 'photographer2']]);
+  check('a person renamed since is still found; the editor slot does not count', [
+    rs.requestStatus(ev([{ role: 'photographer1', staffMemberName: 'ג׳וני כהן' }], [list[1]]), [{ ...joni, name: 'ג׳וני כהן' }])[0].slot,
+    rs.requestStatus(ev([{ role: 'editor', staffMemberName: 'ג׳וני' }], [list[1]]), staff)[0].slot], ['photographer1', null]);
+  check('the filters: asked for me · asked and not booked', [
+    rs.matchesRequestFilter(ev(team), 'self', staff), rs.matchesRequestFilter(ev(team, [list[1]]), 'self', staff),
+    rs.matchesRequestFilter(ev(team), 'unmet', staff), rs.matchesRequestFilter(ev(team, [list[1]]), 'unmet', staff), rs.matchesRequestFilter(ev(team, null), 'unmet', staff), rs.matchesRequestFilter(ev(team, null), 'all', staff)],
+  [true, false, true, false, false, true]);
+  check('the owner\'s own row, and a name that only starts alike', [rs.isSelf('אני (דניאל)'), rs.isSelf('אני'), rs.isSelf('אניטה'), rs.isSelf(null)], [true, true, false, false]);
+  check('who is offered first: me, the favourites, whoever is marked; never an editor or "אין סטילס"', (() => {
+    const a = rs.requestChoices(staff, []); const b = rs.requestChoices(staff, rs.toggleRequest([], yariv));
+    return [names(a.main), names(a.more), names(b.main), names(rs.requestChoices([yariv], []).main)];
+  })(), [['אני (דניאל)', 'סלבה', 'ג׳וני', 'רודי'], ['יריב'], ['אני (דניאל)', 'יריב', 'סלבה', 'ג׳וני', 'רודי'], ['יריב']]);
+  check('asked for first, "חייב" before "אם אפשר", the rest as they were', names(rs.requestedFirst([yariv, joni, slava, me], list)), ['אני (דניאל)', 'ג׳וני', 'יריב', 'סלבה']);
+  const all = [me, joni, slava, yariv].reduce((l, s) => rs.toggleRequest(l, s), []);
+  const pre = (o) => rs.pretickRequested({ staffList: staff, requests: all, ...o });
+  check('ticked in advance: not the owner, on this event, booked that day, already asked, without a phone', [
+    pre({}), pre({ team: [{ staffMemberName: 'סלבה' }], bookings: new Map([['יריב', [{}]]]), askedIds: ['j'] }),
+    rs.pretickRequested({ staffList: [{ ...joni, phoneNumber: '' }], requests: all }), rs.pretickRequested({ staffList: staff, requests: [] })], [['s', 'y', 'j'], [], [], []]);
+  check('the picker: asked for before the favourites, but never before who is free', names(sp.pickerRows({
+    staffList: [slava, yariv, joni], event: ev([], rs.toggleRequest([], yariv)), events: [], roleKey: 'photographer1' }).map((r) => r.staff)), ['יריב', 'ג׳וני', 'סלבה']);
+  check('the picker: asked for and booked that day stays last and blocked', sp.pickerRows({
+    staffList: [slava, yariv], event: ev([], rs.toggleRequest([], yariv)), events: [{ id: 'o', date: '2027-06-09', coupleNames: 'א', team: [{ role: 'photographer1', staffMemberName: 'יריב' }] }], roleKey: 'photographer1',
+  }).map((r) => [r.staff.name, r.isBooked, !!r.request]), [['סלבה', false, false], ['יריב', true, true]]);
+  check('several events, one person: only the couples who asked for him', rs.eventsAskingFor(joni, [ev([]), ev([], null)]).length, 1);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

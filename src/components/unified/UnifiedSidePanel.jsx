@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { contractViewInfo } from "@/lib/contractViews";
 import PaymentRequestComposer from "@/components/payments/PaymentRequestComposer";
 import WorkOrderCard from "@/components/workOrders/WorkOrderCard";
@@ -37,6 +37,7 @@ import {
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import ScheduleSendDialog from "./ScheduleSendDialog";
 import { scheduleRecipients } from "@/lib/scheduleRecipients";
+import RequestedStaffBox from "@/components/events/RequestedStaffBox";
 
 export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMembers, onLeadUpdated, onEventUpdated, onStaffMembersChanged }) {
   // Hard stop: if event.sourceLeadId points to a different lead, discard the event entirely
@@ -120,6 +121,17 @@ export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMe
     return lead?.id
       ? `${baseUrl}/questionnaire/${lead.id}`
       : `${baseUrl}/questionnaire`;
+  };
+
+  // "הזוג ביקש" saves on every click. Some hosts close the panel when told something changed, so they are told only
+  // when it closes.
+  const requestsChanged = useRef(false);
+  const closePanel = () => {
+    if (requestsChanged.current) {
+      requestsChanged.current = false;
+      (safeEvent?.id ? onEventUpdated : onLeadUpdated)?.();
+    }
+    onClose?.();
   };
 
   const displayData = safeEvent || lead;
@@ -521,7 +533,7 @@ export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMe
 
   return (
     <>
-      <Sheet open={isOpen} onOpenChange={onClose}>
+      <Sheet open={isOpen} onOpenChange={closePanel}>
         {/* A phone (2026-11-09, the mobile pass): the whole width, and every row of buttons wraps instead of running off
             the side (the panel used to scroll sideways, "לוז שישי" / the invoices / "שלח חוזה" cut). */}
         <SheetContent className="bg-gray-900 border-gray-800 text-white overflow-y-auto overflow-x-hidden max-w-lg w-full sm:w-3/4" dir="rtl">
@@ -1123,6 +1135,15 @@ export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMe
                 </div>
               </div>
             )}
+
+            {/* who the couple asked for (2027-01-01): on the event, or on the lead before there is one */}
+            <RequestedStaffBox
+              eventId={safeEvent?.id || null}
+              leadId={lead?.id || null}
+              team={safeEvent ? team : null}
+              staffMembers={staffMembers}
+              onSaved={() => { requestsChanged.current = true; }}
+            />
 
             {/* הערות */}
             <div>

@@ -23,6 +23,8 @@ import AvailabilityPills from "@/components/events/AvailabilityPills";
 import AvailabilityAnswers, { useAvailabilityRequests } from "@/components/staffScheduling/AvailabilityAnswers";
 import DoubleBookings from "@/components/staffScheduling/DoubleBookings";
 import { buildAvailabilityInbox } from "@/lib/availabilityInbox";
+import { matchesRequestFilter, isSelf } from "@/lib/requestedStaff";
+import RequestedStaffBadges from "@/components/events/RequestedStaffBadges";
 
 // Module-level so the array isn't rebuilt on every render. Short form on mobile
 // (a 7-column month grid leaves ~48px per column on a phone, where "ראשון" wraps).
@@ -85,6 +87,17 @@ export default function StaffScheduling() {
     const order = { available: 0, pending: 1, declined: 2 };
     return [...latest.values()].sort((a, b) => (order[a.status] ?? 1) - (order[b.status] ?? 1));
   }, [answersQ.data, selectedEvent]);
+  // The same for the event the availability window is open on (2027-01-01): who was asked already shows beside the
+  // name, and someone the couple asked for is not ticked a second time.
+  const targetRequests = useMemo(() => {
+    const ev = replacementTarget?.event;
+    if (!ev) return [];
+    const latest = new Map();
+    for (const r of (answersQ.data || [])
+      .filter((x) => !x.revokedAt && ((ev.id && x.eventId === ev.id) || (ev.sourceLeadId && x.leadId === ev.sourceLeadId)))
+      .sort((a, b) => new Date(b.requestedAt || 0) - new Date(a.requestedAt || 0))) if (!latest.has(r.staffMemberId)) latest.set(r.staffMemberId, r);
+    return [...latest.values()];
+  }, [answersQ.data, replacementTarget]);
   const afterPillAssign = (newTeam) => {
     const id = selectedEvent.id;
     setEvents((list) => list.map((e) => (e.id === id ? { ...e, team: newTeam } : e)));
@@ -92,7 +105,8 @@ export default function StaffScheduling() {
     answersQ.refetch();
   };
   const [sortMode, setSortMode] = useState('date');
-  const [filterMissing, setFilterMissing] = useState(true);
+  // all | missing | self ("ביקשו אותי") | unmet ("ביקשו ולא שובץ") — the last two since 2027-01-01.
+  const [listFilter, setListFilter] = useState("missing");
   const [isEditingOrder, setIsEditingOrder] = useState(false);
   const [orderedStaff, setOrderedStaff] = useState([]);
 
@@ -156,7 +170,7 @@ export default function StaffScheduling() {
   const upcomingEvents = events
     .filter(e => {
       if (eventDay(e) < today) return false;
-      return filterMissing ? isMissingTeam(e, today) : true;
+      return listFilter === "missing" ? isMissingTeam(e, today) : matchesRequestFilter(e, listFilter, staffMembers);
     })
     .sort((a, b) => eventDay(a).localeCompare(eventDay(b)));
 
@@ -344,31 +358,35 @@ export default function StaffScheduling() {
       <div className="lg:col-span-1">
         <Card className="dash-card">
           <CardHeader>
-            <div className="flex justify-between items-center">
+            <div className="space-y-2.5">
               <CardTitle className="text-white">אירועים קרובים</CardTitle>
-              <div className="flex gap-1">
-              <button
-                onClick={() => setFilterMissing(false)}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
-                  !filterMissing ? 'bg-[#FACC15]/10 border-[#FACC15]/80 text-[#FDE047] font-bold' : 'bg-[#0B1529] border-[#2A3B57] text-slate-300 hover:text-white'
-                }`}
-              >
-                📅 כל האירועים
-              </button>
-              <button
-                onClick={() => setFilterMissing(true)}
-                className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
-                  filterMissing ? 'bg-[#F05B70]/15 border-[#F05B70]/70 text-rose-200 font-bold' : 'bg-[#0B1529] border-[#2A3B57] text-slate-300 hover:text-white'
-                }`}
-              >
-                ⚠️ חסר צוות
-              </button>
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { value: "all", label: "📅 כל האירועים" },
+                  { value: "missing", label: "⚠️ חסר צוות", red: true },
+                  ...(staffMembers.some((s) => isSelf(s.name)) ? [{ value: "self", label: "ביקשו אותי", count: true }] : []),
+                  { value: "unmet", label: "ביקשו ולא שובץ", count: true, red: true },
+                ].map((f) => (
+                  <button
+                    key={f.value}
+                    onClick={() => setListFilter(f.value)}
+                    aria-pressed={listFilter === f.value}
+                    className={`text-xs px-2.5 py-1 rounded-lg border transition-colors ${
+                      listFilter !== f.value ? 'bg-[#0B1529] border-[#2A3B57] text-slate-300 hover:text-white'
+                        : f.red ? 'bg-[#F05B70]/15 border-[#F05B70]/70 text-rose-200 font-bold'
+                        : 'bg-[#FACC15]/10 border-[#FACC15]/80 text-[#FDE047] font-bold'
+                    }`}
+                  >
+                    {f.label}
+                    {f.count && ` · ${events.filter((e) => eventDay(e) >= today && matchesRequestFilter(e, f.value, staffMembers)).length}`}
+                  </button>
+                ))}
               </div>
             </div>
           </CardHeader>
           <CardContent className="space-y-2 max-h-[calc(100vh-250px)] overflow-y-auto">
             {upcomingEvents.length === 0 ? (
-              <p className="text-gray-500 text-center py-8">אין אירועים קרובים</p>
+              <p className="text-gray-500 text-center py-8">{listFilter === "self" ? "אין אירועים קרובים שבהם סומן שביקשו אותך" : listFilter === "unmet" ? "כל מי שביקשו כבר משובץ ✅" : "אין אירועים קרובים"}</p>
             ) : (
               upcomingEvents.map((event) => {
                 const teamStatus = getTeamStatus(event);
@@ -401,6 +419,7 @@ export default function StaffScheduling() {
                               איזה צוות לשים"). It was only on the selected card before. */}
                           {event.venue && <span className="text-gray-300"> · {event.venue}</span>}
                         </div>
+                        <RequestedStaffBadges event={event} staffMembers={staffMembers} className="mt-1" />
                         {/* Event notes, verbatim. The owner writes things like "ביקשו את
                             דודו" here and wants to see them while assigning, not after. */}
                         {event.displayNotes && (
@@ -636,7 +655,7 @@ export default function StaffScheduling() {
                             if (isMobile) setMobileSheetOpen(true);
                             else setEditModalOpen(true);
                           }}
-                          title={`${event.coupleNames} — ${teamStatus.assignedCount}/${teamStatus.requiredCrew} אנשי צוות${event.venue ? ` · ${event.venue}` : ""}${event.displayNotes ? `\n📝 ${event.displayNotes}` : ""}`}
+                          title={`${event.coupleNames} — ${teamStatus.assignedCount}/${teamStatus.requiredCrew} אנשי צוות${event.venue ? ` · ${event.venue}` : ""}${event.requestedStaff?.length ? `\n♥ ביקשו: ${event.requestedStaff.map((r) => r.name).join(", ")}` : ""}${event.displayNotes ? `\n📝 ${event.displayNotes}` : ""}`}
                           className={`w-full flex items-center gap-1 md:gap-1.5 rounded px-1 py-[3px] md:py-1 transition-colors ${
                             teamStatus.isFullTeam
                               ? 'bg-green-500/10 hover:bg-green-500/20 text-green-300'
@@ -840,7 +859,7 @@ export default function StaffScheduling() {
           eventsOnDate={events}
           replacement={replacementTarget && !replacementTarget.plain ? { jobRole: replacementTarget.jobRole, excludeName: replacementTarget.excludeName } : null}
           initialRole={replacementTarget?.plain ? replacementTarget.initialRole || null : null}
-          existingRequests={[]}
+          existingRequests={targetRequests}
           onStaffMembersChanged={loadData}
         />
       </div>

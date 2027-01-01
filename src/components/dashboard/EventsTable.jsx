@@ -13,6 +13,7 @@ import PaymentStatusSelector, { paymentStatusConfig, statusLabels } from "@/comp
 import UnifiedSidePanel from "../unified/UnifiedSidePanel";
 import QuestionnaireReminderDialog from "./QuestionnaireReminderDialog";
 import EventTeamDialog from "./EventTeamDialog";
+import RequestedStaffBadges from "@/components/events/RequestedStaffBadges";
 import ProgressEventDialog from "./ProgressEventDialog";
 import { missingCount as crewMissing, combinedNotes } from "@/lib/missingTeam";
 import { GAP_TYPES } from "@/lib/eventGaps";
@@ -236,6 +237,7 @@ export default function EventsTable({ events, isLoading, onRefresh, gaps = null 
         <div className="md:hidden">
           <EventMobileCards
             events={events}
+            staffMembers={staffMembers}
             isLoading={false}
             signedLeadIds={signedLeadIds}
             onOpenDetail={openUnifiedPanelForEvent}
@@ -464,7 +466,8 @@ export default function EventsTable({ events, isLoading, onRefresh, gaps = null 
                         })()}
                       </TableCell>
                       <TableCell className="min-w-[180px] max-w-[260px]">
-                        {notesButton(event) || <span className="text-gray-500 text-xs">—</span>}
+                        <RequestedStaffBadges event={event} staffMembers={staffMembers} className="mb-1" />
+                        {notesButton(event) || (!event.requestedStaff?.length && <span className="text-gray-500 text-xs">—</span>)}
                       </TableCell>
                       <TableCell className={gapCls(event, "team")}>
                         {(() => {

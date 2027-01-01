@@ -3,6 +3,7 @@
 // only. Pure — PART 61.
 import { sameDayOthers, bookingsByName, bookingText, isPlaceholder } from "./sameDayCrew";
 import { eventTeamRoleLabel } from "./staffRoles";
+import { requestFor } from "./requestedStaff";
 
 // Which staff_members.role fills an event-team slot.
 export function jobRoleForSlot(roleKey) {
@@ -14,7 +15,7 @@ export function jobRoleForSlot(roleKey) {
 
 const norm = (s) => String(s || "").trim().toLowerCase();
 
-// Rows to show: filtered by the search, favourites first, then א-ב, and anyone already
+// Rows to show: filtered by the search, whoever the couple asked for first (2027-01-01), then favourites, then א-ב, and anyone already
 // booked that day at the end. `bookedText` (2026-10-25): where the person is booked that day —
 // "משובץ: נועה ואיתי · צלם 2" — shown under the name. Since 2026-11-09 (the owner: "אסור שזה
 // יקרה") being booked that day in ANY slot blocks picking (isBooked) — before, only the same
@@ -32,11 +33,12 @@ export function pickerRows({ staffList, event, events, roleKey, member, search, 
         : null;
       const isBooked = checkBooked && roleKey !== "editor" && (bookings.has(String(s.name || "").trim()) || !!here);
       const bookedText = isSelected ? null : here ? `כבר משובץ כאן · ${eventTeamRoleLabel(here.role)}` : bookingText(bookings, s.name);
-      return { staff: s, isSelected, isBooked: isBooked && !isSelected, bookedText };
+      return { staff: s, isSelected, isBooked: isBooked && !isSelected, bookedText, request: requestFor(s, event?.requestedStaff) };
     });
   return rows.sort((a, b) =>
     (a.isBooked - b.isBooked) ||
     (Number(!!a.bookedText) - Number(!!b.bookedText)) ||
+    (Number(!!b.request) - Number(!!a.request)) ||
     (Number(!!b.staff.isFavorite) - Number(!!a.staff.isFavorite)) ||
     String(a.staff.name).localeCompare(String(b.staff.name), "he")
   );

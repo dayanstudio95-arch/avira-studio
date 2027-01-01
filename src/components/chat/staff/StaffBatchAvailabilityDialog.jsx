@@ -9,6 +9,8 @@ import { formatDateWithWeekday } from "@/lib/chatModel";
 import { SLOT_OPTIONS, eventsMissingSlot, batchAvailabilityMessage } from "@/lib/staffAvailabilityBatch";
 import { sendAvailabilityBatch, LINK_MARK } from "@/lib/availabilityBatchSend";
 import { friendlySendError } from "@/lib/sendErrors";
+import { requestFor } from "@/lib/requestedStaff";
+import { RequestedTag } from "@/components/events/RequestedStaffBadges";
 
 // "בדיקת זמינות" from a crew member's chat (2026-10-09): the upcoming events whose package
 // needs his slot and nobody holds it; tick some, read the message, send. One WhatsApp with
@@ -91,6 +93,7 @@ export default function StaffBatchAvailabilityDialog({ staff, onClose }) {
                     <span className="font-semibold">{formatDateWithWeekday(eventDay(e))}</span>
                     {e.venue ? ` · ${e.venue}` : ""}{e.coupleNames ? ` · ${e.coupleNames}` : ""}
                     {busyThatDay && <span className="block text-xs">כבר משובץ/ת באירוע אחר באותו יום</span>}
+                    {requestFor(staff, e.requestedStaff) && <span className="mt-0.5 block"><RequestedTag request={requestFor(staff, e.requestedStaff)} /></span>}
                     {notes && !busyThatDay && <span className="block whitespace-pre-wrap text-xs text-amber-200/80">📝 {notes}</span>}
                   </span>
                 </label>

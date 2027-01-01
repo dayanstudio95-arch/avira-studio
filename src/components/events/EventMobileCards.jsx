@@ -2,6 +2,7 @@ import React from "react";
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { MapPin, Users, Eye, DollarSign } from "lucide-react";
+import RequestedStaffBadges from "./RequestedStaffBadges";
 
 const paymentLabels = {
   "Paid":         { label: "שולם",   cls: "bg-green-500/20 text-green-400 border-green-500/30" },
@@ -27,7 +28,7 @@ function getTeamSummary(event) {
 // the events page: `slots` — { top, payment, afterTeam, status, chips, beforeActions }, each
 // (event) => node, where `payment` / `status` replace the default badge; `missingFor(event)`
 // — the crew gap by another rule (the dashboard uses missingCount from missingTeam.js).
-export default function EventMobileCards({ events, isLoading, onOpenDetail, onOpenTeamAssign, onOpenExpenses, signedLeadIds, slots, missingFor }) {
+export default function EventMobileCards({ events, isLoading, onOpenDetail, onOpenTeamAssign, onOpenExpenses, signedLeadIds, slots, missingFor, staffMembers }) {
   if (isLoading) {
     return (
       <div className="space-y-3 p-4">
@@ -112,6 +113,8 @@ export default function EventMobileCards({ events, isLoading, onOpenDetail, onOp
                   {!teamFull && <span className="ml-1 text-red-400">(חסר {teamGap})</span>}
                 </span>
               </div>
+
+              <RequestedStaffBadges event={event} staffMembers={staffMembers} />
 
               {slots?.afterTeam?.(event)}
 

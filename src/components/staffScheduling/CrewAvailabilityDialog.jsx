@@ -13,6 +13,8 @@ import { SLOT_OPTIONS, slotOption, batchAvailabilityMessage } from "@/lib/staffA
 import { missingBySlot, staffForSlot, planForStaff, askedForEvent } from "@/lib/crewAvailability";
 import { sendAvailabilityBatch, LINK_MARK } from "@/lib/availabilityBatchSend";
 import { friendlySendError } from "@/lib/sendErrors";
+import { eventsAskingFor, levelLabel } from "@/lib/requestedStaff";
+import RequestedStaffBadges, { RequestedTag } from "@/components/events/RequestedStaffBadges";
 import { useAvailabilityRequests, AVAILABILITY_INBOX_KEY } from "./AvailabilityAnswers";
 
 const STATUS_TEXT = { available: "✓ פנוי", pending: "ממתין", declined: "לא פנוי" };
@@ -55,7 +57,12 @@ export default function CrewAvailabilityDialog({ open, onClose }) {
   const rows = bySlot[slot] || [];
   const selected = rows.filter((e) => picked[e.id]);
   const requests = requestsQ.data || [];
-  const staffList = useMemo(() => staffForSlot(staffQ.data || [], slot), [staffQ.data, slot]);
+  // Whoever the couples of the ticked events asked for comes first (2027-01-01).
+  const staffList = useMemo(() => {
+    const ticked = events.filter((e) => picked[e.id]);
+    const list = staffForSlot(staffQ.data || [], slot).map((s) => [s, eventsAskingFor(s, ticked).length ? 0 : 1]);
+    return [...list.filter((x) => !x[1]), ...list.filter((x) => x[1])].map((x) => x[0]);
+  }, [staffQ.data, slot, events, picked]);
   const plans = useMemo(
     () => Object.fromEntries(staffList.map((s) => [s.id, planForStaff({ staff: s, selected, allEvents: events, requests })])),
     [staffList, selected.map((e) => e.id).join(), events, requests]
@@ -136,6 +143,7 @@ export default function CrewAvailabilityDialog({ open, onClose }) {
                         <span className="font-semibold">{formatDateWithWeekday(eventDay(e))}</span>
                         {e.coupleNames ? ` · ${e.coupleNames}` : ""}
                         {e.venue && <span className="block text-xs text-gray-400">{e.venue}</span>}
+                        <RequestedStaffBadges event={e} staffMembers={staffQ.data || []} className="mt-1" />
                         {notes && <span className="mt-1 block whitespace-pre-wrap rounded-md border border-yellow-500/30 bg-yellow-500/[0.06] px-2 py-1 text-xs text-yellow-100/90">📝 {notes}</span>}
                         {others.map((o) => {
                           const crew = crewByRole(o);
@@ -185,6 +193,9 @@ export default function CrewAvailabilityDialog({ open, onClose }) {
                           <span className="font-medium">{s.name}</span>
                           {st === "sent" ? <span className="flex items-center gap-1 text-xs text-green-400"><CheckCircle2 className="h-3.5 w-3.5" /> נשלח</span> : st === "sending" ? <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" /> : null}
                         </span>
+                        {eventsAskingFor(s, selected).map(({ event: ev, request }) => (
+                          <span key={ev.id} className="my-0.5 block"><RequestedTag request={request}>{`הזוג של ${shortDate(ev)} ביקש · ${levelLabel(request.level)}`}</RequestedTag></span>
+                        ))}
                         <span className={`block text-xs ${summary.cls}`}>{summary.text}</span>
                         {plan.asked.length > 0 && (
                           <span className="block text-xs text-gray-400">כבר נשאל על {plan.asked.map((a) => `${shortDate(a.event)} — ${STATUS_TEXT[a.status] || a.status}`).join(", ")}</span>

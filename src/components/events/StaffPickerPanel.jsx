@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Search, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { RequestedTag } from "./RequestedStaffBadges";
 import { pickerRows, firstPickable, temporaryNameProblem } from "@/lib/staffPicker";
 
 // The inside of the crew picker (2026-10-15): fixed header + search, ONE scrolling list,
@@ -75,7 +76,7 @@ export default function StaffPickerPanel({
         {rows.length === 0 ? (
           <div className="py-4 text-center text-sm text-gray-500">{search ? "לא נמצא" : `אין ${label} זמינים`}</div>
         ) : (
-          rows.map(({ staff, isSelected, isBooked, bookedText }) => (
+          rows.map(({ staff, isSelected, isBooked, bookedText, request }) => (
             <div key={staff.id} className={`flex items-center gap-3 rounded p-2 ${isBooked ? "opacity-60" : "hover:bg-gray-800/50"}`}>
               <button
                 type="button"
@@ -100,6 +101,7 @@ export default function StaffPickerPanel({
                   {bookedText
                     ? <span className="block text-[11px] text-amber-400/90">{bookedText}</span>
                     : isBooked && " (כבר משובץ)"}
+                  {request && <span className="mt-0.5 block"><RequestedTag request={request} /></span>}
                 </span>
               </div>
             </div>

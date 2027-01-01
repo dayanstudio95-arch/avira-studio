@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { generateRawToken, hashToken } from "@/lib/albumTokens";
 import { pickReplacementCandidates } from "@/lib/staffReplacement";
 import SameDayEventsCard from "@/components/events/SameDayEventsCard";
 import { sameDayOthers, bookingsByName, bookingText, freeFirst } from "@/lib/sameDayCrew";
+import { cleanRequests, isSelf, levelLabel, pretickRequested, requestFor, requestedFirst } from "@/lib/requestedStaff";
+import { RequestedTag } from "@/components/events/RequestedStaffBadges";
 
 // Only these two job roles are relevant for an "is a crew member free on this
 // date" check — editors/graphic designers aren't booked per-event-date the
@@ -135,6 +137,23 @@ export default function StaffAvailabilityModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, eventDate]);
 
+  // Who the couple asked for (2027-01-01), read fresh on every open — the event's, else the lead's (the database keeps
+  // them equal, 0133). null = not read yet.
+  const [requested, setRequested] = useState(null);
+  const preticked = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    preticked.current = null;
+    setRequested(null);
+    if (!eventId && !leadId) { setRequested([]); return; }
+    let mounted = true;
+    (eventId ? base44.entities.Event : base44.entities.Lead)
+      .filter({ id: eventId || leadId }, undefined, 1, "id, requested_staff")
+      .then((rows) => { if (mounted) setRequested(cleanRequests(rows?.[0]?.requestedStaff)); })
+      .catch(() => { if (mounted) setRequested([]); });
+    return () => { mounted = false; };
+  }, [open, eventId, leadId]);
+
   // Jump straight to the role when the caller already knows it.
   useEffect(() => {
     if (open && isReplacement && replacement?.jobRole) handlePickRole(replacement.jobRole);
@@ -204,7 +223,19 @@ export default function StaffAvailabilityModal({
     setSelectedIds(new Set(candidates.filter((c) => c.preselected).map((c) => c.staff.id)));
   }, [candidates]);
 
+  // The plain check opens with them ticked — once per role picked, so a name he unticked stays unticked. Waits for the
+  // other weddings of that day: someone booked there is not ticked. (Replacement mode ticks everyone free already.)
+  const dayKnown = !!(eventsOnDate || fetchedEventsOnDate || !eventDate);
+  useEffect(() => {
+    if (!open || isReplacement || !selectedRole || selectedRole === "manage-favorites" || !requested || !dayKnown || !roleStaff.length) return;
+    if (preticked.current === selectedRole) return;
+    preticked.current = selectedRole;
+    const ids = pretickRequested({ staffList: roleStaff, requests: requested, team: eventTeam || [], bookings, askedIds: (existingRequests || []).map((r) => r.staffMemberId) });
+    if (ids.length) setSelectedIds((prev) => new Set([...prev, ...ids]));
+  }, [open, isReplacement, selectedRole, requested, dayKnown, roleStaff, bookings, eventTeam, existingRequests]);
+
   const handlePickRole = async (roleValue) => {
+    preticked.current = null;
     setSelectedRole(roleValue);
     setSelectedIds(new Set());
     // {{role}} stays in the text and is filled per person when sending (roleLabelFor).
@@ -328,6 +359,11 @@ export default function StaffAvailabilityModal({
 
         {!selectedRole ? (
           <div className="space-y-2 py-2">
+            {requested?.length > 0 && (
+              <div className="flex flex-wrap gap-1.5" data-testid="asked-by-couple">
+                {requested.map((r) => <RequestedTag key={r.staffMemberId || r.name} request={r}>{`הזוג ביקש: ${r.name} · ${levelLabel(r.level)}`}</RequestedTag>)}
+              </div>
+            )}
             <p className="text-sm text-gray-400 mb-3">
               {isReplacement ? "מי ביטל? בחר/י את התפקיד — כולם בתפקיד יסומנו, חוץ ממי שכבר משובץ באותו יום" : "בחר/י תפקיד כדי לראות את אנשי הצוות"}
             </p>
@@ -416,10 +452,11 @@ export default function StaffAvailabilityModal({
                   </button>
                 </div>
                 <div className="max-h-52 overflow-y-auto space-y-1.5 border border-gray-700/50 rounded-xl p-2">
-                  {freeFirst(roleStaff, bookings).map((s, i, list) => {
+                  {requestedFirst(freeFirst(roleStaff, bookings), requested).map((s, i, list) => {
+                    const request = requestFor(s, requested);
                     // the people booked elsewhere that day come last, under a heading (2026-10-25)
                     const busyText = bookingText(bookings, s.name);
-                    const firstBusy = busyText && (i === 0 || !bookingText(bookings, list[i - 1].name));
+                    const firstBusy = busyText && !request && (i === 0 || !bookingText(bookings, list[i - 1].name) || !!requestFor(list[i - 1], requested));
                     return (
                     <div key={s.id}>
                     {firstBusy && <div className="px-2 pt-1 text-[11px] text-gray-500">כבר משובצים באותו יום:</div>}
@@ -438,6 +475,8 @@ export default function StaffAvailabilityModal({
                         />
                         <span className="text-sm text-white">
                           {s.name}
+                          {request && <span className="mt-0.5 block"><RequestedTag request={request} /></span>}
+                          {request && isSelf(s.name) && <span className="block text-[11px] text-gray-400">זה אתה, אפשר לשבץ בלי לשלוח הודעה</span>}
                           {busyText && <span className="block text-[11px] text-amber-400/90">{busyText}</span>}
                         </span>
                         {s.isFavorite && <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />}
