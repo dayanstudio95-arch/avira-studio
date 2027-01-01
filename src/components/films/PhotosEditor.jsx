@@ -966,6 +966,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
       {!sample && <div className={pair}>
         <AlbumCard
           galleryId={galleryId}
+          sketchUrl={coupleUrl ? `${coupleUrl}/sketch` : ""}
           albumUrl={coupleUrl && data.previewToken ? `${coupleUrl}/album?pt=${encodeURIComponent(data.previewToken)}` : ""}
           printUrl={coupleUrl && data.previewToken ? `${coupleUrl}/print?pt=${encodeURIComponent(data.previewToken)}` : ""}
         />
@@ -1104,7 +1105,7 @@ const PRINT_PAUSED = {
 };
 
 /** The couple's album: how far they got, and (once sent) reopening it for changes. */
-function AlbumCard({ galleryId, albumUrl, printUrl }) {
+function AlbumCard({ galleryId, albumUrl, sketchUrl, printUrl }) {
   const [info, setInfo] = useState(undefined);
   const [order, setOrder] = useState(null);
   // A sent album whose order was not made (fix plan P57: the send failed half way; the couple's "להמשך ההזמנה" makes it).
@@ -1238,8 +1239,22 @@ function AlbumCard({ galleryId, albumUrl, printUrl }) {
             </p>
           )}
           <div className="flex flex-wrap gap-2">
+            {/* A page with the sent pages only, to show the couple (§12קצז). */}
+            {sketchUrl && info.status === "submitted" && (
+              <Button
+                type="button"
+                size="sm"
+                className="bg-brand-400 hover:bg-brand-500 text-brand-fg"
+                onClick={async () => {
+                  if (await copyText(sketchUrl)) toast.success("הקישור לסקיצה הועתק. אפשר לשלוח אותו לזוג.");
+                }}
+                data-testid="sketch-link"
+              >
+                קישור לסקיצה לזוג
+              </Button>
+            )}
             {albumUrl && (
-              <Button asChild size="sm" className="bg-brand-400 hover:bg-brand-500 text-brand-fg">
+              <Button asChild size="sm" variant="outline" className={btn}>
                 <a href={albumUrl} target="_blank" rel="noopener noreferrer" data-testid="open-album">
                   צפייה באלבום
                 </a>

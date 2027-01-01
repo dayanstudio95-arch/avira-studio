@@ -26,7 +26,7 @@ interface Meta {
   icon?: string;
 }
 
-const GALLERY_PATH = /^\/(?:watch|[^/]+)\/([a-f0-9]{16})\/?$/;
+const GALLERY_PATH = /^\/(?:watch|[^/]+)\/([a-f0-9]{16})(\/sketch)?\/?$/;
 const PHOTOGRAPHER_PATH = /^\/photographer\/([A-Za-z0-9_-]{20,64})\/?$/;
 const STUDIO_PATH = /^\/([a-z0-9][a-z0-9-]{1,40})\/?$/;
 /** First path parts that are the app's own pages, never a studio. */
@@ -49,7 +49,7 @@ function coverFor(g: Gallery, id: string): string | undefined {
   return undefined;
 }
 
-async function galleryMeta(store: Store, id: string): Promise<Meta | null> {
+async function galleryMeta(store: Store, id: string, sketch = false): Promise<Meta | null> {
   // The couple's id or the guests' id (the card never shows the other one).
   const found = await viewerGallery(store, id);
   if (!found) return null;
@@ -60,6 +60,8 @@ async function galleryMeta(store: Store, id: string): Promise<Meta | null> {
   const studio = g.studioName || studioNameOf(tenant);
   const app = { manifest: `/api/manifest/${id}`, appTitle: g.coupleName, icon: tenant.logoUrl || '/favicon.svg' };
   if (isExpired(g)) return { title: `${g.coupleName} · ${studio}`, description: 'הגלריה נסגרה', ...app };
+  // The link to the album's sketch (§12קצז) says so; the same cover.
+  if (sketch) return { title: `הסקיצה של האלבום · ${g.coupleName}`, description: studio, image: g.password ? undefined : coverFor(g, id), ...app };
   const when = [g.hideDate ? '' : shortDate(g.date), g.hideVenue ? '' : g.venue].filter(Boolean).join(' · ');
   return {
     title: `${g.coupleName}${when ? ` · ${when}` : ''}`,
@@ -110,11 +112,11 @@ function shortDate(value: string): string {
 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Where a page lives: a couple's gallery, a photographer's page, a studio page, or none of them. */
-export function pageKind(pathname: string): { gallery: string } | { photographer: string } | { studio: string } | null {
+export function pageKind(pathname: string): { gallery: string; sketch?: boolean } | { photographer: string } | { studio: string } | null {
   const p = PHOTOGRAPHER_PATH.exec(pathname);
   if (p) return { photographer: p[1] };
   const g = GALLERY_PATH.exec(pathname);
-  if (g) return { gallery: g[1] };
+  if (g) return { gallery: g[1], ...(g[2] ? { sketch: true } : {}) };
   const st = STUDIO_PATH.exec(pathname);
   if (st && !RESERVED.has(st[1])) return { studio: st[1] };
   return null;
@@ -137,7 +139,7 @@ export async function pageWithMeta(request: Request, env: Env, store: Store): Pr
   const kind = pageKind(url.pathname);
   if (!kind) return null;
   let meta: Meta | null;
-  if ('gallery' in kind) meta = await galleryMeta(store, kind.gallery);
+  if ('gallery' in kind) meta = await galleryMeta(store, kind.gallery, kind.sketch);
   else if ('photographer' in kind) meta = await photographerMeta(env, store, kind.photographer);
   else {
     const tenantId = await store.tenantIdBySlug(kind.studio);

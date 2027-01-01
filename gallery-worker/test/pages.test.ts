@@ -66,6 +66,8 @@ describe('pageKind', () => {
   it('a gallery under /watch or under the studio address, a studio page, or nothing', () => {
     expect(pageKind('/watch/0123456789abcdef')).toEqual({ gallery: '0123456789abcdef' });
     expect(pageKind('/studio-test/0123456789abcdef/')).toEqual({ gallery: '0123456789abcdef' });
+    expect(pageKind('/studio-test/0123456789abcdef/sketch')).toEqual({ gallery: '0123456789abcdef', sketch: true });
+    expect(pageKind('/studio-test/0123456789abcdef/album')).toBeNull();
     expect(pageKind('/studio-test')).toEqual({ studio: 'studio-test' });
     expect(pageKind('/studio-test/')).toEqual({ studio: 'studio-test' });
     for (const p of ['/', '/api', '/print', '/watch', '/assets', '/Studio', '/studio-test/xyz', '/watch/0123456789ABCDEF', '/a']) expect(pageKind(p), p).toBeNull();

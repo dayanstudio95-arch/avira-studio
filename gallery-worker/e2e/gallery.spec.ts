@@ -996,6 +996,22 @@ test('album designer: draft from hearts, edit, extra page, text, submit, studio 
   expect(late.status()).toBe(409);
   expect((await late.json()).code).toBe('album_sent');
 
+  // The sketch to show the couple (§12קצז): the pages only, one by one in full screen; no order, no prices, no tools.
+  const shown = await (await browser.newContext({ locale: 'he-IL', viewport: { width: 1300, height: 860 } })).newPage();
+  await shown.goto(`/watch/${g.id}/sketch`);
+  await expect(shown.getByTestId('sketch-shown')).toHaveCount(31);
+  await expect(shown).toHaveTitle('הסקיצה של האלבום · דניאל & סבינה');
+  await expect(shown.getByTestId('sketch-page')).not.toContainText('₪');
+  await expect(shown.getByTestId('go-order')).toHaveCount(0);
+  await shown.getByTestId('sketch-start').click();
+  await expect(shown.getByTestId('pv-title')).toContainText('דף 1 מתוך 31');
+  await shown.keyboard.press('ArrowLeft');
+  await expect(shown.getByTestId('pv-title')).toContainText('דף 2 מתוך 31');
+  await shown.getByTestId('pv-close').click();
+  await expect(shown.getByTestId('page-viewer')).toHaveCount(0);
+  await shown.goto(`/watch/${(await (await request.get(`/api/admin/galleries/${g.id}`, { headers: OWNER })).json()).guestId}/sketch`);
+  await expect(shown.getByTestId('sketch-stop')).toContainText('רק בקישור של הזוג');
+
   const admin = await (await request.get(`/api/admin/galleries/${g.id}/album`, { headers: OWNER })).json();
   expect(admin.summary).toMatchObject({ status: 'submitted', spreads: 31, photos: 13, extraSpreads: 1, extraCost: 52 });
   // By its path: a full Chrome opens the address as https, the bundled one as http.
@@ -1010,9 +1026,32 @@ test('album designer: draft from hearts, edit, extra page, text, submit, studio 
   await couple.goto(`/watch/${g.id}/album`);
   await expect(couple.getByTestId('album-locked')).toHaveCount(0);
   await expect(couple.getByTestId('submit-album')).toBeVisible();
+  await shown.goto(`/watch/${g.id}/sketch`);
+  await expect(shown.getByTestId('sketch-stop')).toContainText('עוד לא מוכנה');
   // Guests can't open the album designer.
   const { guestId } = await (await request.get(`/api/admin/galleries/${g.id}`, { headers: OWNER })).json();
   expect((await request.get(`/api/watch/${guestId}/album`)).status()).toBe(403);
+});
+
+test('album sketch for the couple: every photo of every page shows, also in the layouts made for that album', async ({ browser, request }) => {
+  const id = await quickPhotoGallery(request, 'מאיה ועומר');
+  const { photos } = await (await request.get(`/api/watch/${id}`)).json();
+  const keys: string[] = photos.items.map((p: { key: string }) => p.key);
+  await request.put(`/api/admin/galleries/${id}/photos`, { headers: OWNER, data: { items: Object.fromEntries(keys.map((k, i) => [k, { ar: 'WTWWTTWTTWWWTTTWTTTTTTTWTWTWWW'[i] === 'T' ? 0.667 : 1.5 }])) } });
+  for (const key of keys.slice(0, 28)) await request.post(`/api/watch/${id}/fav`, { data: { key, on: true } });
+  const c = await (await browser.newContext({ locale: 'he-IL', viewport: { width: 1300, height: 860 } })).newPage();
+  await c.goto(`/watch/${id}/album`);
+  await c.getByTestId('auto-build').click();
+  await c.getByTestId('auto-confirm').click();
+  const saved = async () => (await (await request.get(`/api/watch/${id}/album`)).json()).album as { custom?: unknown[]; spreads: { fills: { photo: string }[] }[] };
+  await expect.poll(async () => (await saved())?.spreads.length, { timeout: 10_000 }).toBeLessThan(12);
+  const album = await saved();
+  expect(album.custom?.length).toBeGreaterThan(0);
+  expect((await request.post(`/api/watch/${id}/album/submit`, { data: {} })).ok()).toBe(true);
+  await c.goto(`/watch/${id}/sketch`);
+  const pages = c.getByTestId('sketch-shown');
+  await expect(pages).toHaveCount(album.spreads.length);
+  for (const [i, s] of album.spreads.entries()) await expect(pages.nth(i).locator('.slot img')).toHaveCount(s.fills.length);
 });
 
 // ---------- fix plan P57: two tabs, a failed order, a closed gallery ----------

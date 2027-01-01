@@ -7,6 +7,8 @@ import { WatchPage } from './watch/WatchPage';
 // Each area loads only when it's opened: a couple opening their gallery doesn't download the studio page.
 const StudioPage = lazy(() => import('./studio/StudioPage').then((m) => ({ default: m.StudioPage })));
 const AlbumPage = lazy(() => import('./album/AlbumPage').then((m) => ({ default: m.AlbumPage })));
+// The sketch to show the couple: the sent album, to look at only (Avira, §12קצז).
+const SketchPage = lazy(() => import('./album/SketchPage').then((m) => ({ default: m.SketchPage })));
 const PrintPage = lazy(() => import('./print/PrintPage').then((m) => ({ default: m.PrintPage })));
 const StudioPrint = lazy(() => import('./print/StudioPrint').then((m) => ({ default: m.StudioPrint })));
 // Face search: the guest's selfie page, and the studio's scan (both load the face models on their own).
@@ -25,6 +27,7 @@ export function App() {
         <Routes>
           <Route path="/watch/:id" element={<WatchPage />} />
           <Route path="/watch/:id/album" element={<AlbumPage />} />
+          <Route path="/watch/:id/sketch" element={<SketchPage />} />
           <Route path="/accessibility" element={<Accessibility />} />
           {/* The print shop's private link. */}
           <Route path="/print/:token" element={<PrintPage />} />
@@ -38,6 +41,7 @@ export function App() {
           {/* The couple's link: /<studio>/<gallery id>. The studio part must match the gallery's studio. */}
           <Route path="/:studio/:id" element={<WatchPage />} />
           <Route path="/:studio/:id/album" element={<AlbumPage />} />
+          <Route path="/:studio/:id/sketch" element={<SketchPage />} />
           <Route path="/:studio/:id/print" element={<StudioPrint />} />
           <Route path="/:studio/:id/me" element={<GuestPage />} />
           <Route path="/:studio/:id/faces" element={<StudioFaces />} />
