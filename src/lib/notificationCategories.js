@@ -23,6 +23,8 @@ export const NAV_ROUTE_BY_NOTIFICATION_TYPE = {
   album_design_client_edits: "/AlbumOrders",
   album_pixieset_favorites_done: "/AlbumOrders", // pixieset-favorites-notify (2026-10-29)
   album_designed_by_couple: "/AlbumOrders", // the couple sent the album they designed in their gallery (0096)
+  album_sketch_approved: "/AlbumOrders", // the couple approved the sketch on its page (gallery Worker, 0135)
+  album_sketch_notes: "/AlbumOrders", // the couple wrote notes on the sketch's pages (gallery Worker, 0135)
   album_choice_changed: "/AlbumOrders", // album-portal: the couple changed their choice before paying (2026-12-08)
   album_payment_choice: "/AlbumOrders", // album-portal: the couple asked to pay in bit / cash, or went back to a transfer (0129)
   films_gallery_locked: "/photos", // a gallery locked after too many wrong passwords (gallery Worker)

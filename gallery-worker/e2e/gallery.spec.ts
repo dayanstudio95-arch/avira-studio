@@ -1052,6 +1052,47 @@ test('album sketch for the couple: every photo of every page shows, also in the 
   const pages = c.getByTestId('sketch-shown');
   await expect(pages).toHaveCount(album.spreads.length);
   for (const [i, s] of album.spreads.entries()) await expect(pages.nth(i).locator('.slot img')).toHaveCount(s.fills.length);
+
+  // Their answer (§12קצח): notes on two pages, one of them written in the big view; unsent ones survive a reload.
+  await expect(c.getByTestId('sketch-approve')).toBeVisible();
+  await pages.nth(1).getByTestId('sketch-add-note').click();
+  await pages.nth(1).getByTestId('sketch-note').fill('להחליף את התמונה הגדולה');
+  await expect(c.getByTestId('sketch-approve')).toHaveCount(0);
+  await c.getByTestId('sketch-open').nth(2).click();
+  await c.getByTestId('page-viewer').getByTestId('sketch-add-note').click();
+  await c.keyboard.type('בלי התמונה של השולחן');
+  await c.keyboard.press('ArrowLeft');
+  await expect(c.getByTestId('pv-title')).toContainText('דף 3 ');
+  await c.getByTestId('pv-close').click();
+  await c.reload();
+  await expect(c.getByTestId('sketch-send')).toHaveText('לשלוח 2 הערות');
+  await c.getByTestId('sketch-send').click();
+  await expect(c.getByTestId('sketch-notes-sent')).toBeVisible();
+  await expect(pages.nth(1).getByTestId('sketch-sent-note')).toContainText('להחליף את התמונה הגדולה');
+  await expect(c.getByTestId('sketch-note')).toHaveCount(0);
+
+  // The studio sees them above the sketch it edits; a press opens the page. Nothing is sent from its own browser.
+  const { previewToken } = await (await request.get(`/api/admin/galleries/${id}`, { headers: OWNER })).json();
+  const st = await (await browser.newContext({ locale: 'he-IL', viewport: { width: 1300, height: 860 } })).newPage();
+  await st.goto(`/watch/${id}/album?edit=1&pt=${encodeURIComponent(previewToken)}`);
+  await expect(st.getByTestId('couple-note')).toHaveCount(2);
+  await st.getByTestId('couple-note').nth(1).click();
+  await expect(st.getByTestId('spread-number')).toContainText('דף 3');
+  await st.getByTestId('other-layout').click();
+  await expect(st.getByTestId('save-state')).toHaveText('✓ נשמר', { timeout: 10_000 });
+  await st.goto(`/watch/${id}/sketch`);
+  await expect(st.getByTestId('sketch-preview')).toBeVisible();
+  await expect(st.getByTestId('sketch-approve')).toBeDisabled();
+
+  // The page still open at the couple's is the old copy: approving shows the new one first, and then it is approved.
+  await c.getByTestId('sketch-approve').click();
+  await c.getByTestId('sketch-approve-yes').click();
+  await expect(c.getByTestId('sketch-foot')).toContainText('הסקיצה עודכנה עכשיו');
+  await expect(c.getByTestId('sketch-updated')).toBeVisible();
+  await c.getByTestId('sketch-approve').click();
+  await c.getByTestId('sketch-approve-yes').click();
+  await expect(c.getByTestId('sketch-approved')).toBeVisible();
+  await expect(c.getByTestId('sketch-foot')).toHaveCount(0);
 });
 
 // ---------- fix plan P57: two tabs, a failed order, a closed gallery ----------

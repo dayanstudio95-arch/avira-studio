@@ -3,6 +3,7 @@
 //    with their Supabase session (Authorization: Bearer). Data lives in Supabase.
 //  - Couples and visitors: /api/watch/*, /api/studio/*, /api/cover/* — public pages
 //    and video streaming. Every stream re-checks the gallery's expiry.
+import { cleanNotes, pageLabel, sketchState, type SketchAnswer } from '../shared/sketch';
 import { randomId, randomToken, sign, verify, stateSecret } from './auth';
 import { checkFilmLinks, LINK_CHECK_CRON, nightly, type LinkCheckReport, type NightlyReport } from './cleanup';
 import { staffPagesRun } from './staffPages';
@@ -1633,18 +1634,68 @@ route('GET', '/api/watch/:id/print', async ({ request, env, store, params, url }
   return json({ album: await store.getAlbum(g.id) }, { headers: { 'Cache-Control': 'no-store' } });
 });
 
+// The sketch the studio shows the couple (Avira, §12קצז) and their answer to it (§12קצח): "מאשרים", or notes on its pages.
+// Only the couple's own link; the studio sees the page as they do, and nothing it presses there is sent.
+/** The answers are extra on the studio's screens: without them the album still opens. */
+const answersOrNone = (store: Store, id: string): Promise<SketchAnswer[]> =>
+  store.sketchAnswers(id).catch((e) => {
+    console.error('[films] sketch answers failed:', (e as Error).message);
+    return [];
+  });
+
+route('GET', '/api/watch/:id/album/sketch', async ({ request, env, store, params, url }) => {
+  const { g, access } = await albumGallery(request, env, store, params.id, url);
+  if (isExpired(g) && !access.studio) throw new HttpError(410, 'הגלריה נסגרה');
+  const album = await store.getAlbum(g.id);
+  if (album?.status !== 'submitted') return json({ album: null }, { headers: { 'Cache-Control': 'no-store' } });
+  return json({ album, answers: await store.sketchAnswers(g.id), studio: access.studio }, { headers: { 'Cache-Control': 'no-store' } });
+});
+
+route('POST', '/api/watch/:id/album/sketch', async ({ request, env, store, params, url }) => {
+  const { g, access } = await albumGallery(request, env, store, params.id, url);
+  if (access.studio) throw new HttpError(403, 'זו תצוגה של הסטודיו. האישור וההערות נשלחים רק מהקישור של הזוג.');
+  if (isExpired(g)) throw new HttpError(410, 'הגלריה נסגרה');
+  await rateLimit(store, `sketch:${g.id}:${clientIp(request)}`, 30, 'יותר מדי שליחות בזמן קצר. נסו שוב בעוד כמה דקות.');
+  const input = await limitedBody<{ approve?: unknown; notes?: unknown; rev?: unknown }>(request, 200_000);
+  const album = await store.getAlbum(g.id);
+  if (album?.status !== 'submitted') throw new HttpError(409, 'הסקיצה נפתחה עכשיו לשינויים. נעדכן אתכם כשהיא תהיה מוכנה.', 'sketch_closed');
+  const approved = input.approve === true;
+  const notes = approved ? [] : cleanNotes(input.notes, album);
+  if (!approved && !notes.length) throw new HttpError(400, 'לא נכתבה אף הערה');
+  const answers = await store.sketchAnswers(g.id);
+  // They approve what they saw, never a copy the studio changed a moment ago.
+  if (approved && revOf(input.rev) !== (album.rev ?? 0)) throw new HttpError(409, 'הסקיצה עודכנה עכשיו. עברו עליה שוב, ואז אשרו.', 'sketch_changed', { album, answers });
+  // A second press, or the partner's phone: already approved.
+  if (approved && sketchState(album, answers).approvedAt) return json({ album, answers });
+  const answer: SketchAnswer = { at: new Date().toISOString(), approved, notes, rev: album.rev ?? 0 };
+  await store.addSketchAnswer(g.tenantId, g.id, answer);
+  // The studio's bell; their answer is saved also when it cannot ring.
+  try {
+    const order = (await orderStateOrNull(store, g.id))?.order;
+    await store.notifyStudio(g.tenantId, {
+      type: approved ? 'album_sketch_approved' : 'album_sketch_notes',
+      title: approved ? `✅ ${g.coupleName} אישרו את הסקיצה של האלבום` : `✏️ ${g.coupleName} כתבו ${notes.length === 1 ? 'הערה' : `${notes.length} הערות`} על הסקיצה`,
+      body: approved ? `${album.spreads.length} דפים. אפשר להמשיך להזמנה.` : notes.map((n) => `${pageLabel(n.page)}: ${n.text}`).join('\n').slice(0, 1000),
+      ...(order ? { albumOrderId: order.id } : {}),
+    });
+  } catch (e) {
+    console.error('[films] sketch notification failed:', (e as Error).message);
+  }
+  return json({ album, answers: [...answers, answer] });
+});
+
 // "עריכת הסקיצה" (Avira, §12קעז): the studio changes an album the couple already sent, as it is — no reopening, no
 // second send, the order and its price stay. Only with the studio's preview token (or its cookie); also after the
 // gallery closed, while its photos are still kept.
 route('GET', '/api/watch/:id/album/studio', async ({ request, env, store, params, url }) => {
   const { g, access } = await albumGallery(request, env, store, params.id, url);
   if (!access.studio) throw new HttpError(403, STUDIO_ALBUM_WORDS);
-  const [album, state, guide, doc] = await Promise.all([store.getAlbum(g.id), orderStateOrNull(store, g.id), albumGuideOf(store, g), photoDoc(store, g)]);
+  const [album, state, guide, doc, answers] = await Promise.all([store.getAlbum(g.id), orderStateOrNull(store, g.id), albumGuideOf(store, g), photoDoc(store, g), answersOrNone(store, g.id)]);
   if (!album) throw new HttpError(404, 'לזוג עוד אין אלבום.');
   if (!doc?.data.items.length) throw new HttpError(410, 'התמונות של הגלריה כבר נמחקו, ולכן אי אפשר לערוך את האלבום.');
   if (album.status !== 'submitted') throw albumOpenAtCouple(album);
   return json(
-    { album, ordering: state ? orderingOf(state) : null, ...(guide ? { guide } : {}), photos: publicPhotos(params.id, doc.data), coupleName: g.coupleName, date: g.date ?? '' },
+    { album, answers, ordering: state ? orderingOf(state) : null, ...(guide ? { guide } : {}), photos: publicPhotos(params.id, doc.data), coupleName: g.coupleName, date: g.date ?? '' },
     { headers: { 'Cache-Control': 'no-store' } },
   );
 });
@@ -1751,7 +1802,8 @@ route('POST', '/api/watch/:id/layouts', async ({ request, env, store, params, ur
 
 route('GET', '/api/admin/galleries/:id/album', async ({ request, env, store, params, url }) => {
   const { g } = await ownedPhotoGallery(request, store, params.id);
-  const [album, state, copy] = await Promise.all([store.getAlbum(g.id), store.albumOrderState(g.id), store.getPrintAlbum(g.id)]);
+  const [album, state, copy, answers] = await Promise.all([store.getAlbum(g.id), store.albumOrderState(g.id), store.getPrintAlbum(g.id), answersOrNone(store, g.id)]);
+  const sketch = album?.status === 'submitted' ? sketchState(album, answers) : null;
   const link = state.order ? await orderLink(stateSecret(env), hubUrl(env, url), g.id, state) : null;
   const order = state.order
     ? { id: state.order.id, workflowStatus: state.order.workflowStatus, paymentStatus: state.order.paymentStatus, spreads: state.order.spreads ?? null, coupleLink: link && 'url' in link ? link.url : '' }
@@ -1760,7 +1812,7 @@ route('GET', '/api/admin/galleries/:id/album', async ({ request, env, store, par
   const orderMissing = Boolean(album?.status === 'submitted' && state.crm && !state.order);
   // P55: what the print shop gets (the copy as sent) and why it is paused; 'pages_changed' → the hub's 'אישור מספר הדפים'.
   const print = { sentSpreads: copy?.album?.spreads.length ?? null, paused: printBlock(copy, state) };
-  return json({ album, summary: albumSummary(album, orderingOf(state)), order, print, ...(orderMissing ? { orderMissing } : {}) });
+  return json({ album, summary: albumSummary(album, orderingOf(state)), order, print, sketch, ...(orderMissing ? { orderMissing } : {}) });
 });
 
 // "להתחיל מחדש" (Avira, §12קעו): an album built chapter by chapter goes back to its start, the opening's empty page. The

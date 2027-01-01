@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { BookOpen, Copy, ExternalLink, Link2, Pencil, Printer, RefreshCw } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import SketchAnswer from "./SketchAnswer";
 import { useAuth } from "@/lib/SupabaseAuthContext";
 import { isAdmin } from "@/lib/permissions";
 import { coupleLink, copyText, filmsApi, filmsConfigured } from "@/lib/filmsApi";
@@ -49,7 +50,7 @@ export default function DesignedAlbumCard({ order, onCoupleLink, onChanged }) {
         const failed = failureOf(results);
         if (failed) return setInfo({ failed });
         const [g, a] = results.map((r) => r.value);
-        setInfo({ previewToken: g?.previewToken || "", summary: a?.summary, coupleLink: a?.order?.coupleLink || "", print: a?.print || null, orderSpreads: a?.order?.spreads ?? null });
+        setInfo({ previewToken: g?.previewToken || "", summary: a?.summary, coupleLink: a?.order?.coupleLink || "", print: a?.print || null, sketch: a?.sketch || null, orderSpreads: a?.order?.spreads ?? null });
       });
     return () => {
       cancelled = true;
@@ -111,6 +112,7 @@ export default function DesignedAlbumCard({ order, onCoupleLink, onChanged }) {
           </div>
         ) : (
           <>
+          <SketchAnswer sketch={info.sketch} />
           {info.print?.paused === "pages_changed" && (
             <div className="rounded-lg border border-amber-800 bg-amber-950/30 p-3 space-y-2" data-testid="designed-pages-changed">
               <p className="text-amber-300">
@@ -125,7 +127,7 @@ export default function DesignedAlbumCard({ order, onCoupleLink, onChanged }) {
             <p className="text-amber-300" data-testid="designed-album-open">האלבום פתוח לעריכה אצל הזוג: קישור בית הדפוס מושהה עד שישלחו אותו שוב.</p>
           )}
           <div className="flex flex-wrap gap-2">
-            {/* A page with the sent pages only, to show the couple: no editing, no order, no prices (§12קצז). */}
+            {/* A page with the sent pages only, to show the couple: they approve or write notes; no editing, no order, no prices (§12קצז, §12קצח). */}
             {info.summary?.status === "submitted" && (
               <Button
                 className="bg-brand-400 hover:bg-brand-500 text-brand-fg"

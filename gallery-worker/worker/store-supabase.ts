@@ -1,5 +1,6 @@
 // Store backed by the StudioOS Supabase database, called over its REST API with
 // the service role (RLS bypassed). Every query is scoped by tenant_id explicitly.
+import type { SketchAnswer } from '../shared/sketch';
 import type { Album, AlbumTemplate } from '../shared/album';
 import { defaultFilmsStudio, GALLERY_LIST_FIELDS, MIT4MIT_TAKEN, type AlbumGuardState, type AuditEntry, type BlockedTrash, KEYS_PER_DELETE, LIST_NAME_TAKEN, SLUG_CHANGES_LIMIT, SLUG_INVALID, SLUG_RESERVED, SLUG_TAKEN, type Access, type GalleriesSummary, type GalleryOption, type AlbumOrderState, type AlbumDesignBank, type AlbumPortalOrder, type AlbumExpect, type AlbumWrite, type PrintAlbum, type CleanupRun, type CountedEvent, type DropboxImpact, type FilmCheckGallery, type StudioMail, type FaceChunkRead, type FaceCleanupCandidate, type FacePlan, type FaceSearchRole, type FaceSwap, type FacesMeta, type FilmsStudio, type GalleryFields, type GalleryGuard, type GalleryScope, type PatchedPhotos, type PhotoDiff, type PhotoItemRead, type PhotoList, type Store, type StudioUser, type TenantInfo, type TermsAccept, type TermsSummary } from './store';
 import type { Film, Gallery, Lead, MusicTrack, PhotoData, PhotoItem, Review, StudioPage } from './types';
@@ -880,8 +881,17 @@ export class SupabaseStore implements Store {
     return n;
   }
 
-  async notifyStudio(tenantId: string, n: { type: string; title: string; body: string }): Promise<void> {
-    await this.write('/rest/v1/notifications', 'POST', { tenant_id: tenantId, type: n.type, title: n.title, body: n.body });
+  async notifyStudio(tenantId: string, n: { type: string; title: string; body: string; albumOrderId?: string }): Promise<void> {
+    await this.write('/rest/v1/notifications', 'POST', { tenant_id: tenantId, type: n.type, title: n.title, body: n.body, ...(n.albumOrderId ? { related_album_order_id: n.albumOrderId } : {}) });
+  }
+
+  async sketchAnswers(galleryId: string): Promise<SketchAnswer[]> {
+    const rows = await this.rows(`/rest/v1/films_sketch_answers?gallery_id=eq.${encodeURIComponent(galleryId)}&select=approved,notes,album_rev,created_at&order=created_at.desc&limit=100`);
+    return rows.reverse().map((r) => ({ at: new Date(String(r.created_at)).toISOString(), approved: r.approved === true, notes: (r.notes as SketchAnswer['notes']) ?? [], rev: Number(r.album_rev) }));
+  }
+
+  async addSketchAnswer(tenantId: string, galleryId: string, a: SketchAnswer): Promise<void> {
+    await this.write('/rest/v1/films_sketch_answers', 'POST', { tenant_id: tenantId, gallery_id: galleryId, approved: a.approved, notes: a.notes, album_rev: a.rev, created_at: a.at });
   }
 
   async queueDriveTasks(tasks: import('./driveTasks').DriveTaskInput[]): Promise<void> {

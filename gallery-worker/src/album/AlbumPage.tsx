@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
 import { adoptAlbum, canGuide, chosenCount, dropEmpty, freePages, heartsInOrder, makeGuide, startAlbum, type Guide } from '../../shared/album-guide';
+import type { SketchAnswer } from '../../shared/sketch';
 import { api, ApiError } from '../lib/api';
 import { formatDate } from '../lib/format';
 import type { WatchData } from '../watch/types';
@@ -50,6 +51,8 @@ export function AlbumPage() {
   const [advanced, setAdvanced] = useState(false);
   // "עריכת הסקיצה" (§12קעז): opened from the album's order in the hub (?edit=1), with the studio's preview token.
   const [editing] = useState(() => new URLSearchParams(window.location.search).get('edit') === '1');
+  // "עריכת הסקיצה": what the couple asked for on the sketch page (§12קצח).
+  const [answers, setAnswers] = useState<SketchAnswer[]>([]);
   const [closedOrder, setClosedOrder] = useState<string | null>(null);
   // When each photo was taken: the order of the editor's automatic album and of its pages (§12קצו).
   const [times, setTimes] = useState<Record<string, number>>({});
@@ -73,6 +76,7 @@ export function AlbumPage() {
           document.title = `${d.coupleName} · עריכת הסקיצה`;
           const g = r.album.guided ? guideFor(r, r.photos, d) : null;
           setData({ ...d, photos: r.photos });
+          setAnswers(r.answers ?? []);
           setFavs(new Set(d.favorites ?? []));
           setOrdering(r.ordering ?? null);
           setTimes(r.guide?.times ?? {});
@@ -244,7 +248,7 @@ export function AlbumPage() {
           window.scrollTo({ top: 0 });
         }}
         onReplaced={(a) => (editing && a.status !== 'submitted' ? opened() : !a.guided && setAlbum(a))}
-        studio={editing ? { coupleName: data.coupleName } : undefined}
+        studio={editing ? { coupleName: data.coupleName, answers } : undefined}
         look={look}
       />
     );
@@ -273,7 +277,7 @@ export function AlbumPage() {
       }
       ordering={ordering}
       onOrder={goToOrder}
-      studio={editing ? { onOpened: opened } : undefined}
+      studio={editing ? { onOpened: opened, answers } : undefined}
     />
   );
 }

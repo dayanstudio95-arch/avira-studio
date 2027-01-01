@@ -29,7 +29,9 @@ import {
 import { divideBefore, joinBefore, mostPages, nextLayout, roomFor, sendToNewPage, sendToPage, shiftOne, takeOut, type Moved } from '../../shared/album-auto';
 import { pagePhotos, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
+import type { SketchAnswer } from '../../shared/sketch';
 import { AutoBuild } from './AutoBuild';
+import { CoupleNotes } from './CoupleNotes';
 import { PageTray } from './PageTray';
 import { PAGES_FIXED_WORDS } from './parts';
 import type { PublicPhoto } from '../watch/types';
@@ -60,7 +62,7 @@ interface Props {
    * "עריכת הסקיצה" (Avira, §12קעז): the studio changes the album the couple sent. It stays sent, with the same number of
    * pages; `onOpened` = it is with the couple again meanwhile.
    */
-  studio?: { onOpened: () => void };
+  studio?: { onOpened: () => void; answers: SketchAnswer[] };
 }
 
 /** How long the editor waits after the last change before it saves (one save at a time — fix plan P57). */
@@ -730,6 +732,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
           )}
         </div>
       )}
+      {studio && <CoupleNotes album={album} answers={studio.answers} current={current} onOpen={goTo} />}
       {moving && (
         <div className="ae-moving" data-testid="moving-banner">
           בחרו משבצת יעד לתמונה (אפשר לעבור דף עם החצים או ברצועה למטה).

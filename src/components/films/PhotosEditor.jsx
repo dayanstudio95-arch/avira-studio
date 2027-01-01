@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import SketchAnswer from "@/components/albums/SketchAnswer";
 import { PublishTag } from "@/components/events/PublishLimit";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
@@ -1110,6 +1111,8 @@ function AlbumCard({ galleryId, albumUrl, sketchUrl, printUrl }) {
   const [order, setOrder] = useState(null);
   // A sent album whose order was not made (fix plan P57: the send failed half way; the couple's "להמשך ההזמנה" makes it).
   const [orderMissing, setOrderMissing] = useState(false);
+  // The couple's answer to the sketch (§12קצח).
+  const [sketch, setSketch] = useState(null);
   // Built chapter by chapter (0126): the studio may start it over.
   const [guided, setGuided] = useState(false);
   const [shopLink, setShopLink] = useState("");
@@ -1124,6 +1127,7 @@ function AlbumCard({ galleryId, albumUrl, sketchUrl, printUrl }) {
         setGuided(r.album?.guided === true);
         setOrder(r.order || null);
         setOrderMissing(Boolean(r.orderMissing));
+        setSketch(r.sketch || null);
       })
       .catch(() => setInfo(null));
     filmsApi("GET", `/api/admin/galleries/${galleryId}/print-link`)
@@ -1225,6 +1229,7 @@ function AlbumCard({ galleryId, albumUrl, sketchUrl, printUrl }) {
             )}
             {info.empty > 0 && <span className="text-gray-500">{info.empty} משבצות ריקות</span>}
           </div>
+          {info.status === "submitted" && <SketchAnswer sketch={sketch} />}
           {order && (
             <p className="text-sm text-gray-300" data-testid="album-order-line">
               כשהזוג שלח את האלבום נפתחה הזמנת אלבום, והם ממשיכים בה לבחירת מוצר, כריכה ותשלום.{" "}

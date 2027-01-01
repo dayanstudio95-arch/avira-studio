@@ -98,6 +98,12 @@ export default function NotificationBell() {
       navigate(`/StaffScheduling?tab=answers${notification.relatedLeadId ? `&leadId=${notification.relatedLeadId}` : ""}`);
       return;
     }
+    // The couple approved the album's sketch, or wrote notes on it: its order (§12קצח).
+    if (notification.type?.startsWith("album_sketch_") && notification.relatedAlbumOrderId) {
+      setOpen(false);
+      navigate(`/AlbumOrders/${notification.relatedAlbumOrderId}`);
+      return;
+    }
     if (notification.relatedLeadId) {
       setOpen(false);
       // Reuses the ?openLeadId= deep-link pattern already established by

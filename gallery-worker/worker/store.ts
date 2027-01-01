@@ -2,6 +2,7 @@
 //  - SupabaseStore (store-supabase.ts): the StudioOS database, via the service role.
 //  - MemoryStore  (store-memory.ts): in-memory, for unit tests and CLOUD_MOCK previews.
 // Everything else in the Worker talks to this interface only.
+import type { SketchAnswer } from '../shared/sketch';
 import type { Album, AlbumTemplate } from '../shared/album';
 import type { Design } from '../shared/design';
 import type { Env, Film, Gallery, Lead, MusicTrack, PhotoData, PhotoItem, Review, StudioPage } from './types';
@@ -478,7 +479,10 @@ export interface Store {
    */
   failures(key: string, windowSeconds: number, add: boolean): Promise<number>;
   /** A bell notification for the studio's managers in the hub. */
-  notifyStudio(tenantId: string, n: { type: string; title: string; body: string }): Promise<void>;
+  notifyStudio(tenantId: string, n: { type: string; title: string; body: string; albumOrderId?: string }): Promise<void>;
+  /** The couple's answers to the album's sketch, oldest first (Avira 0135, shared/sketch.ts). */
+  sketchAnswers(galleryId: string): Promise<SketchAnswer[]>;
+  addSketchAnswer(tenantId: string, galleryId: string, a: SketchAnswer): Promise<void>;
   /**
    * The couple finished choosing (Avira, 0099): gallery-choice-notify sends the album group on WhatsApp the link to
    * their photos and rings the studio's bell. Never throws; 'sent', 'skipped' (no group chosen, turned off) or 'failed'.

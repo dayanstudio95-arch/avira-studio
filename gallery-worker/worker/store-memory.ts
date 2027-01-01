@@ -1,5 +1,6 @@
 // In-memory Store for unit tests and CLOUD_MOCK previews. Sessions are fake:
 // a bearer token "test:<userId>:<tenantId>:<role>" signs in as that member.
+import type { SketchAnswer } from '../shared/sketch';
 import type { Album } from '../shared/album';
 import { summaryFrom } from './dashboard';
 import { extendedTo, kindOf } from './galleries';
@@ -963,7 +964,15 @@ export class MemoryStore implements Store {
   notices: { tenantId: string; type: string; title: string; body: string }[] = [];
   /** Test switch: the bell cannot be written (the database is unreachable). */
   failNotify = false;
-  async notifyStudio(tenantId: string, n: { type: string; title: string; body: string }) {
+  private answers = new Map<string, SketchAnswer[]>();
+  async sketchAnswers(galleryId: string) {
+    return structuredClone(this.answers.get(galleryId) ?? []);
+  }
+  async addSketchAnswer(_tenantId: string, galleryId: string, a: SketchAnswer) {
+    this.answers.set(galleryId, [...(this.answers.get(galleryId) ?? []), structuredClone(a)]);
+  }
+
+  async notifyStudio(tenantId: string, n: { type: string; title: string; body: string; albumOrderId?: string }) {
     this.calls++;
     if (this.failNotify) throw new Error('notifications unavailable');
     this.notices.push({ tenantId, ...n });

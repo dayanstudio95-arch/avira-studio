@@ -1,7 +1,7 @@
 // A page of the album over the whole screen (Avira, 2026-12-29, the owner's request; docs/FEATURES.md §12קפט): after the
 // album was sent its pages were only a grid of small ones. Arrows, keys and a swipe turn the pages, right to left like the
 // album; a double click (or two fingers) looks closer.
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { albumSize, type Album } from '../../shared/album';
 import { pagePhotos, type Guide } from '../../shared/album-guide';
 import { useDialog } from '../lib/dialog';
@@ -15,9 +15,11 @@ interface Props {
   page: number;
   onPage: (page: number) => void;
   onClose: () => void;
+  /** Under the page: the couple's note to it (the sketch page, §12קצח). */
+  note?: ReactNode;
 }
 
-export function PageViewer({ album, guide, base, page, onPage, onClose }: Props) {
+export function PageViewer({ album, guide, base, page, onPage, onClose, note }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const swipe = useRef<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
@@ -30,7 +32,7 @@ export function PageViewer({ album, guide, base, page, onPage, onClose }: Props)
   turn.current = go;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!onTop() || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!onTop() || e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'ArrowLeft') turn.current(1);
       if (e.key === 'ArrowRight') turn.current(-1);
     };
@@ -58,7 +60,7 @@ export function PageViewer({ album, guide, base, page, onPage, onClose }: Props)
       aria-label="דפי האלבום"
       tabIndex={-1}
       style={{ '--ar': size.widthCm / size.heightCm } as CSSProperties}
-      onTouchStart={(e) => (swipe.current = e.touches.length === 1 && !zoomed ? e.touches[0].clientX : null)}
+      onTouchStart={(e) => (swipe.current = e.touches.length === 1 && !zoomed && !(e.target instanceof HTMLTextAreaElement) ? e.touches[0].clientX : null)}
       onTouchEnd={(e) => {
         const from = swipe.current;
         swipe.current = null;
@@ -83,6 +85,7 @@ export function PageViewer({ album, guide, base, page, onPage, onClose }: Props)
           <SpreadView spread={spread} sizeKey={guide.size} ars={guide.ars} base={base} editable={false} sharp />
         </Sheet>
       </div>
+      {note && <div className="pv-note">{note}</div>}
       <footer className="pv-foot">
         <button type="button" className="ga-arrow" onClick={() => go(-1)} disabled={page === 0} aria-label="הדף הקודם" data-testid="pv-prev">
           ›

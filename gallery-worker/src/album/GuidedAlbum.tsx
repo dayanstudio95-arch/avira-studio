@@ -30,6 +30,8 @@ import {
 } from '../../shared/album-guide';
 import { AlbumBook, type TakenOff } from './AlbumBook';
 import { FramePhoto } from './FramePhoto';
+import type { SketchAnswer } from '../../shared/sketch';
+import { CoupleNotes } from './CoupleNotes';
 import { PageViewer } from './PageViewer';
 import { ChosenCount, FullAlbum, Heart, nextPageWords, Page, PAGES_FIXED_WORDS, pagesWord, photosWord, Sheet, shekel } from './parts';
 import { useAlbumDraft } from './useAlbumDraft';
@@ -54,7 +56,7 @@ interface Props {
   /** The album is another one now (another device replaced or sent it). */
   onReplaced: (album: Album) => void;
   /** "עריכת הסקיצה" (§12קעז): the studio changes the album the couple sent. Its pages stay as many as were ordered. */
-  studio?: { coupleName: string };
+  studio?: { coupleName: string; answers: SketchAnswer[] };
   /** From the gallery's "האלבום שלכם": straight to the album, at the page of this photo. */
   look?: string;
 }
@@ -376,6 +378,7 @@ export function GuidedAlbum({ galleryId, guide, base, initial, onFavorites, hear
 
       {!sent && !studio && <ClosingNote closes={closes} />}
       {studio && screen === 'album' && <StudioNote status={ordering?.status} />}
+      {studio && screen === 'album' && <CoupleNotes album={album} answers={studio.answers} current={page} onOpen={toPage} />}
       {(error || draft.error) && (
         <p className="ga-error" role="alert" data-testid="ga-error">
           {error || draft.error}
