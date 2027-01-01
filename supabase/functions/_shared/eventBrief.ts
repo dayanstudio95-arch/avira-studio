@@ -15,6 +15,17 @@ export function renderBriefTemplate(template: string, vars: Record<string, unkno
   return result;
 }
 
+// The couple asked not to publish (events.publish_limit, 0134; 2027-01-01): a line at the end of the crew's message,
+// whatever the studio's template says. The level only — what the couple wrote stays with the studio.
+export function withPublishLines(message: string, events: any[]): string {
+  const lines = (events || []).map((ev: any) => {
+    const level = ev?.publish_limit?.level;
+    const text = level === 'no' ? 'הזוג ביקש לא לפרסם: לא להעלות שום חומר מהאירוע.' : level === 'ask' ? 'לא להעלות חומרים מהאירוע בלי אישור של הסטודיו.' : '';
+    return text && `🚫 ${events.length > 1 && ev.couple_names ? `${ev.couple_names}: ` : ''}${text}`;
+  }).filter(Boolean);
+  return lines.length ? `${message}\n\n${lines.join('\n')}` : message;
+}
+
 // The event's lead: by source_lead_id / lead_id, else the same couple names, else the
 // same event date (the automation's original fallbacks, kept as they were).
 export async function findBriefLead(supabase: any, tenantId: string, event: any) {

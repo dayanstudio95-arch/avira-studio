@@ -43,7 +43,7 @@ import { runWhatsAppHousekeeping } from '../_shared/whatsappHousekeeping.ts';
 import { loadOptOutList, isOptedOut, OPTED_OUT_REASON, type OptOutList } from '../_shared/whatsappOptOut.ts';
 import { alertStuckMessages, purgeOldMedia } from '../_shared/whatsappStatus.ts';
 import { checkWhatsAppHealth } from '../_shared/whatsappHealth.ts';
-import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars } from '../_shared/eventBrief.ts';
+import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars, withPublishLines } from '../_shared/eventBrief.ts';
 import { sendPush } from '../_shared/webPush.ts';
 import { israelToday, renderStaffSchedule, staffSchedule } from '../_shared/staffSchedule.ts';
 import { isAlbumReminderCandidate, pickAlbumReminderTemplate } from '../_shared/albumReminder.ts';
@@ -371,7 +371,7 @@ async function runDailyEventBrief(supabase: any, tenantId: string, automation: a
 
     // The message itself: _shared/eventBrief.ts (shared with the panel's "שלח לצוות").
     const lead = await findBriefLead(supabase, tenantId, memberEvents[0]);
-    const finalMessage = renderTemplate(template, dailyBriefVars({ member, memberEvents, lead, allStaff: allStaff || [], dateStr: tomorrowStr }));
+    const finalMessage = withPublishLines(renderTemplate(template, dailyBriefVars({ member, memberEvents, lead, allStaff: allStaff || [], dateStr: tomorrowStr })), memberEvents);
 
     const logEntry = {
       automation_run_id: runId,

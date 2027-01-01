@@ -22,6 +22,7 @@ import { eventTeamRoleLabel } from "@/lib/staffRoles";
 import EventMobileCards from "./EventMobileCards";
 import MobileStaffAssignmentSheet from "./MobileStaffAssignmentSheet";
 import RequestedStaffBadges from "./RequestedStaffBadges";
+import { PublishTag } from "@/components/events/PublishLimit";
 import { sendCalendarInviteByName } from "@/lib/calendarInvites";
 import { calendarSyncOutcome, settledCounts } from "@/lib/actionOutcome";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
@@ -547,6 +548,7 @@ export default function EventsTableWithBulkDelete({ events, allEvents = null, is
                               <Badge className="bg-green-500/20 text-green-400 border-green-500/30 border w-fit text-[9px] font-medium px-1 py-0">✅ חתם</Badge>
                             )}
                             <RequestedStaffBadges event={event} staffMembers={staffMembers} compact />
+                            <PublishTag limit={event.publishLimit} />
                           </div>
                         </TableCell>
 

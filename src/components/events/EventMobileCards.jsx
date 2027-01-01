@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { MapPin, Users, Eye, DollarSign } from "lucide-react";
 import RequestedStaffBadges from "./RequestedStaffBadges";
+import { PublishTag } from "@/components/events/PublishLimit";
 
 const paymentLabels = {
   "Paid":         { label: "שולם",   cls: "bg-green-500/20 text-green-400 border-green-500/30" },
@@ -115,6 +116,7 @@ export default function EventMobileCards({ events, isLoading, onOpenDetail, onOp
               </div>
 
               <RequestedStaffBadges event={event} staffMembers={staffMembers} />
+              <PublishTag limit={event.publishLimit} />
 
               {slots?.afterTeam?.(event)}
 

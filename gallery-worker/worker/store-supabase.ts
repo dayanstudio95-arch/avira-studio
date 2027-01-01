@@ -943,15 +943,15 @@ export class SupabaseStore implements Store {
     await this.write('/rest/v1/rpc/photographer_page_seen', 'POST', { p_id: pageId }, 'return=minimal');
   }
 
-  async eventPhotographers(tenantId: string, eventIds: string[]): Promise<Record<string, string>> {
+  async pageEvents(tenantId: string, eventIds: string[]): Promise<Record<string, { photographer: string; limited: boolean }>> {
     const ids = [...new Set(eventIds)].filter((id) => /^[0-9a-f-]{36}$/i.test(id));
-    if (!ids.length) return {};
-    const rows = await this.rows(`/rest/v1/events?tenant_id=eq.${encodeURIComponent(tenantId)}&id=in.(${ids.join(',')})&select=id,team`);
-    const out: Record<string, string> = {};
-    for (const r of rows) {
-      const team = Array.isArray(r.team) ? (r.team as { role?: string; staffMemberName?: string }[]) : [];
-      const name = team.find((m) => m?.role === 'photographer1')?.staffMemberName;
-      if (name) out[String(r.id)] = String(name);
+    const out: Record<string, { photographer: string; limited: boolean }> = {};
+    for (let i = 0; i < ids.length; i += 100) {
+      const rows = await this.rows(`/rest/v1/events?tenant_id=eq.${encodeURIComponent(tenantId)}&id=in.(${ids.slice(i, i + 100).join(',')})&select=id,team,publish_limit`);
+      for (const r of rows) {
+        const team = Array.isArray(r.team) ? (r.team as { role?: string; staffMemberName?: string }[]) : [];
+        out[String(r.id)] = { photographer: String(team.find((m) => m?.role === 'photographer1')?.staffMemberName ?? ''), limited: r.publish_limit != null };
+      }
     }
     return out;
   }

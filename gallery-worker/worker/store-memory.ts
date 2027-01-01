@@ -998,7 +998,7 @@ export class MemoryStore implements Store {
   photographerPages = new Map<string, import('./photographerPage').PhotographerPage>();
   testimonials = new Map<string, import('./photographerPage').PhotographerTestimonial[]>();
   pageViews = new Map<string, number>();
-  eventTeams = new Map<string, { tenantId: string; photographer: string }>();
+  eventTeams = new Map<string, { tenantId: string; photographer: string; limited?: boolean }>();
   objects = new Map<string, { body: ArrayBuffer; type: string }>();
   async getPhotographerPage(token: string) {
     for (const p of this.photographerPages.values()) if (p.token === token) return structuredClone(p);
@@ -1010,11 +1010,11 @@ export class MemoryStore implements Store {
   async photographerPageSeen(pageId: string) {
     this.pageViews.set(pageId, (this.pageViews.get(pageId) ?? 0) + 1);
   }
-  async eventPhotographers(tenantId: string, eventIds: string[]) {
-    const out: Record<string, string> = {};
+  async pageEvents(tenantId: string, eventIds: string[]) {
+    const out: Record<string, { photographer: string; limited: boolean }> = {};
     for (const id of eventIds) {
       const e = this.eventTeams.get(id);
-      if (e && e.tenantId === tenantId && e.photographer) out[id] = e.photographer;
+      if (e && e.tenantId === tenantId) out[id] = { photographer: e.photographer, limited: e.limited === true };
     }
     return out;
   }

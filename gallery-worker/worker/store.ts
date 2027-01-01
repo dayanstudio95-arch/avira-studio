@@ -496,8 +496,8 @@ export interface Store {
   getPhotographerPage(token: string): Promise<import('./photographerPage').PhotographerPage | null>;
   photographerTestimonials(pageId: string): Promise<import('./photographerPage').PhotographerTestimonial[]>;
   photographerPageSeen(pageId: string): Promise<void>;
-  /** Each event's "צלם 1" (photographer1), by event id. */
-  eventPhotographers(tenantId: string, eventIds: string[]): Promise<Record<string, string>>;
+  /** For the photographers' pages: each event's "צלם 1" (photographer1), and whether the couple limited publishing (Avira 0134). */
+  pageEvents(tenantId: string, eventIds: string[]): Promise<Record<string, { photographer: string; limited: boolean }>>;
   /** A file from a private Storage bucket (the photographers' photos and screenshots), or null. */
   storageObject(bucket: string, path: string): Promise<{ body: ArrayBuffer; type: string } | null>;
   /**

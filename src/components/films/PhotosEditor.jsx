@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { PublishTag } from "@/components/events/PublishLimit";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -56,7 +57,7 @@ function Progress({ done, total, children, testId }) {
   );
 }
 
-export default function PhotosEditor({ galleryId, initialFolder = "", coupleName = "", coupleUrl = "", guestUrl = "", guestHiddenSets = [], eventId = null, date = "", sample = "" }) {
+export default function PhotosEditor({ galleryId, initialFolder = "", coupleName = "", coupleUrl = "", guestUrl = "", guestHiddenSets = [], eventId = null, date = "", sample = "", publishLimit = null }) {
   const [data, setData] = useState(null);
   // "העלאה מהמחשב לגוגל דרייב" or a link (Avira, 2026-11-03, 0109); with photos, the upload opens on a click.
   const [source, setSource] = useState("drive");
@@ -883,6 +884,7 @@ export default function PhotosEditor({ galleryId, initialFolder = "", coupleName
             העתקת שמות הקבצים (לאינסטגרם)
           </Button>
         )}
+        {view === "insta" && <PublishTag limit={publishLimit} className="mr-2" />}
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-gray-800/40 px-3 py-2 text-sm" data-testid="select-bar">
           <label className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 whitespace-nowrap ${mixedView ? "border-brand-400 text-brand-300 cursor-pointer" : "border-gray-700 text-gray-500 opacity-60"}`} title={mixedView ? "" : 'עובד בתצוגת "הכל" ובתיקיות מהקישור'}>
             <input type="checkbox" checked={hideSorted} disabled={!mixedView} onChange={(e) => toggleHideSorted(e.target.checked)} data-testid="hide-sorted" />

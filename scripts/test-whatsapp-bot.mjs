@@ -5460,5 +5460,22 @@ console.log('\n— PART 75: album group messages + list order —');
   check('several events, one person: only the couples who asked for him', rs.eventsAskingFor(joni, [ev([]), ev([], null)]).length, 1);
 }
 
+{
+  section('couples who asked not to publish (2027-01-01, 0134)');
+  const pl = await loadModule('src/lib/publishLimit.js', 'pl173');
+  check('what was saved is cleaned', [pl.cleanLimit(null), pl.cleanLimit({ level: 'x' }), pl.cleanLimit([]), pl.cleanLimit({ level: 'no', note: '  ' }), pl.cleanLimit({ level: 'ask', note: ' א ', other: 1 })],
+    [null, null, null, { level: 'no' }, { level: 'ask', note: 'א' }]);
+  check('the level changes and the note stays; "מותר" clears both', [pl.withChoice({ level: 'no', note: 'א' }, 'ask'), pl.withChoice(null, 'no'), pl.withChoice({ level: 'no', note: 'א' }, 'ok')],
+    [{ level: 'ask', note: 'א' }, { level: 'no' }, null]);
+  check('a star on such a gallery is answered with a warning; on any other, nothing', [!!pl.starWarning({ level: 'no' }), !!pl.starWarning({ level: 'ask' }), pl.starWarning(null)], [true, true, '']);
+  const eb = await loadModule('supabase/functions/_shared/eventBrief.ts', 'eb173');
+  const a = { couple_names: 'נועה ותומר', publish_limit: { level: 'no', note: 'סוד של הזוג' } };
+  const b = { couple_names: 'מאי וצח', publish_limit: { level: 'ask' } };
+  check('the crew message: a line at the end, without what the couple wrote', eb.withPublishLines('שלום', [a]), 'שלום\n\n🚫 הזוג ביקש לא לפרסם: לא להעלות שום חומר מהאירוע.');
+  check('two events that day: each by its couple; the one with no limit is not mentioned', eb.withPublishLines('שלום', [a, b, { couple_names: 'ג' }]),
+    'שלום\n\n🚫 נועה ותומר: הזוג ביקש לא לפרסם: לא להעלות שום חומר מהאירוע.\n🚫 מאי וצח: לא להעלות חומרים מהאירוע בלי אישור של הסטודיו.');
+  check('nobody limited: the message word for word', [eb.withPublishLines('שלום', [{ couple_names: 'ג' }]), eb.withPublishLines('שלום', [{ publish_limit: null }])], ['שלום', 'שלום']);
+}
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILED`);
 process.exit(failures === 0 ? 0 : 1);

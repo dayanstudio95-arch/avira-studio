@@ -18,7 +18,7 @@ import { createUserClient, createServiceRoleClient, getRequestUser } from '../_s
 import { getCallerProfile, isAdmin } from '../_shared/permissions.ts';
 import { sendWhatsApp } from '../_shared/whatsapp.ts';
 import { getJerusalemTodayDateStr, sentTodayAt } from '../_shared/automationGuards.ts';
-import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars, renderBriefTemplate, adjustTomorrowWording } from '../_shared/eventBrief.ts';
+import { DAILY_BRIEF_DEFAULT_TEMPLATE, findBriefLead, dailyBriefVars, renderBriefTemplate, adjustTomorrowWording, withPublishLines } from '../_shared/eventBrief.ts';
 
 const SLOT_LABELS: Record<string, string> = {
   photographer1: 'צלם 1',
@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
       const phone = String(staff?.phone_number || '').trim();
       const problem = !staff ? 'לא ברשימת הצוות' : phone.length <= 3 ? 'אין טלפון' : null;
       const message = staff
-        ? renderBriefTemplate(template, dailyBriefVars({ member: staff, memberEvents: [event], lead, allStaff: allStaff || [], dateStr: eventDate }))
+        ? withPublishLines(renderBriefTemplate(template, dailyBriefVars({ member: staff, memberEvents: [event], lead, allStaff: allStaff || [], dateStr: eventDate })), [event])
         : '';
       const already = !problem && automation ? await sentTodayAt(service, automation.id, phone) : null;
       recipients.push({ staffId: staff?.id || null, name, slots, phone: problem ? null : phone, message, problem, sentTodayAt: already });

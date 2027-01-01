@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { PublishTag } from "@/components/events/PublishLimit";
 import { contractViewInfo } from "@/lib/contractViews";
 import { useLocation } from "react-router-dom";
 import { base44 } from "@/api/base44Client";
@@ -726,6 +727,7 @@ export default function Leads() {
                           <button onClick={() => setSelectedLead(lead)} className="text-blue-400 hover:text-blue-300 font-semibold underline text-right block">
                             {lead.coupleNames}
                           </button>
+                          <PublishTag limit={lead.publishLimit} className="mt-1" />
                         </td>
                         <td className="px-2 py-2 text-gray-300 text-center whitespace-nowrap">{lead.phoneNumber || "—"}</td>
                         <td className="px-2 py-2 text-gray-300 text-center max-w-[90px] truncate">{lead.venueName || "—"}</td>
@@ -838,6 +840,7 @@ export default function Leads() {
                         <button onClick={() => setSelectedLead(lead)} className="font-bold text-blue-400 text-lg hover:text-blue-300 underline">
                           {lead.coupleNames}
                          </button>
+                        <PublishTag limit={lead.publishLimit} />
                         <div className="text-gray-400 text-sm">{lead.phoneNumber}</div>
                       </div>
                       <select

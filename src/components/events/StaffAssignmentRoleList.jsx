@@ -7,6 +7,7 @@ import { StaffPickerCell } from "./EventsTableWithBulkDelete";
 import SameDayEventsCard from "./SameDayEventsCard";
 import MoveCrewDialog from "./MoveCrewDialog";
 import RequestedStaffBox from "./RequestedStaffBox";
+import PublishLimitBox from "./PublishLimit";
 import { sameDayOthers } from "@/lib/sameDayCrew";
 
 // Shared per-role staff-assignment list -- 5 fixed role slots (photographer1/2,
@@ -121,6 +122,7 @@ export default function StaffAssignmentRoleList({ event, staffMembers, events, o
     <div className="space-y-3">
       {/* who the couple asked for, marked and checked against the team (2027-01-01) */}
       <RequestedStaffBox eventId={liveEvent.id} team={liveEvent.team || []} staffMembers={staffMembers} onSaved={() => onRefresh?.()} />
+      <PublishLimitBox eventId={liveEvent.id} onSaved={() => onRefresh?.()} />
       {roles.map((r) => {
         // Matched by team[].role, the exact same predicate StaffPickerCell uses,
         // so removing "צלם 1" can never also drop the same person from "צלם 2".

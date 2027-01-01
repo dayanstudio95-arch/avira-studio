@@ -38,6 +38,7 @@ import { confirmDialog } from "@/components/ui/confirm-dialog";
 import ScheduleSendDialog from "./ScheduleSendDialog";
 import { scheduleRecipients } from "@/lib/scheduleRecipients";
 import RequestedStaffBox from "@/components/events/RequestedStaffBox";
+import PublishLimitBox from "@/components/events/PublishLimit";
 
 export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMembers, onLeadUpdated, onEventUpdated, onStaffMembersChanged }) {
   // Hard stop: if event.sourceLeadId points to a different lead, discard the event entirely
@@ -123,13 +124,22 @@ export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMe
       : `${baseUrl}/questionnaire`;
   };
 
-  // "הזוג ביקש" saves on every click. Some hosts close the panel when told something changed, so they are told only
+  // "הזוג ביקש" and "פרסום התמונות" save by themselves. Some hosts close the panel when told something changed, so they are told only
   // when it closes.
   const requestsChanged = useRef(false);
+  const openNow = useRef(isOpen);
+  openNow.current = isOpen;
+  const tellHost = () => (safeEvent?.id ? onEventUpdated : onLeadUpdated)?.();
+  // A save that ends after the panel was closed (typed and closed at once) tells them then.
+  const markChanged = () => {
+    if (openNow.current) requestsChanged.current = true;
+    else tellHost();
+  };
   const closePanel = () => {
+    openNow.current = false;
     if (requestsChanged.current) {
       requestsChanged.current = false;
-      (safeEvent?.id ? onEventUpdated : onLeadUpdated)?.();
+      tellHost();
     }
     onClose?.();
   };
@@ -1142,8 +1152,10 @@ export default function UnifiedSidePanel({ isOpen, onClose, lead, event, staffMe
               leadId={lead?.id || null}
               team={safeEvent ? team : null}
               staffMembers={staffMembers}
-              onSaved={() => { requestsChanged.current = true; }}
+              onSaved={markChanged}
             />
+            {/* whether their photos may be published (2027-01-01) */}
+            <PublishLimitBox eventId={safeEvent?.id || null} leadId={lead?.id || null} onSaved={markChanged} />
 
             {/* הערות */}
             <div>

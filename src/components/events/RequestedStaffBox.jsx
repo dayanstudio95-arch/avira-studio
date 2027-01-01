@@ -1,9 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, Check, Heart, X } from "lucide-react";
-import { toast } from "sonner";
 import { base44 } from "@/api/base44Client";
 import { REQUEST_LEVELS, cleanRequests, levelLabel, removeRequest, requestChoices, requestFor, requestStatus, setRequestLevel, toggleRequest } from "@/lib/requestedStaff";
 import { eventTeamRoleLabel } from "@/lib/staffRoles";
+import { useCoupleMark } from "./useCoupleMark";
 
 // Marking who the couple asked for (2027-01-01): a name = a click, and "חייב" / "אם אפשר" beside each one marked.
 // Only the fields — the saving is RequestedStaffBox below, or the lead form's own "שמור".
@@ -79,36 +79,11 @@ export function RequestedStaffFields({ value, onChange, staffMembers, team = nul
   );
 }
 
-// The box of one couple, saved on every click: on the event when there is one, else on the lead (the database keeps the
-// two equal, 0133). It reads the row itself — the screens that host it hold copies from when they were opened.
+// The box of one couple, saved on every click (useCoupleMark).
 export default function RequestedStaffBox({ eventId = null, leadId = null, team = null, staffMembers, onSaved }) {
-  const [value, setValue] = useState(null); // null = not read yet: nothing can be marked over an answer we don't know
-  const [failed, setFailed] = useState(false);
+  const { ready, failed, value, change } = useCoupleMark({ eventId, leadId, field: "requestedStaff", column: "requested_staff", clean: cleanRequests, onSaved });
   const [ownStaff, setOwnStaff] = useState([]);
-  const chain = useRef(Promise.resolve());
-  const saved = useRef([]);
-  const wanted = useRef(null);
-  const rowKey = useRef("");
-
-  const entity = eventId ? base44.entities.Event : base44.entities.Lead;
   const id = eventId || leadId;
-
-  useEffect(() => {
-    setValue(null);
-    setFailed(false);
-    rowKey.current = id || "";
-    if (!id) return;
-    let mounted = true;
-    entity.filter({ id }, undefined, 1, "id, requested_staff")
-      .then((rows) => {
-        if (!mounted) return;
-        saved.current = cleanRequests(rows?.[0]?.requestedStaff);
-        setValue(saved.current);
-      })
-      .catch(() => { if (mounted) setFailed(true); });
-    return () => { mounted = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
 
   const needStaff = !staffMembers?.length;
   useEffect(() => {
@@ -118,35 +93,16 @@ export default function RequestedStaffBox({ eventId = null, leadId = null, team 
     return () => { mounted = false; };
   }, [needStaff]);
 
-  // Shown at once; saved one after another, and only the newest of several quick clicks.
-  const change = (next) => {
-    const forId = id;
-    setValue(next);
-    wanted.current = next;
-    chain.current = chain.current.then(async () => {
-      if (wanted.current !== next) return;
-      try {
-        await entity.update(forId, { requestedStaff: next });
-        if (rowKey.current === forId) saved.current = next;
-        if (wanted.current === next) onSaved?.(next);
-      } catch (e) {
-        console.error("saving the couple's request failed:", e);
-        if (wanted.current === next && rowKey.current === forId) setValue(saved.current);
-        toast.error("הסימון לא נשמר", { description: e?.message });
-      }
-    });
-  };
-
   if (!id) return null;
   return (
     <div className="rounded-lg border border-pink-500/30 bg-pink-500/[0.05] p-3" data-testid="requested-box">
       <div className="mb-2 flex items-center gap-1.5 text-sm font-semibold text-pink-100">
         <Heart className="h-4 w-4" aria-hidden="true" /> הזוג ביקש
-        {value && !value.length && <span className="text-xs font-normal text-gray-400">· אף אחד במיוחד</span>}
+        {ready && !value.length && <span className="text-xs font-normal text-gray-400">· אף אחד במיוחד</span>}
       </div>
       {failed ? (
         <div className="text-xs text-red-300">הסימון לא נטען. סגרו ופתחו שוב.</div>
-      ) : value === null ? (
+      ) : !ready ? (
         <div className="text-xs text-gray-500">טוען…</div>
       ) : (
         <RequestedStaffFields value={value} onChange={change} staffMembers={needStaff ? ownStaff : staffMembers} team={team} />

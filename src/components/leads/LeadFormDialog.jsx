@@ -18,6 +18,8 @@ import { applyLeadTemplateVariables } from "@/lib/leadMessages";
 import { confirmDialog } from "@/components/ui/confirm-dialog";
 import { RequestedStaffFields } from "@/components/events/RequestedStaffBox";
 import { cleanRequests } from "@/lib/requestedStaff";
+import { PublishLimitFields } from "@/components/events/PublishLimit";
+import { cleanLimit } from "@/lib/publishLimit";
 
 // ששת הערכים שה-CHECK ב-0001_init.sql:106 מתיר. 'חוזה' נכתב ע"י sign-lead-public
 // בכל חתימה ציבורית — בלעדיו ה-Select נשאר ריק בעריכת ליד חתום.
@@ -49,16 +51,24 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
   // when changed here. null = an existing lead whose answer is not read yet; nothing can be marked over it.
   const [requested, setRequested] = useState([]);
   const [requestedEdited, setRequestedEdited] = useState(false);
+  const [publish, setPublish] = useState(null); // the limit on publishing (0134); shown once `requested` is read
+  const [publishEdited, setPublishEdited] = useState(false);
   const [staffMembers, setStaffMembers] = useState([]);
   useEffect(() => {
     if (!isOpen) return;
     let mounted = true;
     setRequestedEdited(false);
+    setPublishEdited(false);
+    setPublish(null);
     setRequested(lead?.id ? null : []);
     base44.entities.StaffMember.list().then((rows) => { if (mounted) setStaffMembers(rows || []); }).catch(() => {});
     if (lead?.id) {
-      base44.entities.Lead.filter({ id: lead.id }, undefined, 1, "id, requested_staff")
-        .then((rows) => { if (mounted) setRequested(cleanRequests(rows?.[0]?.requestedStaff)); })
+      base44.entities.Lead.filter({ id: lead.id }, undefined, 1, "id, requested_staff, publish_limit")
+        .then((rows) => {
+          if (!mounted) return;
+          setPublish(cleanLimit(rows?.[0]?.publishLimit));
+          setRequested(cleanRequests(rows?.[0]?.requestedStaff));
+        })
         .catch(() => {});
     }
     return () => { mounted = false; };
@@ -256,6 +266,7 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
         contractTerms: form.contractTerms || DEFAULT_CONTRACT_TERMS,
         packageDetails: form.packageDetails || undefined,
         ...(requestedEdited ? { requestedStaff: requested } : {}),
+        ...(publishEdited ? { publishLimit: publish } : {}),
       };
 
       if (lead) {
@@ -534,6 +545,15 @@ export default function LeadFormDialog({ isOpen, onClose, lead, initialValues, p
               <Label className="text-gray-300">הזוג ביקש צלם מסוים?</Label>
               <div className="mt-1.5">
                 <RequestedStaffFields value={requested} onChange={(next) => { setRequested(next); setRequestedEdited(true); }} staffMembers={staffMembers} />
+              </div>
+            </div>
+          )}
+
+          {requested && (
+            <div data-testid="lead-publish">
+              <Label className="text-gray-300">מותר לפרסם את התמונות?</Label>
+              <div className="mt-1.5">
+                <PublishLimitFields key={lead?.id || "new"} value={publish} onChange={(next) => { setPublish(next); setPublishEdited(true); }} />
               </div>
             </div>
           )}

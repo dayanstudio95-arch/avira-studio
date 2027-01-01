@@ -65,6 +65,26 @@ describe("the photographer's page", () => {
     expect(store.pageViews.get(page.id)).toBe(1);
   });
 
+  it('a couple who asked not to publish is never on it, starred or opened whole, nor their photos (0134)', async () => {
+    const { store, gallery, page, token, call } = await setup();
+    const ev = (n: number) => `${n}1111111-1111-4111-8111-111111111111`;
+    store.eventTeams.set(ev(1), { tenantId: page.tenantId, photographer: 'יריב' });
+    store.eventTeams.set(ev(2), { tenantId: page.tenantId, photographer: 'יריב' });
+    await gallery({ studioFavorite: true, photographer: 'יריב', eventId: ev(1) });
+    const second = await gallery({ studioFavorite: true, eventId: ev(2) });
+    page.fullGalleries.push(second.id);
+    const list = async () => ((await (await call(`/api/photographer/${token}`)).json()) as { weddings: { ref: string; names: string }[] }).weddings;
+    const before = await list();
+    expect(before.map((w) => w.names)).toEqual(['זוג2 & בת2', 'זוג1 & בת1']);
+    const ref = before[0].ref;
+    expect((await call(`/api/photographer/${token}/w/${ref}`)).status).toBe(200);
+    store.eventTeams.get(ev(2))!.limited = true;
+    expect((await list()).map((w) => w.names)).toEqual(['זוג1 & בת1']);
+    expect((await call(`/api/photographer/${token}/w/${ref}`)).status).toBe(404);
+    store.eventTeams.get(ev(1))!.limited = true;
+    expect(await list()).toEqual([]);
+  });
+
   it('a wedding shows its teaser; opened whole: every photo the guests may see; only those photos, in preview sizes', async () => {
     const { gallery, page, token, call } = await setup();
     const g = await gallery({ studioFavorite: true, photographer: 'יריב', guestHiddenSets: ['ready'] });

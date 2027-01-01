@@ -173,10 +173,10 @@ export function NewSample({ photographer, onMade, onClose }) {
 }
 
 /** A wedding of the list: shown on the page or not, and its photos opened beside the list by a click on its name. */
-export function WeddingName({ g, shown, active, onOpen, onToggle, toggleId, details }) {
+export function WeddingName({ g, shown, held = false, active, onOpen, onToggle, toggleId, details }) {
   return (
     <div className="flex min-w-0 flex-1 basis-40 items-center gap-2 text-sm text-gray-200">
-      <input type="checkbox" checked={shown} onChange={onToggle} aria-label={`${g.coupleName} מוצגת בדף`} title="מוצגת בדף" data-testid={toggleId} />
+      <input type="checkbox" checked={shown} disabled={held} onChange={onToggle} aria-label={`${g.coupleName} מוצגת בדף`} title={held ? "לא מוצגת: כך ביקש הזוג. משנים באירוע, ב״פרסום התמונות״" : "מוצגת בדף"} data-testid={toggleId} />
       <button type="button" onClick={onOpen} aria-pressed={active} className="flex min-w-0 flex-1 items-center gap-2 rounded text-right hover:text-white" title="פתיחת התמונות" data-testid="wedding-open">
         {g.thumb ? (
           <img src={FILMS_BASE_URL + g.thumb} alt="" loading="lazy" className="h-9 w-12 shrink-0 rounded object-cover" />

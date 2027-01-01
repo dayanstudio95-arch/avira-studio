@@ -20,6 +20,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { cleanPhone, phoneProblem } from "@/lib/couplePhone";
+import { PublishTag } from "@/components/events/PublishLimit";
+import { starWarning } from "@/lib/publishLimit";
 import { eventsInfo, mainPhotographer, sendGalleryToCouple } from "@/lib/gallerySend";
 import { galleryAlert } from "@/lib/galleryUploads";
 import { syncFolderColors } from "@/lib/driveUpload";
@@ -369,9 +371,11 @@ export default function FilmsGalleries() {
   // The studio's star (Avira, 0100).
   const toggleStar = async (g) => {
     const on = !g.studioFavorite;
+    const warning = on && kindOf(g) === "photos" ? starWarning(infoByEvent[g.eventId]?.publishLimit) : "";
     setList((l) => l?.map((x) => (x.id === g.id ? { ...x, studioFavorite: on } : x)) ?? l);
     try {
       await filmsApi("PUT", `/api/admin/galleries/${g.id}`, { studioFavorite: on });
+      if (warning) toast.warning(warning);
     } catch (e) {
       setList((l) => l?.map((x) => (x.id === g.id ? { ...x, studioFavorite: !on } : x)) ?? l);
       toast.error(e.message);
@@ -798,6 +802,7 @@ export default function FilmsGalleries() {
                     <Link to={galleryPath(g)} className="block font-semibold text-white hover:text-brand-400 truncate">
                       {g.coupleName}
                     </Link>
+                    <PublishTag limit={infoByEvent[g.eventId]?.publishLimit} />
                     {alert && <div className="text-xs text-rose-400" data-testid="row-alert">{alert}</div>}
                     <div className="text-xs text-gray-400 truncate">
                       {kindOf(g) === "photos" ? `${(g.photoCount || 0).toLocaleString("he-IL")} תמונות` : `${g.films.length} סרטים`}
@@ -915,6 +920,7 @@ export default function FilmsGalleries() {
                                 {g.coupleName}
                               </Link>
                               {g.studioName && <div className="text-xs text-gray-500">{g.studioName}</div>}
+                              <PublishTag limit={infoByEvent[g.eventId]?.publishLimit} />
                               {alert && <div className="text-xs font-normal text-rose-400" data-testid="row-alert">{alert}</div>}
                             </div>
                           </div>

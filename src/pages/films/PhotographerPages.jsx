@@ -8,6 +8,8 @@ import { useAuth } from "@/lib/SupabaseAuthContext";
 import { copyText, filmsApi, filmsConfigured, FILMS_BASE_URL } from "@/lib/filmsApi";
 import { readAllGalleries } from "@/lib/filmsBatch";
 import { eventsInfo } from "@/lib/gallerySend";
+import { cleanLimit } from "@/lib/publishLimit";
+import { PublishTag } from "@/components/events/PublishLimit";
 import { generateRawToken } from "@/lib/albumTokens";
 import { compressImageForThumb } from "@/lib/imageCompress";
 import { formatDateShort } from "@/lib/dates";
@@ -192,7 +194,7 @@ export default function PhotographerPages() {
             onWedding={(id) => go({ page: page.id, wedding: id })}
             tenantId={tenant?.id}
             testimonials={testimonials.filter((t) => t.page_id === page.id)}
-            weddings={galleries.filter((g) => g.studioFavorite && same(g.photographer || byEvent[g.eventId]?.photographer, page.staff_name))}
+            weddings={galleries.filter((g) => g.studioFavorite && same(g.photographer || byEvent[g.eventId]?.photographer, page.staff_name)).map((g) => ({ ...g, publishLimit: cleanLimit(byEvent[g.eventId]?.publishLimit) }))}
             samples={samples.filter((g) => same(g.photographer, page.staff_name))}
             jobs={jobs}
             onGallery={onGallery}
@@ -461,7 +463,9 @@ function PageCard({ page, open, weddingId, onWedding, tenantId, testimonials, we
             ) : (
               <WeddingOrderList page={page} weddings={onPageList} selectedId={selected?.id} onSaved={(wedding_order) => onPage({ ...pageNow.current, wedding_order })}>
                 {(g) => {
-                  const shown = !(page.hidden_galleries || []).includes(g.id);
+                  // A couple who limited publishing is not on the page, whatever is ticked (0134; the worker keeps it so).
+                  const held = Boolean(g.publishLimit);
+                  const shown = !held && !(page.hidden_galleries || []).includes(g.id);
                   if (g.sample) return sampleRow(g, shown);
                   const full = (page.full_galleries || []).includes(g.id);
                   return (
@@ -469,6 +473,7 @@ function PageCard({ page, open, weddingId, onWedding, tenantId, testimonials, we
                       <WeddingName
                         g={g}
                         shown={shown}
+                        held={held}
                         active={g.id === selected?.id}
                         onOpen={() => onWedding(g.id)}
                         onToggle={() => toggleIn("hidden_galleries", g.id)}
@@ -476,6 +481,7 @@ function PageCard({ page, open, weddingId, onWedding, tenantId, testimonials, we
                         details={`★ מהגלריות${g.date ? ` · ${formatDateShort(g.date)}` : ""}`}
                       />
                       <span className="flex items-center gap-2">
+                        <PublishTag limit={g.publishLimit} />
                         <button
                           type="button"
                           disabled={!shown}

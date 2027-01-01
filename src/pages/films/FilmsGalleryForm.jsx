@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PublishTag } from "@/components/events/PublishLimit";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ArrowRight, Copy, ExternalLink, Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
@@ -129,6 +130,7 @@ export default function FilmsGalleryForm() {
   const [daysFromSettings, setDaysFromSettings] = useState(false);
   // The gallery's event (P57); sent only when the studio changed it.
   const [eventId, setEventId] = useState("");
+  const [publishLimit, setPublishLimit] = useState(null); // the linked event's (0134)
   const [eventLabel, setEventLabel] = useState("");
   const [eventTouched, setEventTouched] = useState(false);
   // Whether the linked event's couple already got their final link (work status "→ זוג").
@@ -196,13 +198,14 @@ export default function FilmsGalleryForm() {
         if (g.eventId) {
           supabase
             .from("events")
-            .select("id, couple_names, date, final_done_manual")
+            .select("id, couple_names, date, final_done_manual, publish_limit")
             .eq("id", g.eventId)
             .maybeSingle()
             .then(({ data }) => {
               if (!data) return;
               setEventLabel(`${data.couple_names || ""}${data.date ? ` · ${formatDateShort(data.date)}` : ""}`);
               setEventSent(data.final_done_manual === true);
+              setPublishLimit(data.publish_limit || null);
             });
         }
         setPassword(g.password || "");
@@ -480,7 +483,10 @@ export default function FilmsGalleryForm() {
           חזרה לגלריות
         </Link>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-bold text-white">{isNew ? (kind === "photos" ? "גלריית תמונות חדשה" : "גלריית סרטים חדשה") : coupleName || "עריכת גלריה"}</h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-bold text-white">{isNew ? (kind === "photos" ? "גלריית תמונות חדשה" : "גלריית סרטים חדשה") : coupleName || "עריכת גלריה"}</h1>
+            {gallery?.eventId && <PublishTag limit={publishLimit} />}
+          </div>
           {gallery && (
             <div className="flex flex-wrap gap-2">
               {canEvents && (
@@ -810,7 +816,7 @@ export default function FilmsGalleryForm() {
       </form>
       {gallery && kind === "photos" && (
         <div className="mt-5">
-          <PhotosEditor galleryId={gallery.id} initialFolder={gallery.folderUrl || ""} coupleName={coupleName} coupleUrl={link} guestUrl={guestLink} guestHiddenSets={gallery.guestHiddenSets || []} eventId={gallery.eventId || null} date={date} />
+          <PhotosEditor galleryId={gallery.id} initialFolder={gallery.folderUrl || ""} coupleName={coupleName} coupleUrl={link} guestUrl={guestLink} guestHiddenSets={gallery.guestHiddenSets || []} eventId={gallery.eventId || null} date={date} publishLimit={gallery.eventId ? publishLimit : null} />
         </div>
       )}
       {gallery && kind === "photos" && (

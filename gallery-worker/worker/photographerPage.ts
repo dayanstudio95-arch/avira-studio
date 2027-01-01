@@ -75,17 +75,22 @@ export function inOrder<T extends { id: string; date?: string }>(weddings: T[], 
 
 /**
  * The page's weddings in the studio's order (inOrder): this photographer's (the gallery's, or the event's "צלם 1") starred photo galleries
- * and his sample weddings (0123; not while they are still empty), without those taken off the page.
+ * and his sample weddings (0123; not while they are still empty), without those taken off the page and without a wedding
+ * whose couple asked not to publish, or to be asked first (0134, 2027-01-01) — whatever the studio starred.
  */
 export async function pageWeddings(store: Store, page: PhotographerPage): Promise<Gallery[]> {
   const hidden = new Set(page.hiddenGalleries);
   const starred = (await store.listGalleries(page.tenantId, 'all')).filter(
     (g) => kindOf(g) === 'photos' && !g.deletedAt && (g.sample ? (g.photoCount ?? 0) > 0 : g.studioFavorite === true) && !hidden.has(g.id),
   );
-  const askEvents = starred.filter((g) => !g.photographer && g.eventId).map((g) => g.eventId!);
-  const byEvent = askEvents.length ? await store.eventPhotographers(page.tenantId, askEvents) : {};
+  const maybe = starred.filter((g) => (g.photographer ? sameName(g.photographer, page.staffName) : g.eventId));
+  const ids = maybe.filter((g) => g.eventId).map((g) => g.eventId!);
+  const events = ids.length ? await store.pageEvents(page.tenantId, ids) : {};
   return inOrder(
-    starred.filter((g) => sameName(g.photographer || (g.eventId ? byEvent[g.eventId] ?? '' : ''), page.staffName)),
+    maybe.filter((g) => {
+      const event = g.eventId ? events[g.eventId] : undefined;
+      return !event?.limited && sameName(g.photographer || event?.photographer || '', page.staffName);
+    }),
     page.weddingOrder,
   );
 }

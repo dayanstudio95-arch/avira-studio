@@ -25,6 +25,7 @@ import DoubleBookings from "@/components/staffScheduling/DoubleBookings";
 import { buildAvailabilityInbox } from "@/lib/availabilityInbox";
 import { matchesRequestFilter, isSelf } from "@/lib/requestedStaff";
 import RequestedStaffBadges from "@/components/events/RequestedStaffBadges";
+import { PublishTag } from "@/components/events/PublishLimit";
 
 // Module-level so the array isn't rebuilt on every render. Short form on mobile
 // (a 7-column month grid leaves ~48px per column on a phone, where "ראשון" wraps).
@@ -420,6 +421,7 @@ export default function StaffScheduling() {
                           {event.venue && <span className="text-gray-300"> · {event.venue}</span>}
                         </div>
                         <RequestedStaffBadges event={event} staffMembers={staffMembers} className="mt-1" />
+                        <PublishTag limit={event.publishLimit} className="mt-1" />
                         {/* Event notes, verbatim. The owner writes things like "ביקשו את
                             דודו" here and wants to see them while assigning, not after. */}
                         {event.displayNotes && (

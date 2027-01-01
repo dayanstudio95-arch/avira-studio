@@ -30,7 +30,7 @@ export async function eventsInfo(eventIds) {
   const chunks = [];
   for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
   const answers = await Promise.all(
-    chunks.map((part) => supabase.from("events").select("id, final_done_manual, team, venue, photographer1_done, photographer2_done, video1_done, video2_done").in("id", part)),
+    chunks.map((part) => supabase.from("events").select("id, final_done_manual, team, venue, publish_limit, photographer1_done, photographer2_done, video1_done, video2_done").in("id", part)),
   );
   const failed = answers.find((a) => a.error);
   if (failed) throw new Error(failed.error.message || "האירועים לא נקראו");
@@ -38,7 +38,7 @@ export async function eventsInfo(eventIds) {
   return Object.fromEntries(
     data.map((e) => [
       e.id,
-      { sent: e.final_done_manual === true, photographer: mainPhotographer(e.team), venue: e.venue || "", uploads: { photos: uploadsOf(e, "photos"), films: uploadsOf(e, "films") } },
+      { sent: e.final_done_manual === true, photographer: mainPhotographer(e.team), venue: e.venue || "", publishLimit: e.publish_limit || null, uploads: { photos: uploadsOf(e, "photos"), films: uploadsOf(e, "films") } },
     ])
   );
 }
