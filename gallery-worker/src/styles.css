@@ -670,6 +670,50 @@ input, select, textarea { font: inherit; }
   .bank-photo { width: 100%; height: 100%; padding: 0; }
 }
 
+/* ---------- album editor: the photos page by page, and the automatic album (§12קצו) ---------- */
+.pt-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1 1 auto; min-height: 0; padding: 3px; }
+.pt-group { flex: 0 0 auto; border: 1px solid var(--panel-border); border-radius: 10px; padding: 0.35rem 0.45rem 0.45rem; }
+.pt-group.on { border-color: var(--gold); background: rgba(201,169,97,0.07); }
+.pt-group.loose { border-style: dashed; }
+.pt-group.empty { padding-bottom: 0.35rem; }
+.pt-group header { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; min-height: 1.9rem; }
+.pt-name { background: none; border: 0; padding: 0.2rem 0; color: var(--muted); font: inherit; font-size: 0.85rem; text-align: start; }
+button.pt-name { flex: 1; cursor: pointer; }
+.pt-name b { color: var(--text); margin-inline-end: 0.3rem; }
+.pt-group.on .pt-name b { color: var(--gold-2); }
+.pt-x { flex: 0 0 auto; width: 1.9rem; height: 1.9rem; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.pt-x:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+.pt-photos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; }
+.bank-photo[aria-pressed='true'] { outline: 3px solid var(--gold); outline-offset: -3px; }
+.bank-photo.lifted { opacity: 0.4; }
+.pt-tick { position: absolute; top: 4px; inset-inline-start: 4px; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: var(--gold); color: #16161a; font-size: 0.75rem; font-weight: 700; display: grid; place-items: center; }
+.pt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.pt-bar b { flex: 1 0 100%; font-size: 0.9rem; color: var(--gold-2); }
+div.touch-ghost img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
+div.touch-ghost::after { content: attr(data-count); position: absolute; top: -10px; right: -10px; min-width: 1.6rem; height: 1.6rem; padding: 0 0.3rem; border-radius: 999px; background: var(--gold); color: #16161a; font-weight: 700; display: grid; place-items: center; }
+.modal.ab { width: min(100%, 820px); }
+.ab section { margin-bottom: 1.3rem; }
+.ab .muted, .ab .warn { margin: 0.4rem 0; }
+.ab-q { display: block; font-size: 1.05rem; font-weight: 700; margin: 0 0 0.5rem; }
+.ab-pages { display: flex; align-items: center; gap: 0.5rem; }
+.ab-pages input { flex: 1; min-width: 0; accent-color: var(--gold); }
+.ab-pages b { font-size: 1.7rem; min-width: 2.4rem; text-align: center; }
+.ab-src { display: inline-flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; color: var(--muted); }
+.ab-src select { background: var(--bg-2); color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px; padding: 0.35rem 0.6rem; font: inherit; }
+.ab-designs { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 0.6rem; }
+.ab-design { padding: 0.3rem; border: 2px solid var(--panel-border); border-radius: 8px; background: none; color: var(--muted); font: inherit; font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; cursor: pointer; }
+.ab-design[aria-pressed='true'] { border-color: var(--gold); color: var(--gold-2); }
+.ab-photos { display: grid; grid-auto-flow: column; grid-auto-columns: 84px; gap: 6px; overflow-x: auto; padding-bottom: 0.4rem; }
+@media (max-width: 760px) {
+  .pt-list { flex-direction: row; overflow-x: auto; overflow-y: hidden; }
+  .pt-group { display: flex; flex-direction: column; }
+  .pt-group header { min-width: 7.5rem; white-space: nowrap; }
+  .pt-photos { grid-auto-flow: column; grid-template-columns: none; grid-template-rows: repeat(2, 66px); grid-auto-columns: 66px; }
+  .pt-bar { flex-wrap: nowrap; overflow-x: auto; }
+  .pt-bar b { flex: 0 0 auto; }
+  .pt-bar .btn { flex: 0 0 auto; }
+}
+
 /* ---------- print export ---------- */
 .print-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1rem; align-items: start; }
 .print-preview { width: 100%; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,0.5); background: #fff; }

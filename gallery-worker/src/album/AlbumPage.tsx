@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { autoAlbum, usedPhotos, type Album } from '../../shared/album';
 import { adoptAlbum, canGuide, chosenCount, dropEmpty, freePages, heartsInOrder, makeGuide, startAlbum, type Guide } from '../../shared/album-guide';
@@ -51,6 +51,12 @@ export function AlbumPage() {
   // "עריכת הסקיצה" (§12קעז): opened from the album's order in the hub (?edit=1), with the studio's preview token.
   const [editing] = useState(() => new URLSearchParams(window.location.search).get('edit') === '1');
   const [closedOrder, setClosedOrder] = useState<string | null>(null);
+  // When each photo was taken: the order of the editor's automatic album and of its pages (§12קצו).
+  const [times, setTimes] = useState<Record<string, number>>({});
+  const story = useMemo(
+    () => (data?.photos ? makeGuide({ photos: data.photos.items, sets: data.photos.sets, times, coupleName: data.coupleName, date: formatDate(data.date) }) : null),
+    [data, times],
+  );
 
   useEffect(albumFonts, []);
 
@@ -69,6 +75,7 @@ export function AlbumPage() {
           setData({ ...d, photos: r.photos });
           setFavs(new Set(d.favorites ?? []));
           setOrdering(r.ordering ?? null);
+          setTimes(r.guide?.times ?? {});
           setGuide(g);
           setAlbum(g ? adoptAlbum(r.album, g) : r.album);
           return;
@@ -85,6 +92,7 @@ export function AlbumPage() {
         setFavs(new Set(d.favorites ?? []));
         const r = await api<AlbumAnswer>('GET', `/api/watch/${id}/album`);
         setOrdering(r.ordering ?? null);
+        setTimes(r.guide?.times ?? {});
         const g = guideFor(r, d.photos, d);
         if (g) {
           setGuide(g);
@@ -157,7 +165,7 @@ export function AlbumPage() {
         <div className="card center">{error}</div>
       </div>
     );
-  if (!data || !album) return <div className="screen screen-center muted">מכינים את האלבום…</div>;
+  if (!data || !album || !story) return <div className="screen screen-center muted">מכינים את האלבום…</div>;
 
   const opened = () => setError(OPENED_WORDS);
   // Straight to the photos, not to the cover again.
@@ -249,6 +257,7 @@ export function AlbumPage() {
       base={data.photos!.base}
       photos={data.photos!.items}
       sets={data.photos!.sets}
+      story={story}
       favorites={favs}
       onFavorite={favorite}
       initial={album}

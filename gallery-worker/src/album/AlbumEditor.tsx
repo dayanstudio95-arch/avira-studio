@@ -18,7 +18,6 @@ import {
   removeSlot,
   splitSlot,
   splitSpread,
-  storyAlbum,
   template,
   usedPhotos,
   type Album,
@@ -27,7 +26,11 @@ import {
   type AlbumText,
   type SlotFill,
 } from '../../shared/album';
+import { divideBefore, joinBefore, mostPages, nextLayout, roomFor, sendToNewPage, sendToPage, shiftOne, takeOut, type Moved } from '../../shared/album-auto';
+import { pagePhotos, type Guide } from '../../shared/album-guide';
 import { api, ApiError } from '../lib/api';
+import { AutoBuild } from './AutoBuild';
+import { PageTray } from './PageTray';
 import { PAGES_FIXED_WORDS } from './parts';
 import type { PublicPhoto } from '../watch/types';
 import { SpreadView, readSlotRef, type Selection } from './SpreadView';
@@ -41,6 +44,8 @@ interface Props {
   photos: PublicPhoto[];
   /** The gallery's sets (טיזר, התארגנות…), to pick photos by set. */
   sets: { id: string; name: string }[];
+  /** The photos' order, shapes and names, for the automatic album and the pages' photos (§12קצו). */
+  story: Guide;
   favorites: Set<string>;
   onFavorite: (key: string) => Promise<void>;
   initial: Album;
@@ -68,7 +73,7 @@ type Where = { s: number; i: number };
 const emptyFill = (): SlotFill => ({ photo: '', zoom: 1, cx: 0.5, cy: 0.5 });
 const HISTORY = 100;
 
-export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, favorites, onFavorite, initial, onBack, onGuide, ordering, onOrder, studio }: Props) {
+export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, sets, story, favorites, onFavorite, initial, onBack, onGuide, ordering, onOrder, studio }: Props) {
   const path = `/api/watch/${galleryId}/album${studio ? '/studio' : ''}`;
   const [album, setAlbum] = useState<Album>(initial);
   const albumRef = useRef(album);
@@ -80,7 +85,9 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const [selection, setSelection] = useState<Selection>(null);
   const [cropIndex, setCropIndex] = useState<number | null>(null);
   const [moving, setMoving] = useState<Where | null>(null);
-  const [bankTab, setBankTab] = useState<string>('fav');
+  // The photos page by page, once there are some on the pages.
+  const [bankTab, setBankTab] = useState<string>(() => (usedPhotos(initial).size ? 'pages' : 'fav'));
+  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [hideUsed, setHideUsed] = useState(false);
   const [bigBank, setBigBank] = useState(false);
   const [save, setSave] = useState<SaveState>('saved');
@@ -90,7 +97,6 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const [studioLayouts, setStudioLayouts] = useState<AlbumTemplate[]>([]);
   const [canSaveStudio, setCanSaveStudio] = useState(false);
   const [presetName, setPresetName] = useState('');
-  const [autoSource, setAutoSource] = useState<string>('fav');
   const timer = useRef<number | undefined>(undefined);
   // P57: the copy the server has (its rev), the change waiting to be saved, and the saves in a row (one at a time).
   const revRef = useRef<number>(initial.rev ?? 0);
@@ -317,13 +323,63 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const dropKeyOnPage = (page: number, key: string, from?: { s: number; i: number } | null) => {
     if (locked) return;
     const firstEmpty = album.spreads[page].fills.findIndex((f) => !f.photo);
-    if (firstEmpty < 0) {
-      flash('אין משבצת ריקה בדף הזה. פתחו אותו וגררו על תמונה כדי להחליף.');
-      return;
-    }
+    // No empty slot: the page is laid out again with one photo more (§12קצו).
+    if (firstEmpty < 0) return sendPhotos([key || (album.spreads[from!.s]?.fills[from!.i]?.photo ?? '')].filter(Boolean), page);
     if (key) place(firstEmpty, key, page);
     else if (from) moveFill(from, { s: page, i: firstEmpty });
     flash(`התמונה עברה לדף ${page === 0 ? 'הפתיחה' : page + 1}`);
+  };
+
+  // ---------- the dividers: photos over to another page, which is laid out again (§12קצו) ----------
+  const pageHas = (key: string) => album.spreads[0].fills.some((f) => f.photo === key);
+  const pageName = (i: number) => (i === 0 ? 'דף הפתיחה' : `דף ${i + 1}`);
+  const moved = (m: Moved | 'full' | null, words: (page: number) => string, full: string) => {
+    if (m === 'full') return flash(full);
+    if (!m) return;
+    update(() => m.album);
+    goTo(m.page);
+    setPicked(new Set());
+    flash(words(m.page));
+  };
+  const sendPhotos = (keys: string[], page: number) => {
+    if (locked || !keys.length) return;
+    if (page < 0) {
+      const inside = keys.filter((k) => used.has(k));
+      if (!inside.length) return;
+      update((a) => takeOut(a, inside, story, Boolean(studio)));
+      goTo(Math.min(current, albumRef.current.spreads.length - 1));
+      setPicked(new Set());
+      return flash(inside.length === 1 ? 'התמונה יצאה מהאלבום, ונשארה בגלריה' : `${inside.length} תמונות יצאו מהאלבום, ונשארו בגלריה`);
+    }
+    moved(
+      sendToPage(albumRef.current, keys, page, story, Boolean(studio)),
+      (p) => `${keys.length === 1 ? 'התמונה עברה' : `${keys.length} תמונות עברו`} ל${pageName(p)}, והדף הסתדר מחדש`,
+      `ב${pageName(page)} נכנסות עד ${roomFor(page)} תמונות.`,
+    );
+    if (!studio) for (const k of keys) if (!favorites.has(k)) onFavorite(k).catch(() => {});
+  };
+  /** A divider that adds a page: only while the album may grow. */
+  const onNewPage = (m: Moved | 'full' | null, none: string) => {
+    const grows = m && m !== 'full' && m.album.spreads.length > album.spreads.length;
+    if (grows && !canAddPage) return flash(noMorePages);
+    if (!m) return flash(none);
+    moved(m, (p) => `${pageName(p)} נוצר${grows && album.spreads.length >= included && pricedPages ? ` (+${pagePrice} ₪)` : ''}`, 'בדף אחד נכנסות עד 10 תמונות.');
+  };
+  const giveOrTake = (more: boolean) => {
+    const on = pagePhotos(spread).length;
+    const m = shiftOne(albumRef.current, current, more, story);
+    if (m === 'full') return flash(more ? (on >= roomFor(1) ? 'בדף אחד נכנסות עד 10 תמונות.' : 'אין בדפים הסמוכים תמונה פנויה. אפשר לגרור לכאן תמונה מרשימת התמונות.') : 'אין לאן להעביר: הדפים הסמוכים מלאים או ריקים.');
+    update(() => m.album);
+    setSelection(null);
+    setCropIndex(null);
+    flash(more ? `תמונה עברה לכאן מ${pageName(m.other)}` : `תמונה עברה ל${pageName(m.other)}`);
+  };
+  const otherLayout = () => {
+    const next = nextLayout(albumRef.current, current, story);
+    if (!next) return flash('אין עוד פריסה שמתאימה לתמונות האלה. ב"כל הפריסות" אפשר לבחור ידנית.');
+    update(() => next);
+    setSelection(null);
+    setCropIndex(null);
   };
 
   const selectSlot = (sel: Selection) => {
@@ -469,21 +525,18 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
 
   // ---------- the automatic design, by the story ----------
   const setsWithPhotos = sets.map((s) => ({ ...s, n: photos.filter((p) => p.set === s.id).length })).filter((s) => s.n > 0);
-  const sourcePhotos = (src: string) => (src === 'fav' ? photos.filter((p) => favorites.has(p.key)) : src === 'sets' ? photos.filter((p) => p.set) : photos.filter((p) => p.set === src));
-  const buildAuto = () => {
-    const chosen = sourcePhotos(autoSource);
-    if (chosen.length === 0) {
-      setError('אין תמונות במקור שבחרתם.');
-      return;
-    }
-    const built = storyAlbum(chosen.map((p) => ({ key: p.key, ar: p.ar, set: p.set })), sets, coupleName, dateText, album.size);
-    // Keep the names the couple already wrote on the opening spread.
-    const oldTexts = album.spreads[0]?.texts ?? [];
-    if (oldTexts.length && built.spreads[0]) built.spreads[0] = { ...built.spreads[0], texts: oldTexts };
-    update((a) => ({ ...a, spreads: built.spreads }));
+  const autoSources = [
+    { id: 'fav', name: 'המועדפים', keys: photos.filter((p) => favorites.has(p.key)).map((p) => p.key) },
+    { id: 'sets', name: 'כל התמונות', keys: photos.map((p) => p.key) },
+    ...(setsWithPhotos.length > 1 ? setsWithPhotos.map((x) => ({ id: x.id, name: `רק "${x.name}"`, keys: photos.filter((p) => p.set === x.id).map((p) => p.key) })) : []),
+  ];
+  const buildAuto = (built: Album) => {
+    update(() => built);
     goTo(0);
     setModal('');
-    flash('העיצוב נבנה אוטומטית. אפשר לבטל עם ↶ (Cmd+Z).');
+    setPicked(new Set());
+    setBankTab('pages');
+    flash(`האלבום מוכן: ${built.spreads.length} דפים. אפשר לבטל עם ↶.`);
   };
 
   const submit = async () => {
@@ -536,6 +589,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
       if (modal) setModal('');
       else if (moving) setMoving(null);
       else if (cropIndex !== null) setCropIndex(null);
+      else if (picked.size) setPicked(new Set());
       else setSelection(null);
       return;
     }
@@ -600,6 +654,8 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
   const bank = photos
     .filter((p) => (bankTab === 'fav' ? favorites.has(p.key) || used.has(p.key) : bankTab === 'all' ? true : p.set === bankTab))
     .filter((p) => !hideUsed || !used.has(p.key));
+  // Hearts that are not in the album, by the time they were taken (a photo whose copy from the teaser is in it, not again).
+  const loose = photos.filter((p) => favorites.has(p.key) && !used.has(p.key) && !used.has(story.twin.get(p.key) ?? '')).map((p) => p.key).sort((a, b) => (story.rank.get(a) ?? 1e9) - (story.rank.get(b) ?? 1e9));
 
   if (!spread) return null;
   const savedLayouts = [...studioLayouts, ...(album.custom ?? []).filter((c) => c.name && !studioLayouts.some((s) => s.id === c.id))];
@@ -691,6 +747,9 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
       <div className={`ae-main${bigBank ? ' big-bank' : ''}`}>
         <aside className="ae-bank" data-testid="bank">
           <div className="chips">
+            <button type="button" className={`chip${bankTab === 'pages' ? ' active' : ''}`} onClick={() => setBankTab('pages')} data-testid="bank-pages">
+              ▤ לפי דפים
+            </button>
             <button type="button" className={`chip${bankTab === 'fav' ? ' active' : ''}`} onClick={() => setBankTab('fav')} data-testid="bank-fav">
               ♥ המועדפים <span className="n">{favorites.size}</span>
             </button>
@@ -703,37 +762,64 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
               </button>
             ))}
           </div>
-          <div className="row" style={{ justifyContent: 'space-between', gap: '0.4rem' }}>
-            <label className="row" style={{ gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' }}>
-              <input type="checkbox" checked={hideUsed} onChange={(e) => setHideUsed(e.target.checked)} /> להסתיר תמונות בשימוש
-            </label>
-            <button type="button" className="btn btn-sm" onClick={() => setBigBank((b) => !b)} title="גודל התמונות בבנק">
-              {bigBank ? 'תמונות קטנות' : 'תמונות גדולות'}
-            </button>
-          </div>
-          <p className="hint" style={{ margin: 0 }}>
-            גררו תמונה למשבצת (בטלפון: לחיצה ארוכה ואז גרירה), או לחצו על משבצת ואז על תמונה. אפשר לגרור גם לדף ברצועה למטה.
-          </p>
-          <div className="ae-bank-grid">
-            {bank.map((p) => (
-              <button
-                type="button"
-                key={p.key}
-                className={`bank-photo${used.has(p.key) ? ' used' : ''}`}
-                draggable={!locked}
-                onDragStart={(e) => e.dataTransfer.setData('text/photo', p.key)}
-                onClick={() => selection?.kind === 'slot' && !locked && place(selection.index, p.key)}
-                {...touchDrag(`${base}/${p.key}?s=m`, (t) => (t.slot !== undefined ? place(t.slot, p.key) : t.page !== undefined && dropKeyOnPage(t.page, p.key)), locked)}
-                title={used.has(p.key) ? 'כבר באלבום. גרירה תעביר אותה לכאן.' : p.name}
-                data-testid="bank-photo"
-                data-key={p.key}
-              >
-                <img src={`${base}/${p.key}?s=m`} alt="" loading="lazy" draggable={false} />
-                {used.has(p.key) && <span className="used-mark">✓ בשימוש</span>}
-              </button>
-            ))}
-            {bank.length === 0 && <span className="muted" style={{ gridColumn: '1 / -1' }}>אין תמונות כאן.</span>}
-          </div>
+          {bankTab === 'pages' ? (
+            <PageTray
+              album={album}
+              guide={story}
+              base={base}
+              current={current}
+              locked={locked}
+              fixedPages={Boolean(studio)}
+              loose={loose}
+              picked={picked}
+              onPick={setPicked}
+              onTap={(key) => {
+                if (locked || selection?.kind !== 'slot' || !selectedFill || selectedFill.photo) return false;
+                place(selection.index, key);
+                return true;
+              }}
+              onOpen={goTo}
+              onSend={sendPhotos}
+              onSlot={(key, slot) => place(slot, key)}
+              onNewPage={(keys) => onNewPage(sendToNewPage(albumRef.current, keys, story), '')}
+              onDivide={(key) => onNewPage(divideBefore(albumRef.current, key, story), pageHas(key) ? 'בדף הפתיחה אין מחיצות.' : 'כבר יש מחיצה לפני התמונה הזאת.')}
+              onJoin={(page) => moved(joinBefore(albumRef.current, page, story), (p) => `המחיצה הוסרה, והכול ב${pageName(p)}`, 'יחד יש בשני הדפים יותר מ-10 תמונות. העבירו קודם כמה מהן.')}
+            />
+          ) : (
+            <>
+              <div className="row" style={{ justifyContent: 'space-between', gap: '0.4rem' }}>
+                <label className="row" style={{ gap: '0.4rem', fontSize: '0.85rem', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={hideUsed} onChange={(e) => setHideUsed(e.target.checked)} /> להסתיר תמונות בשימוש
+                </label>
+                <button type="button" className="btn btn-sm" onClick={() => setBigBank((b) => !b)} title="גודל התמונות בבנק">
+                  {bigBank ? 'תמונות קטנות' : 'תמונות גדולות'}
+                </button>
+              </div>
+              <p className="hint" style={{ margin: 0 }}>
+                גררו תמונה למשבצת (בטלפון: לחיצה ארוכה ואז גרירה), או לחצו על משבצת ואז על תמונה. אפשר לגרור גם לדף ברצועה למטה.
+              </p>
+              <div className="ae-bank-grid">
+                {bank.map((p) => (
+                  <button
+                    type="button"
+                    key={p.key}
+                    className={`bank-photo${used.has(p.key) ? ' used' : ''}`}
+                    draggable={!locked}
+                    onDragStart={(e) => e.dataTransfer.setData('text/photo', p.key)}
+                    onClick={() => selection?.kind === 'slot' && !locked && place(selection.index, p.key)}
+                    {...touchDrag(`${base}/${p.key}?s=m`, (t) => (t.slot !== undefined ? place(t.slot, p.key) : t.page !== undefined && dropKeyOnPage(t.page, p.key)), locked)}
+                    title={used.has(p.key) ? 'כבר באלבום. גרירה תעביר אותה לכאן.' : p.name}
+                    data-testid="bank-photo"
+                    data-key={p.key}
+                  >
+                    <img src={`${base}/${p.key}?s=m`} alt="" loading="lazy" draggable={false} />
+                    {used.has(p.key) && <span className="used-mark">✓ בשימוש</span>}
+                  </button>
+                ))}
+                {bank.length === 0 && <span className="muted" style={{ gridColumn: '1 / -1' }}>אין תמונות כאן.</span>}
+              </div>
+            </>
+          )}
         </aside>
 
         <section className="ae-stage">
@@ -744,8 +830,23 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
             </b>
             {!locked && (
               <div className="row" style={{ gap: '0.4rem' }}>
+                {spread.fills.some((f) => f.photo) && (
+                  <button type="button" className="btn btn-sm" onClick={otherLayout} title="אותן תמונות, בסידור אחר" data-testid="other-layout">
+                    ⟳ פריסה אחרת
+                  </button>
+                )}
+                {current > 0 && spread.fills.some((f) => f.photo) && (
+                  <>
+                    <button type="button" className="btn btn-sm" onClick={() => giveOrTake(true)} title="תמונה מהדף הסמוך עוברת לכאן" data-testid="more-photos">
+                      עוד תמונה
+                    </button>
+                    <button type="button" className="btn btn-sm" onClick={() => giveOrTake(false)} title="תמונה מכאן עוברת לדף הסמוך" data-testid="fewer-photos">
+                      פחות תמונות
+                    </button>
+                  </>
+                )}
                 <button type="button" className="btn btn-sm" onClick={() => setModal('layout')} title="L" data-testid="change-layout">
-                  החלפת פריסה
+                  כל הפריסות
                 </button>
                 {current === 0 && (
                   <button type="button" className="btn btn-sm" onClick={addText} data-testid="add-text">
@@ -990,37 +1091,7 @@ export function AlbumEditor({ galleryId, coupleName, dateText, base, photos, set
       )}
 
       {modal === 'auto' && (
-        <div className="modal-backdrop" onClick={() => setModal('')}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} data-testid="auto-modal">
-            <h2>בנייה אוטומטית של האלבום</h2>
-            <p>
-              דף הפתיחה: 1–2 תמונות מ"צילומי חוץ" עם השמות. אחריו הדפים לפי הסדר: <b>התארגנות, צילומי חוץ, משפחות, טקס חופה, אולם, מסיבה</b>. כל דף מסט אחד, והתמונות מתחלקות על {size.baseSpreads} הדפים של האלבום, עם פריסות שמתאימות לצורת התמונות.
-            </p>
-            <div className="stack" style={{ gap: '0.4rem' }}>
-              <b>מאיזה תמונות?</b>
-              <label className="row" style={{ gap: '0.5rem' }}>
-                <input type="radio" name="auto-src" checked={autoSource === 'fav'} onChange={() => setAutoSource('fav')} /> המועדפים ({favorites.size})
-              </label>
-              <label className="row" style={{ gap: '0.5rem' }}>
-                <input type="radio" name="auto-src" checked={autoSource === 'sets'} onChange={() => setAutoSource('sets')} data-testid="auto-src-sets" /> כל התמונות שמשויכות לסטים ({photos.filter((p) => p.set).length})
-              </label>
-              {setsWithPhotos.map((s) => (
-                <label key={s.id} className="row" style={{ gap: '0.5rem' }}>
-                  <input type="radio" name="auto-src" checked={autoSource === s.id} onChange={() => setAutoSource(s.id)} /> רק מהסט "{s.name}" ({s.n})
-                </label>
-              ))}
-            </div>
-            <p className="warn">העיצוב הנוכחי יוחלף. אם לא אהבתם, "↶ ביטול" (Cmd+Z) מחזיר אותו.</p>
-            <div className="row" style={{ justifyContent: 'flex-end' }}>
-              <button type="button" className="btn" onClick={() => setModal('')}>
-                ביטול
-              </button>
-              <button type="button" className="btn btn-white" onClick={buildAuto} data-testid="auto-confirm">
-                בנייה
-              </button>
-            </div>
-          </div>
-        </div>
+        <AutoBuild album={album} guide={story} base={base} sources={autoSources} most={mostPages(album, included, pagesCapped)} included={included} price={pricedPages ? pagePrice : null} onBuild={buildAuto} onClose={() => setModal('')} />
       )}
 
       {modal === 'keys' && (

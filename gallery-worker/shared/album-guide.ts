@@ -233,8 +233,8 @@ function applyLayout(s: AlbumSpread, l: PageLayout, guide: Guide): AlbumSpread {
   return s.chapter === OPENING ? { ...next, texts: openingTexts(s.texts, l.template, guide) } : next;
 }
 
-/** A page with exactly these photos, laid out for them; not like the page before when another fits about as well. */
-function layPage(s: AlbumSpread, keys: string[], guide: Guide, before?: AlbumSpread): AlbumSpread {
+/** A page with exactly these photos, laid out for them; not like the page before when another fits about as well (`near`). */
+export function layPage(s: AlbumSpread, keys: string[], guide: Guide, before?: AlbumSpread, near = 0.08): AlbumSpread {
   const opening = s.chapter === OPENING;
   if (keys.length === 0) {
     const t = template(opening ? EMPTY_OPENING : EMPTY_PAGE);
@@ -244,7 +244,7 @@ function layPage(s: AlbumSpread, keys: string[], guide: Guide, before?: AlbumSpr
   }
   const list = layoutsOf(guide, keys, opening);
   const prev = before ? template(before.template) : null;
-  const other = prev && list[0] && sameShape(list[0].template, prev) ? list.find((l) => !sameShape(l.template, prev) && l.cost < list[0].cost + 0.08) : undefined;
+  const other = prev && list[0] && sameShape(list[0].template, prev) ? list.find((l) => !sameShape(l.template, prev) && l.cost < list[0].cost + near) : undefined;
   return applyLayout(s, other ?? list[0], guide);
 }
 
@@ -256,7 +256,7 @@ export const chosenIn = (album: Album, chapter: string): string[] => album.sprea
 export const pageOf = (album: Album, key: string): number => album.spreads.findIndex((s) => s.fills.some((f) => f.photo === key));
 export const chosenCount = (album: Album): number => album.spreads.reduce((n, s) => n + pagePhotos(s).length, 0);
 /** The layouts the pages use travel with the album (the print export and the full editor draw it from them). */
-function withLayouts(album: Album): Album {
+export function withLayouts(album: Album): Album {
   const own = new Map((album.custom ?? []).map((t) => [t.id, t]));
   const used = new Set(album.spreads.map((s) => s.template));
   for (const id of used) if (id.startsWith('c_') && !own.has(id)) own.set(id, template(id));
@@ -269,25 +269,29 @@ const countTall = (guide: Guide, keys: string[]) => keys.filter((k) => isTall(ar
 
 /**
  * Photos in the order they were taken, cut into `pages` pages so that each page's mix of tall and wide photos fills it
- * (§12קפה), and the pages are about as full as each other. No page is empty or has more than MAX_PER_PAGE.
+ * (§12קפה), and the pages are about as full as each other. No page is empty or has more than `most`. `cuts[i]`: how bad
+ * it is to have photos i-1 and i on the same page (another chapter, a pause between them).
  */
-export function shareOut(keys: string[], pages: number, guide: Guide): string[][] {
+export function shareOut(keys: string[], pages: number, guide: Guide, opts: { most?: number; cuts?: number[] } = {}): string[][] {
+  const most = opts.most ?? MAX_PER_PAGE;
   const n = keys.length;
   if (pages < 1) return [];
   const tall = [0];
   for (const k of keys) tall.push(tall[tall.length - 1] + (isTall(arOf(guide, k)) ? 1 : 0));
   const mean = n / pages;
+  const cut = [0];
+  for (let i = 0; i < n; i++) cut.push(cut[i] + (opts.cuts?.[i] ?? 0));
   const costOf = (from: number, to: number) => {
     const t = tall[to] - tall[from];
     const mix = mixOf(t, to - from - t, guide.size);
-    return (mix.fits ? 0 : 1) + 0.15 * Math.min(2, mix.cost) + 0.06 * (to - from - mean) ** 2;
+    return (mix.fits ? 0 : 1) + 0.15 * Math.min(2, mix.cost) + 0.06 * (to - from - mean) ** 2 + cut[to] - cut[from + 1];
   };
   // best[p][i]: the first i photos on p pages.
   const best: { cost: number; from: number }[][] = [[{ cost: 0, from: 0 }]];
   for (let p = 1; p <= pages; p++) {
     best[p] = [];
-    for (let i = p; i <= Math.min(n - (pages - p), p * MAX_PER_PAGE); i++)
-      for (let from = Math.max(p - 1, i - MAX_PER_PAGE); from < i; from++) {
+    for (let i = p; i <= Math.min(n - (pages - p), p * most); i++)
+      for (let from = Math.max(p - 1, i - most); from < i; from++) {
         const before = best[p - 1][from];
         if (!before) continue;
         const cost = before.cost + costOf(from, i);

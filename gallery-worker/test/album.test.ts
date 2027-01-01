@@ -155,37 +155,6 @@ describe('editing layouts and building by the story', () => {
     expect(tall).toBeGreaterThanOrEqual(2);
   });
 
-  it('builds the album by the story: opening from outdoor photos, then the sets in order, one set per page', async () => {
-    const { storyAlbum } = await import('../shared/album');
-    const sets = [
-      { id: 's1', name: 'טיזר' },
-      { id: 's2', name: 'התארגנות' },
-      { id: 's3', name: 'צילומי חוץ' },
-      { id: 's4', name: 'משפחות' },
-      { id: 's5', name: 'אולם' },
-      { id: 's6', name: 'טקס חופה' },
-      { id: 's7', name: 'מסיבה' },
-    ];
-    const mk = (set: string, n: number) => Array.from({ length: n }, (_, i) => ({ key: `${set}-${i}`, ar: i % 3 ? 1.5 : 0.667, set }));
-    // Given in a different order on purpose: the album follows the story, not the input.
-    const photos = [...mk('s7', 30), ...mk('s3', 25), ...mk('s2', 20), ...mk('s5', 15), ...mk('s6', 20), ...mk('s4', 20)];
-    const a = storyAlbum(photos, sets, 'נועה & איתי', '24.9.26');
-    expect(a.spreads).toHaveLength(30);
-    const opening = a.spreads[0].fills.filter((f) => f.photo).map((f) => f.photo);
-    expect(opening.length).toBeGreaterThanOrEqual(1);
-    expect(opening.every((k) => k.startsWith('s3-'))).toBe(true);
-    expect(a.spreads[0].texts[0].text).toBe('נועה & איתי');
-    // Each later page holds photos of one set, and the sets come in the story's order.
-    const setOfPage = a.spreads.slice(1).map((s) => [...new Set(s.fills.filter((f) => f.photo).map((f) => f.photo.split('-')[0]))]);
-    expect(setOfPage.every((x) => x.length <= 1)).toBe(true);
-    const order = setOfPage.flat().filter((x, i, arr) => arr.indexOf(x) === i);
-    expect(order).toEqual(['s2', 's3', 's4', 's6', 's5', 's7']);
-    // Every photo appears once.
-    const all = a.spreads.flatMap((s) => s.fills.map((f) => f.photo)).filter(Boolean);
-    expect(new Set(all).size).toBe(all.length);
-    expect(all.length).toBe(photos.length);
-  });
-
   it('splits a page into two', async () => {
     const { splitSpread } = await import('../shared/album');
     const size = ALBUM_SIZES['80x30'];

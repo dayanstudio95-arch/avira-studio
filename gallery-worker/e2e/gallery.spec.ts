@@ -1123,16 +1123,72 @@ test('album editor: set tabs, auto build by the story, drag and move photos, ins
   await c.keyboard.press('Meta+z');
   await expect(c.getByTestId('strip-item')).toHaveCount(30);
 
-  // 7. Automatic design by the story, from every photo in a set.
+  // 7. The automatic album (§12קצו): how many pages, which opening, and the whole album is laid out on exactly them.
   await c.getByTestId('auto-build').click();
-  await c.getByTestId('auto-src-sets').check();
+  await c.getByTestId('auto-source').selectOption('sets');
+  await expect(c.getByTestId('auto-say')).toContainText('30 תמונות');
+  for (const k of keys.filter((x) => setOf.get(x) === outdoorId).slice(0, 2)) {
+    const p = c.locator(`[data-testid="auto-photo"][data-key="${k}"]`);
+    if ((await p.getAttribute('aria-pressed')) !== 'true') await p.click();
+  }
+  await expect(c.locator('[data-testid="auto-photo"][aria-pressed="true"]')).toHaveCount(2);
+  await c.getByTestId('auto-pages').fill('8');
   await c.getByTestId('auto-confirm').click();
   await expect(c.getByTestId('album-stats')).toContainText('30 תמונות');
-  await expect(c.getByTestId('strip-item')).toHaveCount(30);
+  await expect(c.getByTestId('strip-item')).toHaveCount(8);
   await expect(c.getByTestId('spread-number')).toHaveText('דף הפתיחה');
   const openingKeys = await slots.locator('img').evaluateAll((els) => els.map((e) => /\/([0-9a-f]{8})\?/.exec((e as HTMLImageElement).src)?.[1] ?? ''));
-  expect(openingKeys.length).toBeGreaterThan(0);
+  expect(openingKeys).toHaveLength(2);
   expect(openingKeys.every((k) => setOf.get(k) === outdoorId)).toBe(true);
+
+  // 10. The photos page by page: what is inside a divider is what is on that page.
+  const group = (page: number) => c.locator(`[data-testid="tray-group"][data-page="${page}"]`);
+  const on = (page: number) => group(page).getByTestId('tray-photo').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.key!));
+  const [two, three] = [await on(1), await on(2)];
+  await group(1).getByTestId('tray-open').click();
+  await expect(slots).toHaveCount(two.length);
+  // One photo dragged over the divider; then two together, marked first.
+  const dragTo = async (key: string, page: number) => {
+    const photo = c.locator(`[data-testid="tray-photo"][data-key="${key}"]`);
+    await photo.scrollIntoViewIfNeeded();
+    const from = (await photo.boundingBox())!;
+    await c.mouse.move(from.x + 20, from.y + 20);
+    await c.mouse.down();
+    await c.mouse.move(from.x + 30, from.y + 30, { steps: 3 });
+    const to = (await group(page).getByTestId('tray-open').boundingBox())!;
+    await c.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await c.mouse.up();
+  };
+  await dragTo(three[0], 1);
+  await expect(group(1).getByTestId('tray-photo')).toHaveCount(two.length + 1);
+  await expect(c.getByTestId('spread-number')).toHaveText('דף 2');
+  await expect(slots).toHaveCount(two.length + 1);
+  await expect(c.locator('.slot.empty')).toHaveCount(0);
+  await c.locator(`[data-testid="tray-photo"][data-key="${two[0]}"]`).click();
+  await c.locator(`[data-testid="tray-photo"][data-key="${three[0]}"]`).click();
+  await expect(c.getByTestId('tray-bar')).toContainText('2 תמונות מסומנות');
+  await group(2).getByTestId('tray-here').click();
+  await expect(group(2).getByTestId('tray-photo')).toHaveCount(three.length + 1);
+  // A divider before a photo = a page more; taken away = the pages are one again.
+  await c.locator(`[data-testid="tray-photo"][data-key="${(await on(2))[1]}"]`).click();
+  await c.getByTestId('tray-divide').click();
+  await expect(c.getByTestId('strip-item')).toHaveCount(9);
+  await expect(group(2).getByTestId('tray-photo')).toHaveCount(1);
+  await group(3).getByTestId('tray-join').click();
+  await expect(c.getByTestId('strip-item')).toHaveCount(8);
+  // Out of the album, and back onto a page.
+  await c.locator(`[data-testid="tray-photo"][data-key="${two[1]}"]`).click();
+  await c.getByTestId('tray-out').click();
+  await expect(c.getByTestId('album-stats')).toContainText('29 תמונות');
+  // On the page itself: one photo more, one less, another layout.
+  await c.getByTestId('strip-item').nth(4).click();
+  const was = await slots.count();
+  await c.getByTestId('more-photos').click();
+  await expect(slots).toHaveCount(was + 1);
+  await c.getByTestId('fewer-photos').click();
+  await expect(slots).toHaveCount(was);
+  for (let i = 0; i < 7; i++) await c.getByTestId('undo').click();
+  await expect(c.getByTestId('strip-item')).toHaveCount(8);
 
   // 9. Undo brings back the design before, redo the automatic one.
   const beforeAuto = await c.getByTestId('album-stats').innerText();
@@ -1163,7 +1219,7 @@ test('album editor: set tabs, auto build by the story, drag and move photos, ins
 
   // Everything (including the custom layout) is kept after a reload.
   await c.reload();
-  await expect(c.getByTestId('strip-item')).toHaveCount(30);
+  await expect(c.getByTestId('strip-item')).toHaveCount(8);
   const saved = (await (await request.get(`/api/admin/galleries/${g.id}/album`, { headers: OWNER })).json()).album;
   expect(saved.custom?.some((t: { name?: string }) => t.name === 'שלוש ופנורמה')).toBe(true);
 

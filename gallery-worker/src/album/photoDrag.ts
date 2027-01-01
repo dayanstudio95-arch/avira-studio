@@ -8,16 +8,24 @@ const EDGE = 90;
  * mouse at once, with a finger after a short hold (a quick swipe still scrolls). A small copy follows the pointer, and
  * the page scrolls near the top and the bottom of the screen, a `data-scroll-x` row near its two ends. Targets carry
  * `data-key` (a photo) inside `data-drop-page` (its page); page -1 is the tray, where only the whole of it is a target.
+ * `whole` (the full editor, §12קצו): only whole pages are targets, and the slots of the open page (`data-slot`; page -2).
+ * `count`: how many photos move together. A `data-scroll-y` list scrolls near its top and bottom.
  */
-export function photoDrag(src: string, onDrop: (to: { page: number; key?: string }) => void) {
+export function photoDrag(src: string, onDrop: (to: { page: number; key?: string; slot?: number }) => void, opts: { whole?: boolean; count?: number } = {}) {
   const lift = (x0: number, y0: number, self: HTMLElement) => {
     let at = { x: x0, y: y0 };
     let over: HTMLElement | null = null;
     let raf = 0;
-    const ghost = document.createElement('img');
-    ghost.src = src;
-    ghost.className = 'touch-ghost';
-    ghost.alt = '';
+    const img = document.createElement('img');
+    img.src = src;
+    img.alt = '';
+    let ghost: HTMLElement = img;
+    if ((opts.count ?? 1) > 1) {
+      ghost = document.createElement('div');
+      ghost.dataset.count = String(opts.count);
+      ghost.appendChild(img);
+    }
+    ghost.classList.add('touch-ghost');
     document.body.appendChild(ghost);
     self.classList.add('lifted');
     const mark = () => {
@@ -26,9 +34,9 @@ export function photoDrag(src: string, onDrop: (to: { page: number; key?: string
       const page = el?.closest<HTMLElement>('[data-drop-page]') ?? null;
       const photo = el?.closest<HTMLElement>('[data-key]');
       const tray = page?.dataset.dropPage === '-1';
-      const found = !tray && page && photo && page.contains(photo) ? photo : page;
+      const found = opts.whole ? (page ?? el?.closest<HTMLElement>('[data-slot]') ?? null) : !tray && page && photo && page.contains(photo) ? photo : page;
       // Not onto itself, and a photo of the tray not back onto the tray.
-      const next = found === self || (tray && page?.contains(self)) ? null : found;
+      const next = found === self || ((tray || opts.whole) && page?.contains(self)) ? null : found;
       if (next === over) return;
       over?.classList.remove('drop-over');
       over = next;
@@ -49,6 +57,15 @@ export function photoDrag(src: string, onDrop: (to: { page: number; key?: string
           mark();
         }
       }
+      const list = (document.elementFromPoint(at.x, at.y) as HTMLElement | null)?.closest<HTMLElement>('[data-scroll-y]');
+      if (list && list.scrollHeight > list.clientHeight) {
+        const r = list.getBoundingClientRect();
+        const by = at.y < r.top + EDGE / 2 ? -9 : at.y > r.bottom - EDGE / 2 ? 9 : 0;
+        if (by) {
+          list.scrollTop += by;
+          mark();
+        }
+      }
       raf = requestAnimationFrame(scroll);
     };
     mark();
@@ -66,6 +83,7 @@ export function photoDrag(src: string, onDrop: (to: { page: number; key?: string
         over?.classList.remove('drop-over');
         const page = over?.closest<HTMLElement>('[data-drop-page]')?.dataset.dropPage;
         if (drop && over && page !== undefined) onDrop({ page: Number(page), key: over.dataset.key });
+        else if (drop && over?.dataset.slot !== undefined) onDrop({ page: -2, slot: Number(over.dataset.slot) });
       },
     };
   };
